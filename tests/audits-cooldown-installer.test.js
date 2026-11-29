@@ -1,4 +1,4 @@
-import {coreStartupReservation} from '../core-startup-policy.js';
+import {coreStartupReservation,launchRamNeeded} from '../core-startup-policy.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -73,7 +73,7 @@ const autopilotLauncher=()=>{
  const text=readFileSync(new URL('../autopilot.js',import.meta.url),'utf8'),start=text.indexOf('    function launchScriptHelper('),end=text.indexOf('    let lastStatusLog',start),code=text.slice(start,end);
  const state={now:100000,pid:0,runs:0,procs:[],history:new Map(),alive:new Set()};
  class Clock extends Date{static now(){return state.now;}}
- const context={reclaimStartupHelpers:()=>true,coreStartupReservation,Date:Clock,launchCooldown,recordLaunch,launchCooldownKey,launchHistory:state.history,launchSourceCache:new Map(),trackedLaunches:new Set(['bladeburner.js']),resetInfo:{lastAugReset:1},options:{'no-tail-windows':true},
+ const context={reclaimStartupHelpers:()=>true,coreStartupReservation,launchRamNeeded,formatNumber:String,Date:Clock,launchCooldown,recordLaunch,launchCooldownKey,launchHistory:state.history,launchSourceCache:new Map(),trackedLaunches:new Set(['bladeburner.js']),resetInfo:{lastAugReset:1},options:{'no-tail-windows':true},
   singleInstanceScripts,liveProcesses:state.procs,benignExitNote,recordedArgs,readExitNote:()=>null,
   isScriptPaused:()=>false,maintenanceRequested:()=>false,activityBusy:()=>false,getFilePath:x=>x,scriptSignature:()=> 'v1',homeRamReserve:()=>0,reclaimHomeRam:()=>true,log(){},log_once(){},getErrorInfo:String,
   ns:{ps:()=>state.procs,getServerMaxRam:()=>64,getScriptName:()=> 'autopilot.js',getScriptRam:()=>2,isRunning:p=>state.alive.has(p),run:()=>{state.runs++;return ++state.pid;}}};

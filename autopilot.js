@@ -1,4 +1,4 @@
-import {coreStartupReservation,reclaimStartupHelpers} from './core-startup-policy.js';
+import {coreStartupReservation,reclaimStartupHelpers,launchRamNeeded} from './core-startup-policy.js';
 import {graftHandoff,comparisonCashRate} from './graft-install-policy.js';
 import {startupChargeRamTarget,affordableRouteSnapshot,startupPendingRam} from './startup-ram-policy.js';
 import {observeIncomeRecovery} from './income-recovery-policy.js';
@@ -2326,9 +2326,13 @@ export async function main(ns) {
         const completionManager=baseScriptName.replace(/^\//,'')==='bladeburner.js'&&typeof routePlan!=='undefined'&&routePlan?.selected==='bladeburner';
         const critical=completionManager||['bootstrap-start.js','reliability-manager.js','casino.js','faction-manager.js','ascend.js'].includes(baseScriptName.replace(/^\//,''));
         const headroom=critical?Math.min(16,homeRamReserve(ns)):homeRamReserve(ns);
-        const needed=required+headroom+coreStartupReservation(ns,baseScriptName);
+        const needed=launchRamNeeded(baseScriptName,args,required,headroom,coreStartupReservation(ns,baseScriptName));
         if(critical&&required>0)reclaimStartupHelpers(ns,needed);
-        if(!(required>0)||!reclaimHomeRam(ns,needed))return 0;
+        if(!(required>0)||!reclaimHomeRam(ns,needed)){
+            // A refusal used to be silent, which hid a fresh-node stall where nothing could start.
+            if(critical)log_once(ns,`WARNING: ${baseScriptName} needs ${formatNumber(needed)} GB free on home (script ${formatNumber(required)} GB); waiting for RAM.`,false,'warning');
+            return 0;
+        }
         let pid, err;
         try { pid = ns.run(convertFileName ? getFilePath(baseScriptName) : baseScriptName, 1, ...args); }
         catch (e) { err = e; }

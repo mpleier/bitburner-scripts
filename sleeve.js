@@ -71,7 +71,7 @@ let task, lastStatusUpdateTime, lastPurchaseTime, lastPurchaseStatusUpdate, avai
 let numSleeves, ownedSourceFiles, playerInGang, playerInBladeburner, bladeburnerCityChaos, bladeburnerContractChances, bladeburnerContractCounts, followPlayerSleeve;
 let options, worldDaemonPriority=false;
 let combatGymCommitments={};
-let shockedRoute=null,shockedRouteAt=0,gymExpMultiplier=1,combatLevelMultipliers={},crimeExpMultiplier=1,crimeMoneyMultiplier=1,crimeNodeMultiplier=1,repContext={shareBonus:1,sf15Level:0};
+let shockedRoute=null,shockedRouteAt=0,lastRecoveryRate=0,gymExpMultiplier=1,combatLevelMultipliers={},crimeExpMultiplier=1,crimeMoneyMultiplier=1,crimeNodeMultiplier=1,repContext={shareBonus:1,sf15Level:0};
 let trainingReserve = 0;
 let reputationTargets = [], reputationAssignments = {}, nextRepRefresh = 0;
 let bladeburnerSupportSleeves = new Set();
@@ -390,11 +390,17 @@ async function mainLoop(ns) {
     if(adaptiveStartup&&options['shock-recovery-first']&&startupPlan.stage==='gang-karma'&&karmaRemaining>5000&&sleeveInfo.some(s=>s.shock>0)){
         // Crime success ignores shock; shock only scales experience. Recover first only when that reaches the gang
         // sooner than gym-training Strength/Defense at the reduced rate and then committing Homicide.
+        // Rates are only measured on sleeves that are recovering, so keep the last one once they switch to training;
+        // otherwise use the native rate, 0.0002 x intelligence bonus per 200 ms cycle.
         const rates=recoveryObservation.sleeves.map(s=>s.rate).filter(r=>r>0);
-        if(!shockedRoute||Date.now()-shockedRouteAt>600000){
+        if(rates.length)lastRecoveryRate=rates.reduce((a,b)=>a+b,0)/rates.length;
+        const meanInt=sleeveInfo.reduce((sum,s)=>sum+(Number(s.skills?.intelligence)||0),0)/Math.max(1,sleeveInfo.length);
+        const recoveryRate=lastRecoveryRate>0?lastRecoveryRate:0.0002*5*(1+.75*Math.pow(meanInt,.8)/600);
+        // Re-plan every 10 minutes; a plan made without evidence (no recovery rate yet after a restart) is retried next pass.
+        if(!shockedRoute||!Number.isFinite(shockedRoute.recoverSeconds)||Date.now()-shockedRouteAt>600000){
             shockedRouteAt=Date.now();
             shockedRoute=options['disable-training']||reset.bitNodeOptions?.disableSleeveExpAndAugmentation?{action:'recover'}:
-                shockedKarmaRoute({sleeves:sleeveInfo,crime:cachedCrimeStats.Homicide,karma:ns.heart.break(),recoveryRate:rates.length?rates.reduce((a,b)=>a+b,0)/rates.length:0,
+                shockedKarmaRoute({sleeves:sleeveInfo,crime:cachedCrimeStats.Homicide,karma:ns.heart.break(),recoveryRate,
                     externalKarmaPerSecond,nodeMultiplier:crimeNodeMultiplier,crimeExpMultiplier,levelMultipliers:combatLevelMultipliers,gymExpPerSecond:10*gymExpMultiplier,
                     recoverTargets:Object.fromEntries(combatStats.map(k=>[k,options['train-to-'+k]]))});
             if(shockedRoute.action==='train')log(ns,`Shocked sleeves: gym-training Str/Def to ${shockedRoute.target} then Homicide reaches the gang in ~${formatDuration(shockedRoute.etaSeconds*1000)}, vs ~${formatDuration(shockedRoute.recoverSeconds*1000)} recovering first.`);
@@ -507,7 +513,7 @@ async function mainLoop(ns) {
         if(upgraded){combatGymAt=0;log(ns,'SUCCESS: Improved gym training for native-confirmed sleeve sessions.');}
     }catch{}
     await ns.write('tasks/sleeve-recovery-observation.json',JSON.stringify({...recoveryObservation,sleeves:recoveryObservation.sleeves.map((s,i)=>({...s,recovering:currentTasks[i]?.type==='RECOVERY'}))}),'w');
-    await ns.write('tasks/sleeve-status.json', JSON.stringify({at:Date.now(),pid:ns.pid,state:'managing',reputationAccuracy:sleeveReputationObservation,reputationAssignments,xpObservation:{reason:sleeveXpObservation?.reason,observedAt:sleeveXpObservation?.observedAt,pool:sleeveXpObservation?.pool},startup:{externalKarmaPerSecond,recoveryWorker:karmaRecoveryWorker,karmaTraining:startupPlan.karmaTraining||null,stage:startupPlan.stage,workers:startupPlan.workers,assignments:startupPlan.assignments,combatWorker:startupPlan.combatWorker||null,combatWorkers:startupPlan.combatWorkers||[],augmentationRecovery:startupPlan.augmentationRecovery||{}},route:worldDaemonPriority?'hacking':'normal',bladeburnerSupport:[...bladeburnerSupportSleeves],sleeves:sleeveInfo.map((s,i)=>({index:i,shock:s.shock,sync:s.sync,memory:s.memory,task:task[i]||'waiting',actualTask:currentTasks[i]})),purchaseAllocation:{cost:augmentationAllocation.cost,gain:augmentationAllocation.gain,metric:augmentationAllocation.metric,states:augmentationAllocation.states,selected:Object.keys(augmentationAllocation.plan)},purchasePlans:sleevePurchasePlans,remainingAugBudget:budget,sharedAugBudgetRemaining:sleeveAugSpendingBudget(ns,budget)}), 'w');
+    await ns.write('tasks/sleeve-status.json', JSON.stringify({at:Date.now(),pid:ns.pid,state:'managing',reputationAccuracy:sleeveReputationObservation,reputationAssignments,xpObservation:{reason:sleeveXpObservation?.reason,observedAt:sleeveXpObservation?.observedAt,pool:sleeveXpObservation?.pool},startup:{externalKarmaPerSecond,recoveryWorker:karmaRecoveryWorker,karmaTraining:startupPlan.karmaTraining||null,stage:startupPlan.stage,workers:startupPlan.workers,assignments:startupPlan.assignments,shockedRoute:startupPlan.shockedRoute||null,combatWorker:startupPlan.combatWorker||null,combatWorkers:startupPlan.combatWorkers||[],augmentationRecovery:startupPlan.augmentationRecovery||{}},route:worldDaemonPriority?'hacking':'normal',bladeburnerSupport:[...bladeburnerSupportSleeves],sleeves:sleeveInfo.map((s,i)=>({index:i,shock:s.shock,sync:s.sync,memory:s.memory,task:task[i]||'waiting',actualTask:currentTasks[i]})),purchaseAllocation:{cost:augmentationAllocation.cost,gain:augmentationAllocation.gain,metric:augmentationAllocation.metric,states:augmentationAllocation.states,selected:Object.keys(augmentationAllocation.plan)},purchasePlans:sleevePurchasePlans,remainingAugBudget:budget,sharedAugBudgetRemaining:sleeveAugSpendingBudget(ns,budget)}), 'w');
 }
 
 /** Picks the best task for a sleeve, and returns the information to assign and give status updates for that task.

@@ -31,3 +31,10 @@ test('sleeve.js trains or commits Homicide for karma-gym instead of recovering',
  assert.match(s, /if\(openingTask==='karma-gym'\)\{/);
  assert.ok(s.indexOf("if(openingTask==='karma-gym')") < s.indexOf("if(openingTask==='recovery')"));
 });
+
+test('the plan survives training sleeves losing their measured recovery rate', () => {
+ const s = readFileSync(new URL('../sleeve.js', import.meta.url), 'utf8');
+ assert.match(s, /if\(rates\.length\)lastRecoveryRate=/);
+ assert.match(s, /const recoveryRate=lastRecoveryRate>0\?lastRecoveryRate:0\.0002\*5\*/);
+ assert.match(s, /!Number\.isFinite\(shockedRoute\.recoverSeconds\)/);
+});

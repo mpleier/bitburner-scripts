@@ -112,7 +112,12 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
  // Discount theoretical multiplier gains: experience and skill are not linear throughput.
  const requiredCount=Number.isSafeInteger(snapshot.requiredCount)&&snapshot.requiredCount>0?snapshot.requiredCount:30;
  const countMilestone=!combat&&Number.isSafeInteger(snapshot.installedCount)&&snapshot.installedCount>=0&&snapshot.installedCount<requiredCount&&snapshot.installedCount+(new Set(ready.filter(a=>a.name!=='NeuroFlux Governor').map(a=>a.name))).size>=requiredCount;
- const countProgress=!combat&&Number.isSafeInteger(snapshot.installedCount)&&snapshot.installedCount>=0&&snapshot.installedCount<requiredCount&&ready.some(a=>a.name!=='NeuroFlux Governor');
+ // Progress toward the count requirement bypasses payback, so it needs a real step: at least a quarter of the remaining
+ // count. Any single augmentation used to qualify, so below 30 installs every basket was a "verified milestone": BN6 on
+ // 2026-11-29 reset for 3 augmentations (4.4% gain, 1 d 8 h payback, 1 h 21 m rebuild) with 24 still to go.
+ const uniqueReady=new Set(ready.filter(a=>a.name!=='NeuroFlux Governor').map(a=>a.name)).size;
+ const countProgress=!combat&&Number.isSafeInteger(snapshot.installedCount)&&snapshot.installedCount>=0&&snapshot.installedCount<requiredCount&&
+  uniqueReady>=Math.max(1,Math.ceil((requiredCount-snapshot.installedCount)/4));
  const recoveryValid=combat&&nodeReset!==null&&combatRecovery?.nodeReset===nodeReset&&combatRecovery.augReset===augReset&&
   Number.isFinite(combatRecovery.at)&&combatRecovery.at<=now&&now-combatRecovery.at<=90000;
  const samples=recoveryValid&&Array.isArray(combatRecovery.samples)?combatRecovery.samples.filter(s=>typeof combatTarget==='string'&&s.target===combatTarget&&s.nodeReset===nodeReset&&Number.isFinite(s.finishedAt)&&s.finishedAt<=now&&Number.isFinite(s.durationMs)&&s.durationMs>=0&&s.durationMs<=24*60*minute):[];

@@ -48,3 +48,17 @@ export function darknetEconomics(previous, totalIncome, lastCacheAt, reset, now 
   return {reset,augReset:context.augReset,at:now,samples,allow,moneyPerSecond:rate,playerMoneyPerSecond:playerRate,estimatedRebuildMs:rebuildMs,allowLowIncome:allow&&allowLowIncome,trial:allow&&trial,rewardStatus:rewards,projectedAdvantage,refreshEvidence:evidence,
     estimatedLostIncome:rate*rebuildSeconds,reason};
 }
+
+/** TOR and DarkscapeNavigator.exe prices, from the game's TorRouterCost and DarknetConstants.DarkscapeNavigatorPrice.
+ *  Fixed so darknet-manager does not pay RAM for getDarkwebProgramCost; a wrong price only delays a purchase that the
+ *  native call would refuse anyway. */
+export const DARKNET_UNLOCK_PRICES = { tor: 200e3, navigator: 50e6 };
+/** What darknet-manager may buy now without dipping into reserve.txt, the rule tor-manager.js and program-manager.js
+ *  already follow. It used to buy both on every poll regardless: up to $50.2M per reset ahead of the augmentation
+ *  reserve, since programs are lost at each install. */
+export function darknetUnlockPurchases({ money, reserve, hasTor, hasNavigator }, prices = DARKNET_UNLOCK_PRICES) {
+ const spendable = (Number.isFinite(money) ? money : 0) - Math.max(0, Number.isFinite(reserve) ? reserve : 0);
+ const tor = !hasTor && spendable >= prices.tor;
+ const navigator = !hasNavigator && (hasTor || tor) && spendable - (tor ? prices.tor : 0) >= prices.navigator;
+ return { tor, navigator };
+}

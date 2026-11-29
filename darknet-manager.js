@@ -11,7 +11,7 @@ import {coordinateDarknetDevelopment} from './darknet-development-policy.js';
 import {darknetObservationFile,darknetCapabilityContext} from './darknet-observation-policy.js';
 import {beginDarknetRefresh,darknetRefreshEvidence} from './darknet-refresh-policy.js';
 import {darknetContractDisposition} from './darknet-contract-policy.js';
-import { darknetEconomics, recurringPlayerIncome } from './darknet-economics-policy.js';
+import { darknetEconomics, recurringPlayerIncome, darknetUnlockPurchases } from './darknet-economics-policy.js';
 import { ensureStanekFirst } from './stanek-first-policy.js';
 import { surveyPrefix, stormRequestFile, stormStateFile, stormResultFile, applyStormReceipt, planStorm,observeStormBlocker } from './darknet-storm-policy.js';
 import {registerAutomation,automationHeartbeat,beginAutomationAction,endAutomationAction,maintenanceRequested} from './runtime-policy.js';
@@ -109,11 +109,15 @@ export async function main(ns) {
   let targetTurn=0;let takeAttempt=()=>true;
   const nilProgress = new Map();
 
+  // Buys only what fits above reserve.txt; see darknetUnlockPurchases.
   const ensureDarknetUnlock = () => {
-    if (!ns.hasTorRouter()) {
+    const hasTor = ns.hasTorRouter(), hasNavigator = hasTor && ns.fileExists("DarkscapeNavigator.exe", "home");
+    if (hasTor && hasNavigator) return;
+    const buy = darknetUnlockPurchases({ money: ns.getPlayer().money, reserve: Number(ns.read('reserve.txt')) || 0, hasTor, hasNavigator });
+    if (buy.tor) {
       try { ns.singularity.purchaseTor(); } catch { /* Singularity may not be unlocked. */ }
     }
-    if (ns.hasTorRouter() && !ns.fileExists("DarkscapeNavigator.exe", "home")) {
+    if (buy.navigator && ns.hasTorRouter()) {
       try { ns.singularity.purchaseProgram("DarkscapeNavigator.exe"); } catch { /* wait until affordable/API is unlocked */ }
     }
   };

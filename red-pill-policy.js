@@ -20,6 +20,18 @@ export function daedalusEntryEtaMs(s){
     return seconds*1000;
 }
 const hours=ms=>ms===0?'now':(ms/3600000).toFixed(1)+'h';
+/** Red Pill plan to keep when the route snapshot fails. Dropping it removed the reset hold: on 2026-11-29 a
+ *  starved snapshot worker left no plan, and an ordinary install erased ~930k Daedalus reputation. The previous
+ *  plan is kept for the same node and augmentation reset (marked stale); otherwise null. */
+export function carryRedPillPlan(previous,reset,now=Date.now()){
+    const pill=previous?.redPill;
+    if(!pill||!reset||previous.nodeReset!==reset.lastNodeReset||previous.augReset!==reset.lastAugReset)return null;
+    return {...pill,stale:true,staleSince:pill.staleSince??now};
+}
+/** Hold resets when the Red Pill plan is unknown but a Daedalus membership is at stake. */
+export function unknownRedPillHold(pill,{factions=[],installed=[]}={}){
+    return !pill&&Array.isArray(factions)&&factions.includes('Daedalus')&&!(Array.isArray(installed)&&installed.includes('The Red Pill'));
+}
 /** Daemon arguments while The Red Pill waits for Daedalus reputation earned by work: hacking XP is erased by the
  *  install that follows, while ns.share() raises all faction-work reputation (player and sleeves) by
  *  1 + ln(effective threads)/25, about 1.3x for the ~14 TB daemon held on 2026-11-29. Returns null otherwise. */

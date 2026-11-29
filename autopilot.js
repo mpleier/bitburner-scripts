@@ -15,7 +15,7 @@ import {observeCasinoReset,forecastCasinoReset} from './casino-reset-policy.js';
 import {chooseNodeRoute,nodeRouteAvailability,completionRouteOverride,routeContinuousXp,routeDevelopment,nodeRouteMilestones,restoreNodeProbe,nodeProbeFile,committedRoute} from './node-route-selection-policy.js';
 import {factionWorkerReady} from './early-game-policy.js';
 import {casinoSeedMoney,earnCasinoSeedSource,chooseCasinoSeedCrime,seedSleevesSource,essentialHomeRamSource} from './casino-bootstrap-policy.js';
-import {planRedPill,purchaseRedPillSource,redPillShareArgs} from './red-pill-policy.js';
+import {planRedPill,purchaseRedPillSource,redPillShareArgs,carryRedPillPlan,unknownRedPillHold} from './red-pill-policy.js';
 import {nodeRouteFile,nodeRouteSnapshotSource,sampleRouteProgress,estimateDaemonRoute,estimateBladeburnerRoute} from './node-route-policy.js';
 import {homeRamReserve,reclaimHomeRam,essentialManagerRamTarget,homeRamWorkerKind} from './home-ram-policy.js';
 import {hacknetWorthMaxing} from './hacknet-policy.js';
@@ -707,9 +707,11 @@ export async function main(ns) {
             // Explicit route preference survives missing forecast APIs; the static completion
             // requirement does too, so a starved snapshot worker cannot restore an impossible route.
             routeObservation=null;
+            const keptRedPill=carryRedPillPlan(routePlan,resetInfo,now);
             routePlan={...chooseNodeRoute({},null,{now,augReset:resetInfo.lastAugReset,nodeReset:resetInfo.lastNodeReset,node:resetInfo.currentNode,
                 override:explicitNodeRoute(options['node-route'])||completionOverride,adaptive:options['adaptive-node-route'],availability:nodeRouteAvailability(resetInfo,unlockedSFs,options,{paused:isScriptPaused(ns,'bladeburner.js'),allowed:achievementActionAllowed(ns,'bladeburner')}),probeState}),
-                ownerPid:ns.pid,error:'Native route evidence unavailable: '+String(error),completionPriority:!!completionOverride};
+                ownerPid:ns.pid,error:'Native route evidence unavailable: '+String(error),completionPriority:!!completionOverride,
+                ...(keptRedPill?{redPill:keptRedPill}:{})};
             await ns.write(nodeProbeFile,JSON.stringify({at:now,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,probe:routePlan.probe||null}),'w');
             await ns.write(nodeRouteFile,JSON.stringify(routePlan),'w');
         }
@@ -1945,6 +1947,11 @@ export async function main(ns) {
         // non-hacking finish line (Bladeburner), resetting no longer costs route progress, so the
         // ordinary augmentation policy applies again.
         const wdCompletion=committedRoute(routePlan)==='hacking';
+        if(unknownRedPillHold(pill,{factions:player?.factions,installed:installedAugmentations})) {
+            reservedPurchase=0;installCountdown=0;installWindowStarted=0;installCountdownResets=0;
+            await ns.write('tasks/augmentation-reset-plan.json',JSON.stringify({pending:false,ownerPid:ns.pid,expiresAt:Date.now()+30000}),'w');
+            return setStatus(ns,'Red Pill plan unavailable while Daedalus membership is at stake; optional augmentation resets are held.');
+        }
         if(wdCompletion&&(pill?.holdResets&&!wdUpgradePaysBack||pill?.allowFavorReset&&pill.worth<pill.postResetBill+totalCost)) {
             reservedPurchase=0;installCountdown=0;installWindowStarted=0;installCountdownResets=0;
             await ns.write('tasks/augmentation-reset-plan.json',JSON.stringify({pending:false,ownerPid:ns.pid,expiresAt:Date.now()+30000}),'w');

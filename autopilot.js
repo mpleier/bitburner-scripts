@@ -2028,12 +2028,20 @@ export async function main(ns) {
 
         resetToastBucket = null; // Countdown finished: the next install window announces its own milestones.
         // Otherwise, we've got the money reserved, we can afford the augs, we should be confident to ascend
-        const resetLog = `  Invoking ascend.js at ${formatDuration(getTimeInAug()).padEnd(11)} since last aug to install: ${augSummary}`;
-        persist_log(ns, log(ns, resetLog, true, 'info'));
-
         if (ns.ps('home').some(p => p.filename.replace(/^\//, '') === 'ascend.js'))
             return setStatus(ns, 'An augmentation installation is already in progress; waiting for it to finish.');
         if (!await beginTransition(ns, 'augmentation installation', true)) return;
+        // Logged once per install, after the guards above: before them it repeated every ~2s while the transition waited
+        // (up to 20 lines per install). It also records why the install happened, which log.autopilot.txt never had.
+        const duration = ms => Number.isFinite(ms) && ms >= 0 ? formatDuration(ms) : 'n/a';
+        const resetLog = `  Invoking ascend.js at ${formatDuration(getTimeInAug()).padEnd(11)} since last aug to install: ${augSummary}` +
+            `\n    Queued: ${facman.awaiting_install_count_ex_nf} aug(s) + ${facman.awaiting_install_count_nf} NeuroFlux; ` +
+            `affordable now: ${facman.affordable_count_ex_nf} aug(s) + ${facman.affordable_count_nf} NeuroFlux` +
+            (pendingAugInclNfCount == 0 ? ' (nothing to install: soft reset)' : '') +
+            `\n    Why: ${String(resetStatus).split('\n')[0]} | Economics: ${economicsDecision.reason}` +
+            `\n    Gain ${Number.isFinite(speed?.gain) ? (speed.gain * 100).toFixed(1) + '%' : 'n/a'}, payback ${duration(speed?.paybackMs)}, ` +
+            `rebuild ${duration((speed?.recoveryMs ?? NaN) + (speed?.resetEconomics?.rebuildMs ?? 0))}, money ${formatMoney(player.money)}`;
+        persist_log(ns, log(ns, resetLog, true, 'info'));
         try {
         // Kick off ascend.js
         let errLog;

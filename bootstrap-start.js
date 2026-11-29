@@ -1,5 +1,5 @@
 import {reclaimStartupHelpers,supervisorDeferred} from './core-startup-policy.js';
-import {isScriptPaused} from './automation-control.js';
+import {isScriptPaused,sweepExpiredPauses} from './automation-control.js';
 import {activityBusy} from './activity-coordination.js';
 import {maintenanceRequested} from './runtime-policy.js';
 import {achievementActionAllowed} from './achievement-policy.js';
@@ -72,6 +72,7 @@ export async function main(ns) {
  if(ns.ps('home').some(p=>p.filename.replace(/^\//,'')==='bootstrap-start.js'&&p.pid!==ns.pid))return;
  while(!isScriptPaused(ns,'bootstrap-start.js')){
   try{
+   try{const removed=sweepExpiredPauses(ns);if(removed.length)ns.print('Cleared expired pause flags: '+removed.join(', '));}catch{/* Never block recovery. */}
    const status=await startupControllerTick(ns);
    await ns.write('tasks/bootstrap-start.json',JSON.stringify(status),'w');
    const running=ns.ps('home');

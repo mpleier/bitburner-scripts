@@ -43,7 +43,7 @@ export function postCasinoInfrastructure(ns,reset,sourceFiles,launch,now=Date.no
  }
  while(r.index<jobs.length){
   const [script,args,sf]=jobs[r.index];
-  if(sf&&!sourceFiles[sf]||ns.read('remote-control/paused/'+script+'.txt').trim()==='true'||!ns.fileExists(script,'home')){
+  if(sf&&!sourceFiles[sf]||['remote-control/paused/'+script+'.txt','remote-control/paused/'+script.split('/').pop()+'.txt'].some(f=>ns.read(f).trim()==='true')||!ns.fileExists(script,'home')){
    r.results.push({script,result:'unavailable-or-paused'});r.index++;continue;
   }
   const existing=ns.ps('home').find(p=>p.filename.replace(/^\//,'')===script);

@@ -86,7 +86,7 @@ export const essentialHomeRamSource = String.raw`function essentialHomeRam(ns,ow
     let upgrades=0;
     while(true){
         if(!ns.isRunning(ownerPid)||ns.read('remote-control/paused/autopilot.js.txt').trim()==='true'||
-            ns.read('remote-control/paused/Tasks/ram-manager.js.txt').trim()==='true'||!allowed(ns,'homeRam')||!allowed(ns,'cashSpending'))break;
+            ['Tasks/ram-manager.js','ram-manager.js'].some(f=>ns.read('remote-control/paused/'+f+'.txt').trim()==='true')||!allowed(ns,'homeRam')||!allowed(ns,'cashSpending'))break;
         try{const r=JSON.parse(ns.read('tasks/automation-maintenance.json'));if(r.expiresAt>Date.now()&&ns.isRunning(r.ownerPid))break;}catch{}
         const cost=ns.singularity.getUpgradeHomeRamCost();
         if(!(cost>0)||!Number.isFinite(cost)||cost>1e10||cost>budget)break;

@@ -16,7 +16,7 @@ test('ordinary count and quick-install requests need positive bounded payback, e
 });
 
 test('verified milestones and the explicit economics override retain their reset exceptions',()=>{
- for(const flag of ['priority','favor','countUnlock','campaign','bn8Quick','gangAggressive'])
+ for(const flag of ['priority','favor','countUnlock','campaign','bn8Quick','equipmentLoop'])
   assert.equal(augmentationResetDecision({requested:true,[flag]:true,speed:{resetPaysBack:false,recoveryBlocked:true}}).allowed,true,flag);
  assert.equal(augmentationResetDecision({requested:true,adaptive:false}).allowed,true);
 });
@@ -146,7 +146,7 @@ test('unknown, stale or previous-reset wait records cannot force an install dela
  }
  const prior=waitDecision(now).waitWindow;
  const current=waitDecision(now+minute,{...prior,augReset:1});assert.equal(current.waitWindow.startedAt,now+minute);
- for(const flag of ['priority','favor','countUnlock','campaign','bn8Quick','gangAggressive'])
+ for(const flag of ['priority','favor','countUnlock','campaign','bn8Quick','gangAggressive','equipmentLoop'])
   assert.equal(waitDecision(now,null,{[flag]:true}).allowed,true,flag);
  assert.equal(waitDecision(now,null,{requested:false}).waitWindow,undefined);
 });
@@ -184,4 +184,14 @@ test('shared donation top-ups shorten cash-funded ETA without requiring an obser
  const doubleCounted=progressionSpeed({snapshot:{...snapshot,targets:[{...snapshot.targets[0],donationCost:150}]},previous,now,augReset,homeRam:1024});
  assert.equal(doubleCounted.next.eta,250000);
  assert.equal(result.next.bottleneck,'cash');
+});
+
+test('an established gang relaxes payback but no longer approves tiny gains',()=>{
+ const hour=3600000,decide=speed=>augmentationResetDecision({requested:true,gangAggressive:true,speed});
+ // BN13 2026-11-29: 1.3% gain, payback 1d 10h.
+ assert.equal(decide({gain:.013,resetPaysBack:true,paybackMs:34*hour}).allowed,false);
+ assert.equal(decide({gain:.018,resetPaysBack:false}).allowed,false);
+ assert.equal(decide({gain:.065,resetPaysBack:true,paybackMs:7.5*hour}).allowed,true);
+ assert.match(decide({gain:.065,resetPaysBack:true,paybackMs:7.5*hour}).reason,/Established gang/);
+ assert.equal(decide({gain:.02,resetPaysBack:true,paybackMs:hour}).allowed,true);
 });

@@ -197,13 +197,17 @@ export function observeCombatRecovery(saved,{reset,route,now=Date.now()}={}) {
 }
 
 /** Count heuristics request installs; require economic payback or a verified milestone. */
-export function augmentationResetDecision({requested=false,adaptive=true,speed,priority=false,favor=false,countUnlock=false,campaign=false,bn8Quick=false,gangAggressive=false,remainingMs=null,lowerMs=null,waitWindow=null,now=Date.now(),augReset=null,nodeReset=null}={}) {
+export function augmentationResetDecision({requested=false,adaptive=true,speed,priority=false,favor=false,countUnlock=false,campaign=false,bn8Quick=false,gangAggressive=false,equipmentLoop=false,remainingMs=null,lowerMs=null,waitWindow=null,now=Date.now(),augReset=null,nodeReset=null}={}) {
  if(!requested)return {allowed:false,reason:'Augmentation threshold not reached'};
  if(!adaptive)return {allowed:true,reason:'Adaptive reset economics explicitly disabled'};
  if(priority||favor||countUnlock||campaign||bn8Quick)return {allowed:true,reason:'Verified augmentation progression milestone'};
- if(gangAggressive)return {allowed:true,reason:'Established gang supports an earlier player augmentation reset'};
- if(speed?.recoveryBlocked)return {allowed:false,reason:'Still rebuilding pre-install route capability'};
+ if(equipmentLoop)return {allowed:true,reason:'Deliberate gang-equipment casino loop'};
  const paybackLimitMs=augmentationPaybackHorizon(remainingMs,lowerMs);
+ // An established gang keeps earning through a player reset, which relaxes payback but does not remove it: on
+ // 2026-11-29 it approved four BN13 resets in 2.5 h for 1.3-1.8% gains with 1-1.5 day paybacks, ~26 min rebuild each.
+ if(gangAggressive&&(Number(speed?.gain)>=.05||speed?.resetPaysBack===true&&Number.isFinite(speed.paybackMs)&&speed.paybackMs>=0&&speed.paybackMs<=paybackLimitMs*2))
+  return {allowed:true,reason:'Established gang supports an earlier player augmentation reset'};
+ if(speed?.recoveryBlocked)return {allowed:false,reason:'Still rebuilding pre-install route capability'};
  if(speed?.resetPaysBack!==true||!Number.isFinite(speed.paybackMs)||speed.paybackMs<0||speed.paybackMs>paybackLimitMs)
   return {allowed:false,paybackLimitMs,reason:'Available augmentation gains do not repay the estimated rebuild within the '+(paybackLimitMs/60/minute).toFixed(1)+'-hour planning horizon'};
  if(Number.isFinite(remainingMs)&&remainingMs>=0&&speed.paybackMs>=remainingMs*.75)

@@ -1808,6 +1808,7 @@ export async function main(ns) {
         // their own. With a real augmentation queued they still ride along at the normal threshold.
         const nfOnlyBasket = pendingAugCount === 0 && pendingNfCount > 0;
         const nfOnlyNeeded = augsNeededInclNf * 2;
+        let equipmentLoopReset = false; // Set by the deliberate gang-equipment casino loop below.
         let shouldReset = priorityAugmentationReady(options['install-for-augs'], facman) ||
             pendingAugCount >= augsNeeded || (!nfOnlyBasket && pendingAugInclNfCount >= augsNeededInclNf) ||
             (nfOnlyBasket && pendingNfCount >= nfOnlyNeeded);
@@ -1915,7 +1916,7 @@ export async function main(ns) {
                     record:loopRecord,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset});
                 if(loop.changed)await ns.write('tasks/gang-equipment-loop.json',JSON.stringify(loop.record),'w');
                 if(loop.reset){
-                    shouldReset=true;
+                    shouldReset=true;equipmentLoopReset=true;
                     resetStatus=`Ascending to replenish casino cash for gang equipment: ${equipmentFunding.remainingCount} items, ${formatMoney(equipmentFunding.remainingCost)} remaining.\n${resetStatus}`;
                     if(installDelay>30*1000&&quickInstallDelay)installDelay=30*1000;
                 } else {
@@ -1974,7 +1975,7 @@ export async function main(ns) {
             countUnlock:speed.countMilestone===true||!inFirstBn9Aug&&speed.countProgress===true,
             campaign:!options['disable-achievements']&&achievementGoals?.expiresAt>Date.now()&&achievementGoals.minimumQueue>0&&pendingAugInclNfCount>=achievementGoals.minimumQueue,
             bn8Quick:resetInfo.currentNode===8&&getTimeInBitnode()<10*60*1000,
-            gangAggressive:aggressiveGang,
+            gangAggressive:aggressiveGang,equipmentLoop:equipmentLoopReset,
             remainingMs:augmentationRoute.remainingMs,lowerMs:augmentationRoute.lowerMs});
         const choiceOffer={schemaVersion:1,at:Date.now(),ownerPid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,
             protectedMilestone:economicsDecision.allowed&&(economicsDecision.reason==='Verified augmentation progression milestone'||!adaptiveEnabled),basket:(facman.speedSnapshot?.ready||[]).map(a=>a.name),channels:speed.comparisonChannels,horizonMs:speed.paybackLimitMs,cashRate:comparisonCashRate(speedObservation,resetInfo),

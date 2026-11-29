@@ -4,7 +4,7 @@ import {observeFactionMembership,acknowledgeFactionMembership,augmentationFundin
 import {ensureFactionJoinPlan} from './faction-joining.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
 import {gangProviderPreferred} from './faction-policy.js';
-import { factionJoinAllowed,rankFactionInvites,factionControlAllowed,planGangHost,gangHostPreferences,gangStartPhase,measuredWorkType,overgrindTarget } from './faction-policy.js';
+import { factionJoinAllowed,rankFactionInvites,factionControlAllowed,planGangHost,gangHostPreferences,gangStartPhase,measuredWorkType,overgrindTarget,unaffordableFactionInvite } from './faction-policy.js';
 import { isScriptPaused } from './automation-control.js';
 import { registerAutomation, automationHeartbeat, maintenanceRequested } from './runtime-policy.js';
 import {achievementActionAllowed} from './achievement-policy.js';
@@ -597,6 +597,9 @@ async function earnFactionInvite(ns, factionName) {
         ["Chongqing", "New Tokyo", "Ishima"].includes(factionName) && (precludingFaction = ["Aevum", "Sector-12", "Volhaven"].find(f => joinedFactions.includes(f))) ||
         ["Volhaven"].includes(factionName) && (precludingFaction = ["Aevum", "Sector-12", "Chongqing", "New Tokyo", "Ishima"].find(f => joinedFactions.includes(f))))
         return ns.print(`${reasonPrefix} precluding faction "${precludingFaction}"" has been joined.`);
+    // Check a large cash gate before any crime or studying below; see unaffordableFactionInvite.
+    const moneyGate = unaffordableFactionInvite(requiredMoneyByFaction[factionName], player.money);
+    if (moneyGate) return ns.print(`${reasonPrefix} ${moneyGate}`);
     let requirement;
     // See if we can take action to earn an invite for the next faction under consideration
     let workedForInvite = false;

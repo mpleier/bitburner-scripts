@@ -906,7 +906,15 @@ export async function main(ns) {
         if (processInfo) {
             for(const [key,record]of launchHistory)if(record.pid===processInfo.pid)launchHistory.delete(key);
             log(ns, `INFO: Killing script ${baseScriptName} with pid ${processInfo.pid} and args: [${processInfo.args.join(", ")}].`, false, 'info');
-            return await getNsDataThroughFile(ns, 'ns.kill(ns.args[0])', null, [processInfo.pid]);
+            const killed = await getNsDataThroughFile(ns, 'ns.kill(ns.args[0])', null, [processInfo.pid]);
+            // Drop the killed copy from the cached process lists (the maintenance tick's runningScripts is the same
+            // array as liveProcesses). Left in place, it made a relaunch later in the same tick see a "running" copy:
+            // the single-instance guard returned the dead pid and the hash-spender relaunch slipped a whole tick.
+            if (killed) for (const list of new Set([liveProcesses, runningScripts].filter(Array.isArray))) {
+                const index = list.findIndex(p => p.pid === processInfo.pid);
+                if (index >= 0) list.splice(index, 1);
+            }
+            return killed;
         }
         log(ns, `INFO: Skipping request to kill script ${baseScriptName}, no running instance was found...`, false, 'warning');
         return false;

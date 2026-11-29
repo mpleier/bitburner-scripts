@@ -1,7 +1,7 @@
 import {quoteCorporationAdvertisingCandidate,planCorporationAdvertisingGroups,executeCorporationAdvertisingGroup,refreshCorporationAdvertisingRecovery} from './corporation-advert-bundle-policy.js';
 import {corporationDevelopmentDelay,corporationAdvertisingDelay,planCorporationDelayedReturns} from './corporation-delayed-return-policy.js';
 import {captureCorporationCalibration,observeCorporationCalibration,calibrateCorporationGrowth} from './corporation-calibration-policy.js';
-import {corporationGrowthPhase,corporationFundingGoal,corporationFundingDiagnostics,corporationHashMilestone} from './corporation-priority-policy.js';
+import {corporationGrowthPhase,corporationFundingGoal,corporationFundingDiagnostics,corporationHashMilestone,corporationHashBudgetReset} from './corporation-priority-policy.js';
 import {hashSpendingDecision,spendHashesWithPolicy} from './hash-spending-policy.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
 import {registerAutomation,automationHeartbeat,maintenanceRequested} from './runtime-policy.js';
@@ -405,27 +405,13 @@ export async function main(ns) {
   const quoteCorporateHashes=(funding,research=[],limit=5000,maxPurchases=16)=>{
     let saved;try{saved=JSON.parse(ns.read('tasks/corporation-hash-budget.json'));}catch{}
     const entries=saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset?saved.entries||{}:{};
-    // Reset the per-milestone cap when the funding gap has decreased since the last purchase:
-    // progress means the milestone is making headway, so it deserves a fresh budget.
-    // Also reset legacy entries (no stored gap) so an exhausted cap from before gap tracking
-    // doesn't permanently block the milestone.
-    const currentGap=funding?Math.max(0,funding.cost-Math.max(0,funds()-reserve)):null;
+    // A funding milestone's budget restarts only when its real cash gap has grown since the budget was granted;
+    // see corporationHashBudgetReset. The cap is the hash spender's fixed per-milestone limit, not the balance.
+    const currentGap=funding&&Number.isFinite(funding.cost)?Math.max(0,funding.cost-Math.max(0,funds()-reserve)):null;
     const currentKey=funding?JSON.stringify(['Sell for Corporation Funds',funding.label,Number.isFinite(funding.cost)?funding.cost:null]):null;
-    if(currentKey){
-      for(const key of Object.keys(entries)){
-        const used=entries[key];
-        // Only reset entries for the current funding milestone.
-        if(key!==currentKey)continue;
-        // Reset legacy entries (no stored gap) or when the cap is exhausted and the gap has changed:
-        // if the cap is exhausted but the situation has changed, the previous cap is no longer relevant.
-        const capExhausted=(used?.spent||0)>=limit*0.9;
-        if(used?.gap===undefined||(capExhausted&&used?.gap!==undefined&&currentGap!==null&&used.gap!==currentGap)){
-          entries[key]={purchases:0,spent:0,at:Date.now(),gap:currentGap};
-        }
-      }
-    }
-    // Persist the reset if any entry changed.
-    if(saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset){
+    const replacement=currentKey&&entries[currentKey]?corporationHashBudgetReset(entries[currentKey],currentGap,funding.staged===true?20000:5000):null;
+    if(replacement&&saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset){
+      entries[currentKey]=replacement;
       try{ns.write('tasks/corporation-hash-budget.json',JSON.stringify({schemaVersion:1,nodeReset:resetInfo.lastNodeReset,entries}),'w');}catch{}
     }
     return corporationHashMilestone(funding,research,{funds:funds(),reserve,quote:cSafeHashCost,maxPurchases,

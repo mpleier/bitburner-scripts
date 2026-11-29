@@ -22,6 +22,24 @@ export function corporationFundingGoal(plans,info,reserve,bank,{enabled=true,max
  return null;
 }
 
+/**
+ * Decide whether a funding milestone's hash budget may start over. Each ledger entry remembers the corporation's
+ * real cash gap when its budget was granted (fundingGap). The budget restarts only when that budget is (nearly)
+ * spent AND the gap has since grown by at least max($1b, 25%), i.e. money was spent or lost elsewhere. Our own
+ * "Sell for Corporation Funds" purchases only ever shrink the gap, so they can never re-arm the cap; the previous
+ * rule ("the gap changed") fired after every sale and the cap never bound.
+ * An entry from before baselines were recorded gets one: reset if already exhausted (so it cannot block the
+ * milestone forever), otherwise kept as is with today's gap as its baseline.
+ * @returns {object|null} the replacement ledger entry, or null to leave the entry unchanged
+ */
+export function corporationHashBudgetReset(used,currentGap,cap,now=Date.now()){
+ if(!used||!Number.isFinite(currentGap)||currentGap<0||!Number.isFinite(cap)||cap<=0)return null;
+ const exhausted=(Number(used.spent)||0)>=cap*.9,baseline=Number(used.fundingGap);
+ const fresh={purchases:0,spent:0,at:now,fundingGap:currentGap};
+ if(used.fundingGap===undefined||used.fundingGap===null||!Number.isFinite(baseline))return exhausted?fresh:{...used,fundingGap:currentGap};
+ return exhausted&&currentGap-baseline>=Math.max(1e9,baseline*.25)?fresh:null;
+}
+
 /** Quote the entire bounded reward sequence, including native escalating prices. */
 export function corporationHashMilestone(funding,research,{funds,reserve,fundCost,researchCost,quote=null,maxHashes=5000,maxPurchases=16,remainingBudget=null}={}) {
  if(![funds,reserve].every(Number.isFinite)||reserve<0||funds<reserve)return null;

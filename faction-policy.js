@@ -81,6 +81,22 @@ export function overgrindTarget(record,current,ratio=1.05,key=null) {
 }
 /** ns.singularity.joinFaction returns false both when we are already a member and when the join is genuinely
  * rejected. Distinguish the two so an existing membership is recorded instead of being logged as an error. */
+/**
+ * Large cash gates are checked before any stat grinding. The Covenant ($75b), Daedalus ($100b) and Illuminati
+ * ($150b) also demand 850-2500 hacking or combat, and the money check used to come last: with $4.4b the script
+ * studied Algorithms toward Daedalus' 2500 hack for 11+ hours before learning it could not join anyway. Earning
+ * money is other scripts' job, so a faction whose cash gate is out of reach is deferred without grinding. Gates
+ * below the threshold (city factions, Slum Snakes, The Syndicate) are left to arrive while the grind proceeds.
+ * @returns {string|null} why the invite is deferred, or null when grinding may proceed
+ */
+export function unaffordableFactionInvite(requiredMoney, money, threshold = 1e9) {
+ if (!(Number.isFinite(requiredMoney) && requiredMoney >= threshold)) return null;
+ if (Number.isFinite(money) && money >= requiredMoney) return null;
+ const short = value => '$' + (value >= 1e9 ? (value / 1e9).toFixed(value >= 1e10 ? 0 : 1) + 'b' : (Math.max(0, value) / 1e6).toFixed(1) + 'm');
+ return `it requires ${short(requiredMoney)} and we have ${short(Number.isFinite(money) ? money : 0)}; ` +
+  'not grinding hacking or combat stats for it until the money is there.';
+}
+
 export function factionJoinOutcome(response, isMember) {
   if (response) return "joined";
   return isMember === true ? "already-member" : "failed";

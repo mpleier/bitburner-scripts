@@ -599,7 +599,9 @@ async function earnFactionInvite(ns, factionName) {
         return ns.print(`${reasonPrefix} precluding faction "${precludingFaction}"" has been joined.`);
     // Check a large cash gate before any crime or studying below; see unaffordableFactionInvite.
     const moneyGate = unaffordableFactionInvite(requiredMoneyByFaction[factionName], player.money);
-    if (moneyGate) return ns.print(`${reasonPrefix} ${moneyGate}`);
+    // While autopilot has committed this run to Daedalus, train now: the cash requirement is accruing in parallel.
+    const daedalusCommitted = factionName === 'Daedalus' && ['commit', 'join'].includes(readNodeRoutePlan(ns)?.redPill?.stage);
+    if (moneyGate && !daedalusCommitted) return ns.print(`${reasonPrefix} ${moneyGate}`);
     let requirement;
     // See if we can take action to earn an invite for the next faction under consideration
     let workedForInvite = false;

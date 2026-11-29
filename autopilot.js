@@ -6,7 +6,7 @@ import {observeHackingRecovery} from './hacking-recovery-policy.js';
 import {intelligenceProgress} from './intelligence-policy.js';
 import {captureAugmentationEconomics,augmentationEconomicsChange,invalidateAugmentationFunding} from './augmentation-economics-policy.js';
 import {captureAugmentationOwnership} from './augmentation-ownership-policy.js';
-import {gangEquipmentCasinoReset} from './gang-equipment-collection-policy.js';
+import {gangEquipmentCasinoReset,gangEquipmentCollectionWanted} from './gang-equipment-collection-policy.js';
 import {launchCooldown,recordLaunch,launchCooldownKey,benignExitNote,singleInstanceScripts,recordedArgs} from './launch-cooldown-policy.js';
 import {managerCapacityPlan,postCasinoInfrastructure} from './manager-capacity-policy.js';
 import {priorityManagerPlan,automaticManagerScripts,moduleManifest,corporationControllerReady} from './automation-manifest.js';
@@ -151,6 +151,8 @@ export async function main(ns) {
     let acceptedStanek = false, stanekLaunched = false;
     let stanekWasInstalled = false, stanekAscensionCheck = false;
     let gangLoopHoldLogged = ''; // one log line per hold reason per reset
+    let gangCollectionDecision = ''; // last all-equipment decision reason, logged on change
+    let lastRedPillStage = null; // previous planRedPill stage, for the Daedalus commit hysteresis
     let daemonStartTime = 0; // The time we personally launched daemon.
     let speedObservation, combatRecovery, hackingRecovery, incomeRecovery, augmentationWaitWindow, installWindowStarted=0;
     let nextFactionSummaryRefresh=0;
@@ -690,7 +692,8 @@ export async function main(ns) {
             let qualifiedIncome;try{qualifiedIncome=JSON.parse(ns.read('tasks/hacking-income.json'));}catch{}
             incomeRecovery=observeIncomeRecovery(incomeRecovery,{reset:resetInfo,route:routePlan,snapshot:s,income:qualifiedIncome,now:Date.now()});
             if(incomeRecovery)await ns.write('tasks/income-recovery.json',JSON.stringify(incomeRecovery),'w');
-            routePlan.redPill=planRedPill(s,routeObservation,{route:committedRoute(routePlan)});
+            routePlan.redPill=planRedPill(s,routeObservation,{route:committedRoute(routePlan),previousStage:lastRedPillStage});
+            lastRedPillStage=routePlan.redPill.stage;
             if(routePlan.redPill.stage==='installed') {
                 const rate=routeObservation.xpModes?.xp?.rate;
                 routePlan.redPill.wdEtaMs=routes.hacking.etaMs;
@@ -1170,16 +1173,17 @@ export async function main(ns) {
 
             // Start gangs immediately (even though daemon would eventually start it) since we want any income they provide right away after an ascend
             // TODO: Consider monitoring gangs territory progress and increasing their budget / decreasing their reserve to help kick-start them
-            const gangArgs = [...(options['fully-fund-gang-equipment'] !== false ? ['--prioritize-all-equipment', 'true'] : []), '--gang-type', gangType, '--gang-faction', forcedGangFaction];
+            const collectAll = gangEquipmentCollectionActive(ns);
+            const gangArgs = [...(collectAll ? ['--prioritize-all-equipment', 'true'] : []), '--gang-type', gangType, '--gang-faction', forcedGangFaction];
             const existingGang=findScript('gangs.js');
             const existingGangType = existingGang?.args?.[existingGang.args.indexOf('--gang-type') + 1];
             const existingGangFaction = existingGang?.args?.[existingGang.args.indexOf('--gang-faction') + 1];
             if(existingGang&&!playerInGang&&(existingGangType!==gangType||existingGangFaction!==forcedGangFaction)){
                 if(ns.kill(existingGang.pid))log(ns,`INFO: Restarting gangs.js to select ${forcedGangFaction}.`,false);
             }
-            if(playerInGang&&existingGang&&options['fully-fund-gang-equipment']!==false&&
-               !(existingGang.args.includes('--prioritize-all-equipment')&&existingGang.args[existingGang.args.indexOf('--prioritize-all-equipment')+1]==='true')){
-                if(ns.kill(existingGang.pid))log(ns,'INFO: Restarting gangs.js with all-equipment funding enabled.',false);
+            const collecting=!!existingGang&&existingGang.args.includes('--prioritize-all-equipment')&&existingGang.args[existingGang.args.indexOf('--prioritize-all-equipment')+1]==='true';
+            if(playerInGang&&existingGang&&collectAll!==collecting){
+                if(ns.kill(existingGang.pid))log(ns,`INFO: Restarting gangs.js with all-equipment funding ${collectAll?'enabled':'disabled'}.`,false);
             }
             if (!findScript('gangs.js')) launchScriptHelper(ns, 'gangs.js', gangArgs);
         }
@@ -1544,7 +1548,7 @@ export async function main(ns) {
             return;
         }
         let inGang=false;try{inGang=ns.gang.inGang();}catch{}
-        if(inGang&&!finalEarn&&options['fully-fund-gang-equipment']!==false){
+        if(inGang&&!finalEarn&&gangEquipmentCollectionActive(ns)){
             const target=gangEquipmentCashTarget(ns);
             // Never delay the post-install casino while waiting for a fresh
             // gang-equipment quote. With no quote, run the normal full casino.
@@ -1873,7 +1877,7 @@ export async function main(ns) {
         }
         // Deliberate cash loop: once the casino is exhausted, reset for another
         // augment basket/casino run while any gang equipment remains unfunded.
-        if(options['fully-fund-gang-equipment']!==false&&playerInGang&&!shouldReset&&
+        if(gangEquipmentCollectionActive(ns)&&playerInGang&&!shouldReset&&
            (!casinoWindfall||Date.now()-casinoWindfall.at>=5*60*1000)){
             let equipmentFunding=null,casinoStatus=null;
             try{equipmentFunding=JSON.parse(ns.read('tasks/gang-equipment-priority.json'));}catch{}
@@ -2232,6 +2236,22 @@ export async function main(ns) {
         }
         // Otherwise, keep running
         return true;
+    }
+
+    /** --fully-fund-gang-equipment, applied only while collecting every item can still pay off
+     *  (see gangEquipmentCollectionWanted). Logs each change of decision once. */
+    function gangEquipmentCollectionActive(ns) {
+        if (options['fully-fund-gang-equipment'] === false) return false;
+        let goals, saved;
+        try { goals = JSON.parse(ns.read('tasks/achievement-goals.json')); } catch { }
+        try { saved = JSON.parse(ns.read('tasks/gang-status.json')); } catch { }
+        const territory = resetInfo && saved && saved.nodeReset === resetInfo.lastNodeReset ? Number(saved.moneyPolicy?.territory) : NaN;
+        const decision = gangEquipmentCollectionWanted({owned: Array.isArray(goals?.owned) ? goals.owned : null, territory});
+        if (gangCollectionDecision !== decision.reason) {
+            gangCollectionDecision = decision.reason;
+            log(ns, `INFO: Gang all-equipment collection ${decision.wanted ? 'on' : 'off'}: ${decision.reason}.`, false);
+        }
+        return decision.wanted;
     }
 
     /** Reads the exit note a supervised script leaves behind when it stops (tasks/<name>-exit.json). */

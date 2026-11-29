@@ -1,3 +1,4 @@
+import {daedalusEntryEtaMs} from './red-pill-policy.js';
 import {bladeburnerRankSupply,readBladeburnerRankReserves} from './bladeburner-reserve-policy.js';
 import {readXpCapacity,xpCapacityKey} from './xp-capacity-policy.js';
 import {bladeburnerStaminaChance} from './bladeburner-policy.js';
@@ -64,7 +65,7 @@ export function estimateDaemonRoute(snapshot, observation={}) {
         else if(!s.daedalus){
             stages.push({name:'Installed augmentation requirement',current:s.installedAugs,target:s.daedalusAugsRequired,etaMs:null});
             stages.push({name:'Daedalus wealth requirement',gapCash:Math.max(0,100e9-s.worth),etaMs:s.worth>=100e9?0:positive(observation.cashRate)?(100e9-s.worth)/observation.cashRate*1000:null});
-            stages.push({name:'Daedalus entry stats',hacking:s.hacking,targetHack:2500,combatReady:s.combatReady,etaMs:s.hacking>=2500||s.combatReady?0:null});
+            stages.push({name:'Daedalus entry stats',hacking:s.hacking,targetHack:2500,combatReady:s.combatReady,etaMs:s.hacking>=2500?0:daedalusEntryEtaMs(s)});
             stages.push({name:'Acquire and install The Red Pill, then measure post-reset XP',etaMs:null});
         }
         else {
@@ -203,6 +204,16 @@ ${suppliedHacking?`    s.hackMult*=${JSON.stringify(multipliers.HackingLevelMult
         s.hackMult=p.skills.hacking>1&&Number.isFinite(base)&&base>0?p.skills.hacking/base*(1-4*Number.EPSILON):null;
         s.hackMultBasis=s.hackMult===null?'unavailable':'skill-lower-bound';
     }`}
+    // Daedalus combat entry: XP still needed for 1,500 in each stat and the best gym XP/s for it (see daedalusEntryEtaMs).
+    try{if(ns.fileExists('Formulas.exe','home')){
+        const L=ns.enums.LocationName,gyms=[[L.Sector12PowerhouseGym,'Sector-12'],[L.AevumSnapFitnessGym,'Aevum'],[L.VolhavenMilleniumFitnessGym,'Volhaven']];
+        const keys={strength:'strExp',defense:'defExp',dexterity:'dexExp',agility:'agiExp'};
+        s.combatTraining=Object.fromEntries(Object.entries(keys).map(([k,key])=>{
+            const target=requiredExperience(1500,combat[k].mult),need=target===null?null:Math.max(0,target-p.exp[k]);
+            let rate=0;for(const [gym,city] of gyms){try{const q=ns.formulas.work.gymGains({...p,city},ns.enums.GymType[k],gym);if(Number.isFinite(q?.[key]))rate=Math.max(rate,5*q[key]);}catch{}}
+            return [k,{need,rate}];
+        }));
+    }}catch{}
     try{if(ns.serverExists('w0r1d_d43m0n'))s.wdHack=ns.getServerRequiredHackingLevel('w0r1d_d43m0n');}catch{}
     const daemon=ns.ps('home').find(p=>p.filename.replace(/^\//,'')==='daemon.js');
     s.xpMode=daemon?.args.includes('--xp-only')||daemon?.args.includes('-x')||daemon?.args.includes('--x')?'xp':daemon?'income':'off';

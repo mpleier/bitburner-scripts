@@ -1,17 +1,48 @@
 /** Milestone policy. Unknown measurements never justify erasing reputation. */
 const positive=x=>Number.isFinite(x)&&x>0;
 const nonnegative=x=>Number.isFinite(x)&&x>=0;
-export function planRedPill(s, observation={}, {route='hacking',recoveryMs=600000}={}) {
+/** A Daedalus commitment is made when both entry requirements are expected within this window of one run. */
+export const DAEDALUS_COMMIT_MS=6*3600000;
+/** Runs younger than this are not committed: the 5-minute cash rate still contains the post-install casino burst. */
+export const DAEDALUS_COMMIT_MIN_RUN_MS=15*60000;
+/** Time to 1,500 in every combat stat by gym training one stat at a time (one player action slot); 0 when already
+ *  there, null when any needed rate is unknown. Conservative: work-for-factions trains all four stats at once with
+ *  Homicide and only finishes the last one at the gym. */
+export function daedalusEntryEtaMs(s){
+    if(s?.combatReady)return 0;
+    const t=s?.combatTraining;if(!t||typeof t!=='object')return null;
+    let seconds=0;
+    for(const k of ['strength','defense','dexterity','agility']){
+        const e=t[k];if(!e||!nonnegative(e.need))return null;
+        if(e.need===0)continue;if(!positive(e.rate))return null;
+        seconds+=e.need/e.rate;
+    }
+    return seconds*1000;
+}
+const hours=ms=>ms===0?'now':(ms/3600000).toFixed(1)+'h';
+export function planRedPill(s, observation={}, {route='hacking',recoveryMs=600000,previousStage=null,now=Date.now()}={}) {
     const base={active:false,stage:'inactive',holdResets:false,reserve:0,reason:'World Daemon is not the selected route'};
     if(route!=='hacking')return base;
     if(s.hasRedPill)return {...base,stage:'installed',holdResets:true,reason:'The Red Pill is installed; preserve hacking progress toward WD'};
     if(s.queuedRedPill)return {...base,active:true,stage:'install',holdResets:true,reason:'The Red Pill is queued; install it before optional upgrades'};
     if(!s.singularityKnown)return {...base,stage:'unknown',reason:'Red Pill APIs unavailable; native requirements must be confirmed'};
     if(!s.daedalus) {
-        const ready=positive(s.daedalusAugsRequired)&&s.installedAugs>=s.daedalusAugsRequired&&
-            (s.hacking>=2500||s.combatReady);
-        return {...base,active:ready,stage:ready?'join':'prepare',holdResets:ready,
-            reserve:ready?100e9:0,reason:ready?'Preserve the Daedalus invitation requirements':'Build augmentation count and entry stats before committing to Daedalus'};
+        const augsMet=positive(s.daedalusAugsRequired)&&s.installedAugs>=s.daedalusAugsRequired;
+        const ready=augsMet&&(s.hacking>=2500||s.combatReady);
+        if(ready)return {...base,active:true,stage:'join',holdResets:true,reserve:100e9,reason:'Preserve the Daedalus invitation requirements'};
+        // Commit: hold optional resets once 1,500 combat and $100b are both expected within one run. Without this the
+        // stats could only be met by a run that resets did not interrupt, and resets came every 12-15 minutes.
+        const entryEtaMs=augsMet?daedalusEntryEtaMs(s):null;
+        const cashEtaMs=!augsMet?null:s.worth>=100e9?0:positive(observation.cashRate)?(100e9-s.worth)/observation.cashRate*1000:null;
+        const etaMs=entryEtaMs!==null&&cashEtaMs!==null?Math.max(entryEtaMs,cashEtaMs):null;
+        const runMs=Number.isFinite(s.at)&&Number.isFinite(s.augReset)?s.at-s.augReset:Number.isFinite(s.augReset)?now-s.augReset:0;
+        const limit=previousStage==='commit'?2*DAEDALUS_COMMIT_MS:DAEDALUS_COMMIT_MS;
+        if(etaMs!==null&&etaMs<=limit&&(previousStage==='commit'||runMs>=DAEDALUS_COMMIT_MIN_RUN_MS))
+            return {...base,active:true,stage:'commit',holdResets:true,reserve:100e9,entryEtaMs,cashEtaMs,etaMs,
+                reason:`Committed to Daedalus: 1,500 combat in ~${hours(entryEtaMs)}, $100b in ~${hours(cashEtaMs)}; optional resets held`};
+        const estimate=etaMs!==null?` (estimated ${hours(etaMs)}; commits within ${hours(DAEDALUS_COMMIT_MS)})`:
+            augsMet?` (estimate unavailable: combat ${entryEtaMs===null?'unknown':hours(entryEtaMs)}, cash ${cashEtaMs===null?'unknown':hours(cashEtaMs)})`:'';
+        return {...base,stage:'prepare',entryEtaMs,cashEtaMs,etaMs,reason:'Build augmentation count and entry stats before committing to Daedalus'+estimate};
     }
     if(s.redPillOffered!==true)return {...base,stage:'unavailable',reason:'Daedalus does not offer The Red Pill in this node'};
     if(!positive(s.redPillRep)||!nonnegative(s.redPillPrice)||!nonnegative(s.rep))

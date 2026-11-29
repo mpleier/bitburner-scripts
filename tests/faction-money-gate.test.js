@@ -23,5 +23,6 @@ test('work-for-factions checks the cash gate before any crime or studying', () =
  assert.ok(gate > 0, 'gate is called inside earnFactionInvite');
  for (const later of ['crimeForKillsKarmaStats(', 'study(ns, false, "Algorithms")', 'trainCombatStatAtGym(', 'monitorStudies('])
   if (body.includes(later)) assert.ok(gate < body.indexOf(later), 'gate precedes ' + later);
- assert.ok(body.slice(gate, gate + 200).includes('if (moneyGate) return'), 'an unaffordable invite returns before grinding');
+ assert.ok(body.slice(gate, gate + 450).includes('if (moneyGate && !daedalusCommitted) return'), 'an unaffordable invite returns before grinding');
+ assert.match(body, /const daedalusCommitted = factionName === 'Daedalus' &&/, 'only a committed Daedalus run is exempt');
 });

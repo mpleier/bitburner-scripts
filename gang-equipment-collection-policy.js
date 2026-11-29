@@ -52,3 +52,21 @@ export function gangEquipmentCasinoReset({money, casinoEarnings, remainingCost, 
  }
  return result(true, null);
 }
+
+/** Gang achievements that all-equipment collection can help with. */
+export const GANG_ACHIEVEMENTS = ['GANG', 'FULL_GANG', 'GANG_TERRITORY', 'GANG_MEMBER_POWER'];
+/**
+ * Whether collecting every gang equipment item (gangs.js --prioritize-all-equipment, plus autopilot's casino refill
+ * resets) can still pay off. By 2026-11-29 it had spent $543b of $1,025b casino winnings in BN13 for $0.7b of gang
+ * income, with all four gang achievements owned and 100% territory. It is wanted while a gang achievement is
+ * missing or territory is below 100%; when either input is unknown the previous behaviour (collect) is kept.
+ * @returns {{wanted:boolean, reason:string}}
+ */
+export function gangEquipmentCollectionWanted({owned = null, territory = null} = {}) {
+ if (!Array.isArray(owned)) return {wanted: true, reason: 'achievement status unknown'};
+ const missing = GANG_ACHIEVEMENTS.filter(id => !owned.includes(id));
+ if (missing.length) return {wanted: true, reason: 'missing ' + missing.join(', ')};
+ if (!Number.isFinite(territory)) return {wanted: true, reason: 'territory unknown'};
+ if (territory < 1) return {wanted: true, reason: 'territory ' + (territory * 100).toFixed(1) + '%'};
+ return {wanted: false, reason: 'all gang achievements owned and territory is 100%'};
+}

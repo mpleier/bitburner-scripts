@@ -46,7 +46,7 @@ test('unknown money never resets; an unknown payout assumes the full $10b casino
 
 test('autopilot asks the guard before the gang-equipment reset and logs a held reset', () => {
  const s = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
- assert.match(s, /import \{gangEquipmentCasinoReset\} from '\.\/gang-equipment-collection-policy\.js';/);
+ assert.match(s, /import \{gangEquipmentCasinoReset[,\w]*\} from '\.\/gang-equipment-collection-policy\.js';/);
  const at = s.indexOf('if(freshEquipment&&casinoExhausted&&equipmentFunding.remainingCost>player.money){');
  const block = s.slice(at, s.indexOf('const freshEquipmentComplete', at));
  const guard = block.indexOf('gangEquipmentCasinoReset('), reset = block.indexOf('shouldReset=true');

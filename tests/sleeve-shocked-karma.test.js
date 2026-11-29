@@ -17,7 +17,7 @@ test('BN6 start: training while shocked reaches the gang well before recovering 
 });
 
 test('nearly recovered sleeves keep recovering', () => {
- assert.equal(shockedKarmaRoute({...bn6, sleeves: Array.from({length: 8}, () => sleeve(2))}).action, 'recover');
+ assert.equal(shockedKarmaRoute({...bn6, sleeves: Array.from({length: 8}, () => sleeve(0.2))}).action, 'recover');
 });
 
 test('missing evidence keeps the recovery route', () => {
@@ -37,4 +37,30 @@ test('the plan survives training sleeves losing their measured recovery rate', (
  assert.match(s, /if\(rates\.length\)lastRecoveryRate=/);
  assert.match(s, /const recoveryRate=lastRecoveryRate>0\?lastRecoveryRate:0\.0002\*5\*/);
  assert.match(s, /!Number\.isFinite\(shockedRoute\.recoverSeconds\)/);
+});
+
+test('shared experience and passive shock decay shorten both routes', async () => {
+ const plain = shockedKarmaRoute({...bn6, passiveRecoveryRate: 0});
+ const decaying = shockedKarmaRoute(bn6);
+ assert.ok(decaying.etaSeconds < plain.etaSeconds);
+ const alone = shockedKarmaRoute({...bn6, sleeves: [sleeve(93.3)]});
+ assert.ok(alone.recoverSeconds > decaying.recoverSeconds, 'eight sharing sleeves train faster than one');
+});
+
+test('the gym rate is calibrated from two all-gym snapshots', async () => {
+ const {observeSleeveGymRate} = await import('../sleeve-karma-training-policy.js');
+ const tasks = Array.from({length: 8}, () => ({type: 'CLASS', classType: 'str'}));
+ const at = (shock, exp) => Array.from({length: 8}, () => ({shock, sync: 100, exp: {strength: exp, defense: 0, dexterity: 0, agility: 0}}));
+ const first = observeSleeveGymRate(null, at(90, 0), tasks, 0);
+ assert.equal(first.rate, null);
+ // f = 0.1, share = 0.1 * (1 + 7 * 0.1) = 0.17; 600 s at base 4 => 408 exp.
+ const second = observeSleeveGymRate(first.snapshot, at(90, 408), tasks, 600000);
+ assert.ok(Math.abs(second.rate - 4) < 1e-9, String(second.rate));
+ assert.equal(observeSleeveGymRate(first.snapshot, at(90, 408), tasks.map((t, i) => i ? t : {type: 'CRIME'}), 600000).rate, null);
+});
+
+test('sleeve.js feeds the calibrated gym rate into the plan', () => {
+ const s = readFileSync(new URL('../sleeve.js', import.meta.url), 'utf8');
+ assert.match(s, /gymExpPerSecond:gymRateObserved>0\?gymRateObserved:10\*gymExpMultiplier,/);
+ assert.match(s, /const observed=observeSleeveGymRate\(gymSnapshot,sleeveInfo,actualTasks\)/);
 });

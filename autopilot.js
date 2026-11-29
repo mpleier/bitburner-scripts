@@ -6,6 +6,7 @@ import {observeHackingRecovery} from './hacking-recovery-policy.js';
 import {intelligenceProgress} from './intelligence-policy.js';
 import {captureAugmentationEconomics,augmentationEconomicsChange,invalidateAugmentationFunding} from './augmentation-economics-policy.js';
 import {captureAugmentationOwnership} from './augmentation-ownership-policy.js';
+import {gangEquipmentCasinoReset} from './gang-equipment-collection-policy.js';
 import {launchCooldown,recordLaunch,launchCooldownKey,benignExitNote,singleInstanceScripts,recordedArgs} from './launch-cooldown-policy.js';
 import {managerCapacityPlan,postCasinoInfrastructure} from './manager-capacity-policy.js';
 import {priorityManagerPlan,automaticManagerScripts,moduleManifest,corporationControllerReady} from './automation-manifest.js';
@@ -149,6 +150,7 @@ export async function main(ns) {
     let installedAugmentations = [],augmentationOwnership=null;
     let acceptedStanek = false, stanekLaunched = false;
     let stanekWasInstalled = false, stanekAscensionCheck = false;
+    let gangLoopHoldLogged = ''; // one log line per hold reason per reset
     let daemonStartTime = 0; // The time we personally launched daemon.
     let speedObservation, combatRecovery, hackingRecovery, incomeRecovery, augmentationWaitWindow, installWindowStarted=0;
     let nextFactionSummaryRefresh=0;
@@ -1884,9 +1886,22 @@ export async function main(ns) {
             const casinoExhausted=casinoStatus?.mode==='complete'&&casinoStatus.augReset===resetInfo.lastAugReset&&
                 (casinoStatus.targetReached===true||(Number.isFinite(casinoStatus.earnings)&&casinoStatus.earnings>=1e10));
             if(freshEquipment&&casinoExhausted&&equipmentFunding.remainingCost>player.money){
-                shouldReset=true;
-                resetStatus=`Ascending to replenish casino cash for gang equipment: ${equipmentFunding.remainingCount} items, ${formatMoney(equipmentFunding.remainingCost)} remaining.\n${resetStatus}`;
-                if(installDelay>30*1000&&quickInstallDelay)installDelay=30*1000;
+                // Guarded: never discard unspent casino cash, and stop when the target is not shrinking.
+                let loopRecord;try{loopRecord=JSON.parse(ns.read('tasks/gang-equipment-loop.json'));}catch{}
+                const loop=gangEquipmentCasinoReset({money:player.money,casinoEarnings:casinoStatus.earnings,remainingCost:equipmentFunding.remainingCost,
+                    record:loopRecord,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset});
+                if(loop.changed)await ns.write('tasks/gang-equipment-loop.json',JSON.stringify(loop.record),'w');
+                if(loop.reset){
+                    shouldReset=true;
+                    resetStatus=`Ascending to replenish casino cash for gang equipment: ${equipmentFunding.remainingCount} items, ${formatMoney(equipmentFunding.remainingCost)} remaining.\n${resetStatus}`;
+                    if(installDelay>30*1000&&quickInstallDelay)installDelay=30*1000;
+                } else {
+                    const held=loop.hold==='unspent'?`${formatMoney(player.money)} of the ${formatMoney(loop.payout)} casino payout is still unspent; a reset would discard it`:
+                        `the remaining cost has not fallen in 2 cycles (${formatMoney(loop.baseline)} -> ${formatMoney(equipmentFunding.remainingCost)})`;
+                    resetStatus=`Gang equipment reset held: ${held}.\n${resetStatus}`;
+                    if(gangLoopHoldLogged!==loop.hold+':'+resetInfo.lastAugReset){gangLoopHoldLogged=loop.hold+':'+resetInfo.lastAugReset;
+                        log(ns,'INFO: Gang equipment casino loop held: '+held+'.');persist_log(ns,'  Gang equipment casino loop held ('+loop.hold+'): '+held+'.');}
+                }
             }
             const freshEquipmentComplete=equipmentFunding?.schemaVersion===1&&equipmentFunding.enabled===true&&
                 equipmentFunding.nodeReset===resetInfo.lastNodeReset&&equipmentFunding.augReset===resetInfo.lastAugReset&&

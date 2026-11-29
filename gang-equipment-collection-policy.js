@@ -22,3 +22,33 @@ export function planGangEquipmentCollection(members,equipment,{cash=0,equipmentF
  }
  return {orders,remainingCount:missing.length,remainingCost:missing.reduce((sum,o)=>sum+o.cost,0)};
 }
+
+/**
+ * Decide whether the "replenish casino cash for gang equipment" loop may reset now. Each reset is a soft reset that
+ * discards all cash, stats and Stanek charge for one ~$10b casino payout. On 2026-11-29 it reset while still holding
+ * $5.2b, at 0% augmentation gain, against a $614b target that grew to $663b a cycle later, so it could not finish.
+ * Two guards:
+ *  - unspent: hold while cash is at least `spentFraction` of the last payout, so a reset never throws money away;
+ *  - no-progress: hold when the remaining cost has not fallen below what it was `window` cycles ago.
+ * One observation (the lowest remaining cost seen) is kept per augmentation reset, at most 8, for the current node.
+ * @returns {{reset:boolean, hold:'unspent'|'no-progress'|null, record:object, changed:boolean, payout:number, baseline:number|null}}
+ */
+export function gangEquipmentCasinoReset({money, casinoEarnings, remainingCost, record, nodeReset, augReset, spentFraction = .1, window = 2} = {}) {
+ const history = record?.schemaVersion === 1 && record.nodeReset === nodeReset && Array.isArray(record.history) ?
+  record.history.filter(h => Number.isFinite(h?.augReset) && Number.isFinite(h?.remainingCost)).slice(-8) : [];
+ const current = history.find(h => h.augReset === augReset);
+ const changed = Number.isFinite(remainingCost) && (!current || remainingCost < current.remainingCost);
+ const updated = !changed ? history : current ? history.map(h => h === current ? {...h, remainingCost} : h) :
+  [...history, {augReset, remainingCost}].slice(-8);
+ const next = {schemaVersion: 1, nodeReset, history: updated};
+ const payout = Number.isFinite(casinoEarnings) && casinoEarnings > 0 ? casinoEarnings : 1e10;
+ const fresh = !(record?.schemaVersion === 1 && record.nodeReset === nodeReset);
+ const result = (reset, hold, baseline = null) => ({reset, hold, record: next, changed: changed || fresh, payout, baseline});
+ if (!(Number.isFinite(money) && money < payout * spentFraction)) return result(false, 'unspent');
+ const prior = updated.filter(h => h.augReset < augReset);
+ if (prior.length >= window) {
+  const baseline = prior[prior.length - window].remainingCost;
+  if (!(remainingCost < baseline)) return result(false, 'no-progress', baseline);
+ }
+ return result(true, null);
+}

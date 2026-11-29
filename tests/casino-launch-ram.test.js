@@ -36,3 +36,8 @@ test('autopilot clears room before launching a kill-all casino', () => {
  const a = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
  assert.match(a, /if\(required>0&&killsAllScripts\(baseScriptName,args\)\)clearHomeForKillAll\(ns,needed\);\n\s*if\(!\(required>0\)\|\|!reclaimHomeRam\(ns,needed\)\)/);
 });
+
+test('the one-thread hacking fallback needs only its own RAM', () => {
+ assert.equal(launchRamNeeded('bootstrap-hacking.js', [3], 4.9, 32, 23.95), 4.9);
+ assert.equal(launchRamNeeded('/bootstrap-hacking.js', [], 4.9, 32, 0), 4.9);
+});

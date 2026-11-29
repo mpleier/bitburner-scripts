@@ -15,8 +15,12 @@ export function coreStartupReservation(ns,requester,processes=ns.ps('home')) {
 export function killsAllScripts(script,args) {
  return String(script).replace(/^\//,'').split('/').pop()==='casino.js'&&Array.isArray(args)&&args.includes('--kill-all-scripts');
 }
+/** bootstrap-hacking.js is the one-thread cash fallback for when nothing else fits; it uses no helper scripts and
+ *  exits as soon as daemon or the casino starts. Holding headroom and controller RAM against it (4.9 GB script, 61 GB
+ *  needed on a 128 GB home) left a fresh node with no income at all while the casino was also blocked. */
 export function launchRamNeeded(script,args,required,headroom,core) {
- return killsAllScripts(script,args)?required:required+headroom+core;
+ const name=String(script).replace(/^\//,'').split('/').pop();
+ return killsAllScripts(script,args)||name==='bootstrap-hacking.js'?required:required+headroom+core;
 }
 /** Make room for a casino that will stop every other script anyway. Once reliability-manager had started on that
  *  128 GB home only 9.85 GB stayed free, so the 19 GB casino still could not launch. Stops home scripts other than

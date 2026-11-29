@@ -78,3 +78,15 @@ test('division query failures remain graceful and other query type fields are pr
  await player.main({pid:1,args:['[]','result.json',playerRequest.id],write:async(_f,text)=>playerWrites.push(JSON.parse(text)),getPlayer:()=>({type:'legitimate-data'})});
  assert.equal(playerWrites.at(-1).result.type,'legitimate-data');
 });
+test('remote stop scopes its pause to the current run so it cannot outlive the BitNode', async () => {
+ const request=command('stop',['bladeburner.js']),files=new Map();const worker=await job(request);
+ await worker.main({pid:1,args:[JSON.stringify(request.args),'result.json',request.id],write:async(file,text)=>{files.set(file,text);},getResetInfo:()=>({lastNodeReset:11,lastAugReset:22}),ps:()=>[],kill:()=>true});
+ assert.equal(files.get('remote-control/paused/bladeburner.js.txt'),'true');
+ const scope=JSON.parse(files.get('remote-control/paused/bladeburner.js.scope.json'));
+ assert.equal(scope.nodeReset,11);assert.equal(scope.augReset,22);
+});
+test('remote start removes the pause scope too', async () => {
+ const request=command('start',['bladeburner.js']);const files=new Map([['remote-control/paused/bladeburner.js.txt','true'],['remote-control/paused/bladeburner.js.scope.json','{}']]),writes=[];const worker=await job(request);
+ await worker.main({pid:1,args:[JSON.stringify(request.args),'result.json',request.id],read:file=>files.get(file)||'',rm:file=>files.delete(file),write:async(file,text)=>{if(file==='result.json')writes.push(JSON.parse(text));},ps:()=>[],getScriptRam:()=>5,getServerMaxRam:()=>100,getServerUsedRam:()=>0,run:()=>9,isRunning:pid=>pid===9});
+ assert.equal(files.has('remote-control/paused/bladeburner.js.scope.json'),false);
+});

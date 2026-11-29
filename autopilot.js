@@ -9,7 +9,7 @@ import {captureAugmentationOwnership} from './augmentation-ownership-policy.js';
 import {gangEquipmentCasinoReset,gangEquipmentCollectionWanted} from './gang-equipment-collection-policy.js';
 import {launchCooldown,recordLaunch,launchCooldownKey,benignExitNote,singleInstanceScripts,recordedArgs} from './launch-cooldown-policy.js';
 import {managerCapacityPlan,postCasinoInfrastructure} from './manager-capacity-policy.js';
-import {priorityManagerPlan,automaticManagerScripts,moduleManifest,corporationControllerReady} from './automation-manifest.js';
+import {priorityManagerPlan,automaticManagerScripts,moduleManifest,corporationControllerReady,corporationWorthCreating} from './automation-manifest.js';
 import {collectAutomationPreview,printAutomationPreview,previewOptions,previewRequested} from './automation-preview-policy.js';
 import {observeCasinoReset,forecastCasinoReset} from './casino-reset-policy.js';
 import {chooseNodeRoute,nodeRouteAvailability,completionRouteOverride,routeContinuousXp,routeDevelopment,nodeRouteMilestones,restoreNodeProbe,nodeProbeFile,committedRoute} from './node-route-selection-policy.js';
@@ -942,7 +942,7 @@ export async function main(ns) {
         lastScriptsCheck = Date.now();
         let spending;try{spending=JSON.parse(ns.read('tasks/spending-plan.json'));}catch{}
         if(!spending||spending.expiresAt<=Date.now()||spending.ownerPid!==ns.pid||spending.reset!==resetInfo.lastAugReset){
-            let corporationStartup=false;if(!options['disable-corporation']&&unlockedSFs[3]&&achievementActionAllowed(ns,'corporation'))try{corporationStartup=!await getNsDataThroughFile(ns,'ns.corporation.hasCorporation()','/Temp/budget-corporation.txt');}catch{}
+            let corporationStartup=false;if(!options['disable-corporation']&&unlockedSFs[3]&&achievementActionAllowed(ns,'corporation'))try{corporationStartup=!await getNsDataThroughFile(ns,'ns.corporation.hasCorporation()','/Temp/budget-corporation.txt')&&corporationWorthCreating(bitNodeMults);}catch{}
             const signals=adaptiveBudgetSignals(ns,corporationStartup);
             signals.corporationGrowthPriority=corporationStartup&&resetInfo.currentNode!==3&&!routePlan?.redPill?.active;
             let speed;try{speed=JSON.parse(ns.read('tasks/progression-speed.json'));}catch{}
@@ -986,7 +986,9 @@ export async function main(ns) {
                     ? Number(spending.corporationStartupReserve) : NaN;
                 corporationReady = corporationControllerReady({hasCorporation, sourceFiles:unlockedSFs, node:resetInfo.currentNode,
                     money:player.money, stocks, reserve, planAllowance, allowed:achievementActionAllowed(ns, 'corporation'),
-                    disabled:!!options['disable-corporation'], nodeDisabled:resetInfo.bitNodeOptions?.disableCorporation===true});
+                    disabled:!!options['disable-corporation'], nodeDisabled:resetInfo.bitNodeOptions?.disableCorporation===true, multipliers:bitNodeMults});
+                if (!hasCorporation && !corporationWorthCreating(bitNodeMults))
+                    log_once(ns, `INFO: Not creating a corporation in BN${resetInfo.currentNode}: valuation x${bitNodeMults?.CorporationValuation} and dividend exponent ${formatNumber((bitNodeMults?.CorporationSoftcap ?? 0) - 0.15)} cannot repay its $150b.`);
                 if (!corporationReady && findScript('corporation-manager.js'))
                     await killScript(ns, 'corporation-manager.js', runningScripts);
             } catch { /* Keep a running controller when native state cannot be read. */ }

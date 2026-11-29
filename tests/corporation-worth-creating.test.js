@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {corporationWorthCreating, corporationControllerReady} from '../automation-manifest.js';
+
+const bn = (CorporationValuation, CorporationSoftcap) => ({CorporationValuation, CorporationSoftcap});
+
+test('BN13 and BN8 corporations cannot repay their cost; other nodes can', () => {
+ assert.equal(corporationWorthCreating(bn(0.001, 0.4)), false); // BN13
+ assert.equal(corporationWorthCreating(bn(0, 0)), false); // BN8
+ for (const m of [bn(1, 1), bn(0.2, 0.9), bn(0.2, 0.4), bn(0.1, 0.9), bn(0.5, 0.75)]) assert.equal(corporationWorthCreating(m), true, JSON.stringify(m));
+ assert.equal(corporationWorthCreating(null), true);
+ assert.equal(corporationWorthCreating({}), true);
+});
+
+test('the controller is not launched to create one in BN13, but still manages an existing corporation', () => {
+ const base = {sourceFiles: {3: 3}, node: 13, money: 200e9, multipliers: bn(0.001, 0.4)};
+ assert.equal(corporationControllerReady(base), false);
+ assert.equal(corporationControllerReady({...base, hasCorporation: true}), true);
+ assert.equal(corporationControllerReady({...base, node: 6, multipliers: bn(0.2, 0.9)}), true);
+});
+
+test('autopilot also drops the $150b startup reserve where a corporation is not worth creating', () => {
+ const a = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8');
+ assert.match(a, /corporationStartup=!await getNsDataThroughFile\(ns,'ns\.corporation\.hasCorporation\(\)','\/Temp\/budget-corporation\.txt'\)&&corporationWorthCreating\(bitNodeMults\);/);
+ assert.match(a, /multipliers:bitNodeMults\}\);/);
+});

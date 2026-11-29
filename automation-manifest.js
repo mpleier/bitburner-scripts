@@ -6,12 +6,22 @@ export const statusFiles=Object.fromEntries(moduleManifest.filter(m=>m.statusFil
 export const automaticManagerScripts=moduleManifest.filter(m=>m.launchOrder).sort((a,b)=>a.launchOrder-b.launchOrder).map(m=>m.script);
 
 /** Shared with actual autopilot startup. No API calls or mutations. */
+/** Whether a new corporation can repay its $150b in this BitNode. The player gets corporation money only through
+ *  investment rounds and share sales (scaled by CorporationValuation) or dividends (raised to the power
+ *  CorporationSoftcap - 0.15). BN13 (0.001 and 0.4) gives a thousandth of the valuation and dividends^0.25: its
+ *  corporation earned $29k/s profit and returned nothing usable for the $150b it cost. Unknown multipliers allow it. */
+export function corporationWorthCreating(multipliers) {
+  const valuation = Number(multipliers?.CorporationValuation), softcap = Number(multipliers?.CorporationSoftcap);
+  if (!Number.isFinite(valuation) || !Number.isFinite(softcap)) return true;
+  return valuation >= 0.05 || softcap - 0.15 >= 0.5;
+}
 /** Single source of truth for "is the corporation controller worth its ~860 GB of home RAM?".
  * Autopilot gates the launch with this and the preview forecasts with it; when they disagreed the dashboard
  * advertised a controller that autopilot had already disabled. */
-export function corporationControllerReady({hasCorporation=false,sourceFiles={},node=1,money=0,stocks=0,reserve=0,planAllowance=NaN,allowed=true,disabled=false,nodeDisabled=false}={}) {
+export function corporationControllerReady({hasCorporation=false,sourceFiles={},node=1,money=0,stocks=0,reserve=0,planAllowance=NaN,allowed=true,disabled=false,nodeDisabled=false,multipliers=null}={}) {
   if (disabled || nodeDisabled) return false;
   if (!(node === 3 || Number(sourceFiles[3]) > 0)) return false;
+  if (hasCorporation !== true && !corporationWorthCreating(multipliers)) return false;
   // A stock portfolio is liquidatable at bid, so it counts toward the $150b creation cost.
   const liquid = Number(money) + Math.max(0, Number(stocks) || 0);
   const funded = node === 3 || (Number.isFinite(planAllowance) ? planAllowance >= 150e9 : liquid >= 150e9 + Math.max(0, Number(reserve) || 0));

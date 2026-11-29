@@ -20,6 +20,17 @@ export function daedalusEntryEtaMs(s){
     return seconds*1000;
 }
 const hours=ms=>ms===0?'now':(ms/3600000).toFixed(1)+'h';
+/** Whether faction-manager must hold every purchase except The Red Pill. Holding keeps cash for the Daedalus
+ *  requirements and donation bills. While the Red Pill only waits for reputation and needs no cash (no donation
+ *  access, a free Red Pill: the target is just the $1b buffer), held cash would vanish at its install; on
+ *  2026-11-29 $966b sat idle that could have bought augmentations installing in the same reset. */
+export function redPillHoldsAugmentationPurchases(pill,{achievementQueue=false}={}){
+    if(!pill?.active)return false;
+    if(['prepare','favor-reset'].includes(pill.stage))return false;
+    if(pill.stage==='install')return !achievementQueue;
+    if(['reputation','buy'].includes(pill.stage)&&pill.canDonate!==true&&Number.isFinite(pill.targetCash)&&pill.targetCash<=1e9)return false;
+    return true;
+}
 /** Infiltration holds the player's action slot continuously, so it must stand aside while the Red Pill needs the
  *  player: buying or installing it, a favor reset, or a Daedalus commitment whose combat stats still need training.
  *  On 2026-11-29 a commitment sat at 1,491 of 1,500 agility because infiltration kept the activity lock. */

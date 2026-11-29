@@ -9,6 +9,7 @@ import {augmentationCashReserve} from './spending-policy.js';
 import {ensureStanekFirst} from './stanek-first-policy.js';
 import {ensureFactionJoinPlan} from './faction-joining.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
+import {redPillHoldsAugmentationPurchases} from './red-pill-policy.js';
 import { augmentationPurchaseBudget,extendNeuroFluxOrder,augmentationStatFilters,factionTerminalOutput,chooseNeuroFluxFaction,augmentationDonationTopUp,augmentationPrerequisiteChain,selectAugmentationBasketDrop,optimizeAugmentationOrder,futureAugmentationBasketCost,pruneAugmentationPrerequisites,neuroFluxLevels,augmentationCountCandidates,selectGangAugmentationGoal,factionJoinAllowed,rankFactionInvites,gangHostPreferences,factionForcedJoins, factionControlAllowed, factionPurchaseBatch, augmentationPriceMultiplier, factionJoinOutcome } from './faction-policy.js';
 import { isScriptPaused } from './automation-control.js';
 import { achievementActionAllowed } from './achievement-policy.js';
@@ -223,7 +224,7 @@ export async function main(ns) {
     // Create the table of all augmentations, and the breakdown of what we can afford
     const redPill=readNodeRoutePlan(ns)?.redPill;
     let achievementQueue=false;try{const g=JSON.parse(ns.read('tasks/achievement-goals.json'));achievementQueue=g.expiresAt>Date.now()&&g.nodeReset===resetInfo.lastNodeReset&&ns.isRunning(g.ownerPid)&&g.minimumQueue>0;}catch{}
-    if(redPill?.active&&!['prepare','favor-reset'].includes(redPill.stage)&&!(redPill.stage==='install'&&achievementQueue)) {
+    if(redPillHoldsAugmentationPurchases(redPill,{achievementQueue})) {
         options['neuroflux-disabled']=true;omitAugs.push(strNF);
         for(const a of Object.values(augmentationData))if(a.name!=='The Red Pill'){a.desired=false;omitAugs.push(a.name);}
     }

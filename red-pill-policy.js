@@ -20,6 +20,15 @@ export function daedalusEntryEtaMs(s){
     return seconds*1000;
 }
 const hours=ms=>ms===0?'now':(ms/3600000).toFixed(1)+'h';
+/** Daemon arguments while The Red Pill waits for Daedalus reputation earned by work: hacking XP is erased by the
+ *  install that follows, while ns.share() raises all faction-work reputation (player and sleeves) by
+ *  1 + ln(effective threads)/25, about 1.3x for the ~14 TB daemon held on 2026-11-29. Returns null otherwise. */
+export function redPillShareArgs(pill){
+    if(!pill?.active||!['reputation','fund-and-work'].includes(pill.stage))return null;
+    // No bare --share: daemon declares it with an undefined default, so ns.flags would read the next token as its value.
+    // Without --no-share, daemon shares automatically above 1 TB of network RAM.
+    return {drop:['--xp-only','--no-share'],add:['--share-max-utilization',0.95,'--initial-max-targets',1]};
+}
 /** Whether faction-manager must hold every purchase except The Red Pill. Holding keeps cash for the Daedalus
  *  requirements and donation bills. While the Red Pill only waits for reputation and needs no cash (no donation
  *  access, a free Red Pill: the target is just the $1b buffer), held cash would vanish at its install; on

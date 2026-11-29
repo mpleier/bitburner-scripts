@@ -15,7 +15,7 @@ import {observeCasinoReset,forecastCasinoReset} from './casino-reset-policy.js';
 import {chooseNodeRoute,nodeRouteAvailability,completionRouteOverride,routeContinuousXp,routeDevelopment,nodeRouteMilestones,restoreNodeProbe,nodeProbeFile,committedRoute} from './node-route-selection-policy.js';
 import {factionWorkerReady} from './early-game-policy.js';
 import {casinoSeedMoney,earnCasinoSeedSource,chooseCasinoSeedCrime,seedSleevesSource,essentialHomeRamSource} from './casino-bootstrap-policy.js';
-import {planRedPill,purchaseRedPillSource} from './red-pill-policy.js';
+import {planRedPill,purchaseRedPillSource,redPillShareArgs} from './red-pill-policy.js';
 import {nodeRouteFile,nodeRouteSnapshotSource,sampleRouteProgress,estimateDaemonRoute,estimateBladeburnerRoute} from './node-route-policy.js';
 import {homeRamReserve,reclaimHomeRam,essentialManagerRamTarget,homeRamWorkerKind} from './home-ram-policy.js';
 import {hacknetWorthMaxing} from './hacknet-policy.js';
@@ -1038,6 +1038,9 @@ export async function main(ns) {
             }
             // Explicit XP priority also applies above the high-performance threshold and on small home servers.
             if((routeContinuousXp(options,routePlan)||prioritizeHackForWd||xpMeasurementActive)&&!daemonArgs.includes('--xp-only'))daemonArgs.push('--xp-only','--silent-misfires','--no-share');
+            // While The Red Pill waits for reputation, share RAM instead of farming XP its install will erase.
+            const shareForRedPill=xpMeasurementActive?null:redPillShareArgs(routePlan?.redPill);
+            if(shareForRedPill){daemonArgs=daemonArgs.filter(a=>!shareForRedPill.drop.includes(a));daemonArgs.push(...shareForRedPill.add);}
             // Prevent daemon from starting "work-for-faction.js" since we now manage that script
             daemonArgs.push('--disable-script', getFilePath('work-for-factions.js'));
             // In BN8, always run in a mode that prioritizes stock market manipulation

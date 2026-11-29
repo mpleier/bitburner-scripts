@@ -20,6 +20,14 @@ export function daedalusEntryEtaMs(s){
     return seconds*1000;
 }
 const hours=ms=>ms===0?'now':(ms/3600000).toFixed(1)+'h';
+/** Infiltration holds the player's action slot continuously, so it must stand aside while the Red Pill needs the
+ *  player: buying or installing it, a favor reset, or a Daedalus commitment whose combat stats still need training.
+ *  On 2026-11-29 a commitment sat at 1,491 of 1,500 agility because infiltration kept the activity lock. */
+export function infiltrationYieldsToRedPill(pill){
+    if(!pill?.active)return false;
+    if(['buy','install','favor-reset'].includes(pill.stage))return true;
+    return pill.stage==='commit'&&!(pill.entryEtaMs===0);
+}
 export function planRedPill(s, observation={}, {route='hacking',recoveryMs=600000,previousStage=null,now=Date.now()}={}) {
     const base={active:false,stage:'inactive',holdResets:false,reserve:0,reason:'World Daemon is not the selected route'};
     if(route!=='hacking')return base;

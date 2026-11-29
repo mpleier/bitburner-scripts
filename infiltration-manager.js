@@ -1,6 +1,6 @@
 import {observeSoAInfiltration} from './soa-policy.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
-import {redPillInfiltrationChoices} from './red-pill-policy.js';
+import {redPillInfiltrationChoices,infiltrationYieldsToRedPill} from './red-pill-policy.js';
 import {registerAutomation,automationHeartbeat,maintenanceRequested} from './runtime-policy.js';
 import { getNsDataThroughFile, getActiveSourceFiles } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
@@ -185,7 +185,7 @@ export async function main(ns) {
       let faction = infiltrationRewardFaction(options,player,work);
       if (options.faction && !options['money-only'] && !player.factions.includes(options.faction)) { result.status = 'faction-unavailable'; continue; }
       const pill=readNodeRoutePlan(ns)?.redPill;
-      if(pill?.active&&['buy','install','favor-reset'].includes(pill.stage)){result.status='waiting-for-red-pill';continue;}
+      if(infiltrationYieldsToRedPill(pill)){result.status=pill.stage==='commit'?'waiting-for-daedalus-training':'waiting-for-red-pill';continue;}
       const redChoices=!options['money-only']&&!options.faction?redPillInfiltrationChoices(locations,pill):[];
       target = chooseInfiltration(redChoices.length?redChoices:locations, player.city, Number(options['max-difficulty']), { history, reputation: redChoices.length>0||!!faction, interval,
         canTravel: player.money >= 200000 + Math.max(0, Number(ns.read('reserve.txt')) || 0) });

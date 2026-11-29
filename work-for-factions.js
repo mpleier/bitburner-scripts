@@ -425,6 +425,14 @@ async function mainLoop(ns) {
             ns.print(`Fulcrum faction server requires ${fulcrumHackReq} hack, so removing from our initial priority list for now.`);
         }
     } // TODO: Otherwise, if we get Fulcrum, we have no need for a couple other company factions
+    // Illuminati requires 1500 hacking; don't chase it before the level is within reach.
+    if (player.skills.hacking < 1490) {
+        const illIdx = priorityFactions.findIndex(c => c == "Illuminati");
+        if (illIdx !== -1) {
+            priorityFactions.splice(illIdx, 1);
+            ns.print(`Illuminati requires 1500 hack (have ${player.skills.hacking}), so deferring until hacking is close.`);
+        }
+    }
     // If we're in BN 10, we can purchase special Sleeve-related things from the Covenant, so we should always try join it
     if (currentBitnode == 10 && !priorityFactions.includes("The Covenant")) {
         priorityFactions.push("The Covenant");
@@ -436,11 +444,17 @@ async function mainLoop(ns) {
     // multiplier is worth more than any amount of extra hacking exp. Work them like BN10 works the
     // Covenant for sleeves.
     if (currentBitnode == 13 || currentBitnode == 15) {
-        const hackingMultiplierFactions = ["BitRunners", "Clarke Incorporated", "NWO", "OmniTek Incorporated", "The Covenant"];
-        const added = hackingMultiplierFactions.filter(f => !priorityFactions.includes(f));
+        const hackingMultiplierFactions = ["BitRunners", "Clarke Incorporated", "NWO", "OmniTek Incorporated", "The Covenant", "Illuminati"];
+        // Only chase factions whose join requirements are within reach.
+        const reachable = hackingMultiplierFactions.filter(f => {
+            if (f === "The Covenant" && player.skills.hacking < 840) return false;
+            if (f === "Illuminati" && player.skills.hacking < 1490) return false;
+            return true;
+        });
+        const added = reachable.filter(f => !priorityFactions.includes(f));
         if (added.length) {
             priorityFactions.push(...added);
-            ns.print(`BN15: adding hacking-multiplier factions to the work order (${added.join(', ')}); level 2500 is multiplier-bound.`);
+            ns.print(`BN13/BN15: adding hacking-multiplier factions to the work order (${added.join(', ')}); level 2500 is multiplier-bound.`);
         }
     }
 

@@ -60,6 +60,25 @@ test('warning observations are process-specific and fingerprints cover the full 
  const prefix='x'.repeat(600);let lines=[prefix+' ERROR a',prefix+' ERROR b'];const ps=[{pid:1,filename:'daemon.js'}];let s=collectControllerDiagnostics({getScriptLogs:()=>lines},ps,null,1000);assert.equal(s.warnings.length,2);assert.notEqual(s.warnings[0].key,s.warnings[1].key);
  s=collectControllerDiagnostics({getScriptLogs:()=>['WARNING: new']},[{pid:2,filename:'daemon.js'}],s,11000);assert.ok(s.warnings.some(w=>w.pid===2&&w.confirmedOccurrences===1));assert.deepEqual(Object.keys(s.fingerprints),['2']);
 });
+test('informational lines that merely mention bounded exceptions are not warnings',()=>{
+ const ps=[{pid:247,filename:'gangs.js'}];
+ const s=collectControllerDiagnostics({getScriptLogs:()=>[
+  'INFO: Broad gang income deferred until 90% territory; bounded funding exceptions enabled; prioritizing respect',
+  'INFO: Gang income priority: Broad income deferred; bounded funding exceptions enabled.',
+  'SUCCESS: 1 payment made, 0 failed',
+ ]},ps,null,1000);
+ assert.deepEqual(s.warnings,[]);
+});
+test('labelled and unlabelled failures still count',()=>{
+ const ps=[{pid:1,filename:'daemon.js'}];
+ const s=collectControllerDiagnostics({getScriptLogs:()=>[
+  'ERROR: Cloud budget exhausted',
+  'WARN: Backdoor on n00dles deferred',
+  'Uncaught exception in the control loop',
+  'script terminated by runtime error',
+ ]},ps,null,1000);
+ assert.equal(s.warnings.length,4);
+});
 test('visible warnings remain observable past five minutes and expire after leaving the window',()=>{
  let lines=['WARN: persistent'];const ns={getScriptLogs:()=>lines},ps=[{pid:1,filename:'daemon.js'}];let s=null;
  for(let t=1000;t<=401000;t+=10000)s=collectControllerDiagnostics(ns,ps,s,t);assert.equal(s.warnings.length,1);assert.equal(s.warnings[0].confirmedOccurrences,1);

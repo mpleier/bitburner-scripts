@@ -6,7 +6,7 @@ import {observeHackingRecovery} from './hacking-recovery-policy.js';
 import {intelligenceProgress} from './intelligence-policy.js';
 import {captureAugmentationEconomics,augmentationEconomicsChange,invalidateAugmentationFunding} from './augmentation-economics-policy.js';
 import {captureAugmentationOwnership} from './augmentation-ownership-policy.js';
-import {launchCooldown,recordLaunch,launchCooldownKey} from './launch-cooldown-policy.js';
+import {launchCooldown,recordLaunch,launchCooldownKey,benignExitNote,singleInstanceScripts,recordedArgs} from './launch-cooldown-policy.js';
 import {managerCapacityPlan,postCasinoInfrastructure} from './manager-capacity-policy.js';
 import {priorityManagerPlan,automaticManagerScripts,moduleManifest,corporationControllerReady} from './automation-manifest.js';
 import {collectAutomationPreview,printAutomationPreview,previewOptions,previewRequested} from './automation-preview-policy.js';
@@ -117,6 +117,10 @@ export async function main(ns) {
     let achievementProfile, achievementState;
     let bnPriority;
     const launchHistory=new Map(),launchSourceCache=new Map();
+    // The running-process list main refreshes each tick, published for helpers declared outside main's scope.
+    // A single-instance script must see the copy that is already alive; ns.isRunning(pid) is the only other,
+    // per-pid way to ask, and it cannot answer "is any copy of this file running".
+    let liveProcesses=[];
     const trackedLaunches=new Set(moduleManifest.filter(m=>m.supervised||m.priority).map(m=>m.script));
     let options; // The options used at construction time
     let playerInGang = false, rushGang = false; // Tells us whether we're should be trying to work towards getting into a gang
@@ -928,6 +932,7 @@ export async function main(ns) {
         const postCasino=postCasinoInfrastructure(ns,resetInfo,unlockedSFs,(script,args)=>launchScriptHelper(ns,script,args));
         if(postCasino?.active)return; // Bounded infrastructure pass before restarting competing controllers.
         let runningScripts = await getRunningScripts(ns); // Refresh after requested restarts.
+        liveProcesses = runningScripts;
         launchSourceCache.clear();
         for(const [key,record]of launchHistory){
             if(!record.pid&&Date.now()-Math.max(record.retryAt,record.startedAt)>15*60000){launchHistory.delete(key);continue;}
@@ -941,7 +946,7 @@ export async function main(ns) {
         const restartingScripts = killScripts.length > 0;
         while (killScripts.length > 0)
             await killScript(ns, killScripts.pop(), runningScripts);
-        if (restartingScripts) runningScripts = await getRunningScripts(ns);
+        if (restartingScripts) { runningScripts = await getRunningScripts(ns); liveProcesses = runningScripts; }
 
         // See if home ram has improved. We hold back on launching certain scripts if we are low on home RAM
         homeRam = await getNsDataThroughFile(ns, `ns.getServerMaxRam(ns.args[0])`, null, ["home"]);
@@ -1313,6 +1318,14 @@ export async function main(ns) {
                         }
                     }
                     if (!existingSpendHashesProc) { // 
+                        // A copy started without arguments (the hash overflow guard starts one that way) carries no
+                        // boost policy. A targeted launch supersedes it: leaving both alive only makes one of them
+                        // stand down as 'superseded-owner' and the policy may be the copy that loses.
+                        const straySpendHashes = findScript('spend-hacknet-hashes.js');
+                        if (straySpendHashes) {
+                            log_once(ns, `Replacing the argument-free spend-hacknet-hashes.js (pid ${straySpendHashes.pid}) with the hash-boost policy.`, false);
+                            await killScript(ns, 'spend-hacknet-hashes.js', null, straySpendHashes);
+                        }
                         log_once(ns, `Identified that the best hack income server is ${bestServer} worth ${formatMoney(gain)}/sec.`);
                         const spendHashesArgs = ["--automatic","--liquidate", "--spend-on-server", bestServer, "--spend-on", "Increase_Maximum_Money"];
                         if (shouldReduceMinSecurity) spendHashesArgs.push("--spend-on", "Reduce_Minimum_Security");
@@ -1327,11 +1340,14 @@ export async function main(ns) {
         }
 
         // Autopilot disables daemon's always-run hash worker because it manages these scripts itself, so the
-        // untargeted overflow guard must be supervised here. It only sells hashes as capacity is approached,
-        // so it complements the targeted server-boost worker above rather than competing with it for purchases.
+        // overflow guard must be supervised here. It only sells hashes as capacity is approached, so it complements
+        // the targeted server-boost worker above rather than competing with it for purchases.
+        // Launch only when no copy runs at all: spend-hacknet-hashes.js arbitrates ownership itself and exits on
+        // purpose when another copy already holds the pool (pids 188336 and 223457 did exactly that), so demanding an
+        // untargeted copy produced one stand-down per maintenance tick that looked like a crash loop.
         // Launch with no arguments: reliability-manager restores a stopped worker only when its args match its
         // recorded job exactly, so a decorated launch here would spawn a second copy beside the restored one.
-        if (9 in unlockedSFs && !findScript('spend-hacknet-hashes.js', s => !s.args.includes("--spend-on-server")))
+        if (9 in unlockedSFs && !findScript('spend-hacknet-hashes.js'))
             launchScriptHelper(ns, 'spend-hacknet-hashes.js');
 
         // Gang startup moved earlier so it runs during bootstrap too; see above.
@@ -2187,6 +2203,12 @@ export async function main(ns) {
         return true;
     }
 
+    /** Reads the exit note a supervised script leaves behind when it stops (tasks/<name>-exit.json). */
+    function readExitNote(ns, baseScriptName) {
+        try { return JSON.parse(ns.read('tasks/' + baseScriptName.replace(/^\//, '').split('/').pop().replace(/\.js$/, '') + '-exit.json')); }
+        catch { return null; }
+    }
+
     /** Helper to launch a script and log whether if it succeeded or failed
      * @param {NS} ns */
     function launchScriptHelper(ns, baseScriptName, args = [], convertFileName = true) {
@@ -2197,15 +2219,37 @@ export async function main(ns) {
         if (!options['no-tail-windows'])
             tail(ns); // If we're going to be launching scripts, show our tail window so that we can easily be killed if the user wants to interrupt.
         const script=convertFileName?getFilePath(baseScriptName):baseScriptName;
+        // A copy running with different args still owns a single-instance script: work-for-factions.js records
+        // 'duplicate-instance' and spend-hacknet-hashes.js 'superseded-owner' and both exit on purpose when they see
+        // one. Launching beside it therefore produced a stand-down on every maintenance tick that read as a crash
+        // loop, so the running owner is reported back instead of a second copy being started.
+        const scriptFile=baseScriptName.replace(/^\//,'').split('/').pop();
+        if(singleInstanceScripts.has(scriptFile)){
+            // findScriptHelper is module scope; the running list belongs to main, so read the published snapshot.
+            const owner=findScriptHelper(baseScriptName,liveProcesses)||
+                [...launchHistory.values()].find(r=>r.pid&&r.script.split('/').pop()===scriptFile&&ns.isRunning(r.pid));
+            if(owner)return owner.pid;
+        }
         const track=trackedLaunches.has(baseScriptName.replace(/^\//,''));
+        // A caller can arrive with no arguments after an augmentation reset (the overflow guard below does), which
+        // used to drop the policy the previous launch carried — the hash-spending target among them — and relaunch a
+        // policy-less copy. Within the current reset, the recorded argument list for this script is reused instead.
+        if(track&&!args.length){
+            const remembered=recordedArgs(launchHistory,baseScriptName,resetInfo.lastAugReset);
+            if(remembered){args=remembered;log_once(ns,'INFO: '+baseScriptName+' relaunched with its recorded arguments: ['+args.join(', ')+']');}
+        }
         const launchKey=launchCooldownKey(script,args);
         const existing=launchHistory.get(launchKey);
         const live=!!existing?.pid&&ns.isRunning(existing.pid);
         if(live)return existing.pid;
-        const prior=track?launchCooldown(existing,{now:Date.now(),reset:resetInfo.lastAugReset,signature:scriptSignature(ns,script,launchSourceCache),alive:false}):null;
+        // A supervised script that left on purpose records why (tasks/<name>-exit.json). Counting a stand-down as a
+        // crash logged "exited repeatedly" for a healthy system and stretched the retry delay, so the exit note is
+        // consulted, but only when it belongs to the attempt just watched (same pid, written after it started).
+        const standDown=track?benignExitNote(readExitNote(ns,baseScriptName),existing):null;
+        const prior=track?launchCooldown(existing,{now:Date.now(),reset:resetInfo.lastAugReset,signature:scriptSignature(ns,script,launchSourceCache),alive:false,benign:!!standDown,reason:standDown?.reason}):null;
         if(track&&existing)launchHistory.set(launchKey,{...existing,...prior});
         if(prior?.retryAt>Date.now()){
-            log_once(ns,'INFO: '+baseScriptName+' exited repeatedly; retrying after '+new Date(prior.retryAt).toISOString(),false);return 0;
+            log_once(ns,'INFO: '+baseScriptName+(prior.benign?' stood down ('+prior.reason+')':' exited repeatedly')+'; retrying after '+new Date(prior.retryAt).toISOString(),false);return 0;
         }
         const required=ns.getScriptRam(script,'home');
         // Completion outranks the idle RAM hold: once the committed route is Bladeburner, its
@@ -2221,7 +2265,7 @@ export async function main(ns) {
         try { pid = ns.run(convertFileName ? getFilePath(baseScriptName) : baseScriptName, 1, ...args); }
         catch (e) { err = e; }
         if(track&&launchHistory.size>=64&&!launchHistory.has(launchKey))launchHistory.delete([...launchHistory].sort((a,b)=>a[1].startedAt-b[1].startedAt)[0][0]);
-        if(track)launchHistory.set(launchKey,{...recordLaunch(prior,pid,Date.now()),script:baseScriptName.replace(/^\//,''),path:script});
+        if(track)launchHistory.set(launchKey,{...recordLaunch(prior,pid,Date.now()),script:baseScriptName.replace(/^\//,''),path:script,args:[...args]});
         if (pid)
             log(ns, `INFO: Launched ${baseScriptName} (pid: ${pid}) with args: [${args.join(", ")}]`, false);
         else

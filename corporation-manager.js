@@ -297,6 +297,7 @@ export async function main(ns) {
   const registerAffordableRungs=()=>{
     // growthBank is already funds minus the reserve and the held goal; funds()-reserve can be zero while a
     // city-expansion goal holds every remaining dollar.
+    if(expansionFundingActive()) return;
     const spendable=Math.max(0,Number.isFinite(growthBank)?growthBank:funds()-reserve);
     const quotes=[];let registered=0;
     for(const division of divisions()){
@@ -404,6 +405,29 @@ export async function main(ns) {
   const quoteCorporateHashes=(funding,research=[],limit=5000,maxPurchases=16)=>{
     let saved;try{saved=JSON.parse(ns.read('tasks/corporation-hash-budget.json'));}catch{}
     const entries=saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset?saved.entries||{}:{};
+    // Reset the per-milestone cap when the funding gap has decreased since the last purchase:
+    // progress means the milestone is making headway, so it deserves a fresh budget.
+    // Also reset legacy entries (no stored gap) so an exhausted cap from before gap tracking
+    // doesn't permanently block the milestone.
+    const currentGap=funding?Math.max(0,funding.cost-Math.max(0,funds()-reserve)):null;
+    const currentKey=funding?JSON.stringify(['Sell for Corporation Funds',funding.label,Number.isFinite(funding.cost)?funding.cost:null]):null;
+    if(currentKey){
+      for(const key of Object.keys(entries)){
+        const used=entries[key];
+        // Only reset entries for the current funding milestone.
+        if(key!==currentKey)continue;
+        // Reset legacy entries (no stored gap) or when the cap is exhausted and the gap has changed:
+        // if the cap is exhausted but the situation has changed, the previous cap is no longer relevant.
+        const capExhausted=(used?.spent||0)>=limit*0.9;
+        if(used?.gap===undefined||(capExhausted&&used?.gap!==undefined&&currentGap!==null&&used.gap!==currentGap)){
+          entries[key]={purchases:0,spent:0,at:Date.now(),gap:currentGap};
+        }
+      }
+    }
+    // Persist the reset if any entry changed.
+    if(saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset){
+      try{ns.write('tasks/corporation-hash-budget.json',JSON.stringify({schemaVersion:1,nodeReset:resetInfo.lastNodeReset,entries}),'w');}catch{}
+    }
     return corporationHashMilestone(funding,research,{funds:funds(),reserve,quote:cSafeHashCost,maxPurchases,
       // Hashes are already owned, so the old wallet*5%/250k term was wrong for this conversion: it capped a
       // 221k-hash bank to 40 hashes and left a $8.5b corporation funding gap unfundable. Bound by the balance
@@ -473,7 +497,14 @@ export async function main(ns) {
     // other consumers reserve hashes instead of spending the corporation's ramp.
     if(!hashMilestone&&liveFunding?.staged){
       const cost=Number(cSafeHashCost('Sell for Corporation Funds',1));
-      if(Number.isFinite(cost)&&cost>0)hashMilestone={action:'Sell for Corporation Funds',label:liveFunding.label,gap:1e9,reward:1e9,purchases:1,totalHashes:cost,target:liveFunding.cost,staged:true};
+      // Check the remaining budget: if the cap is exhausted, don't publish an unfundable milestone.
+      let saved;try{saved=JSON.parse(ns.read('tasks/corporation-hash-budget.json'));}catch{}
+      const entries=saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset?saved.entries||{}:{};
+      const milestoneKey=JSON.stringify(['Sell for Corporation Funds',liveFunding.label,Number.isFinite(liveFunding.cost)?liveFunding.cost:null]);
+      const used=entries[milestoneKey]||{purchases:0,spent:0};
+      const limit=liveFunding?.staged?20000:5000;
+      const remaining=limit-(used?.spent||0);
+      if(Number.isFinite(cost)&&cost>0&&cost<=remaining)hashMilestone={action:'Sell for Corporation Funds',label:liveFunding.label,gap:1e9,reward:1e9,purchases:1,totalHashes:cost,target:liveFunding.cost,staged:true};
     }
     // Publish a research hash target only when the current balance can fund
     // it. An unaffordable staged target would block every other hash use.
@@ -774,7 +805,7 @@ export async function main(ns) {
       // A large increment can be unaffordable while a single hire is cheap; keep
       // the office moving instead of waiting for the full target in one purchase.
       if(add>1&&(!Number.isFinite(cost)||cost>funds()-reserve)){add=1;cost=safe("Get single office cost",()=>c.getOfficeSizeUpgradeCost(division,city,add));}
-      if (Number.isFinite(cost) && cost > 0) {
+      if (Number.isFinite(cost) && cost > 0 && !expansionFundingActive()) {
         const fraction=Math.pow((office.size+add)/Math.max(1,office.size),developing?.34:.4)-1;
         capitalPurchase('Upgrade office '+division+'/'+city,cost,()=>c.upgradeOfficeSize(division,city,add),fraction*(developing?3:1)/cost,developing?(options['development-speed']?2:1):0,0,{kind:'development',division,city});
         office = safe("Refresh office", () => c.getOffice(division, city)) ?? office;
@@ -972,7 +1003,7 @@ export async function main(ns) {
       sellThrough,backlog:known&&backlog,pressure:wh.sizeUsed/Math.max(1,wh.size)});
     let used = wh ? wh.sizeUsed / Math.max(1, wh.size) : 0;
     if (used > 0.8 && !backlog) storagePressure = true;
-    for (let level = 0; level < 5 && used > 0.7 && !backlog && !criticalOfficeFunding(); level++) {
+    for (let level = 0; level < 5 && used > 0.7 && !backlog && !criticalOfficeFunding() && !expansionFundingActive(); level++) {
       const cost = safe("Get warehouse upgrade cost", () => c.getUpgradeWarehouseCost(division, city));
       if (!Number.isFinite(cost) || funds() <= cost + reserve) break;
       capitalPurchase('Upgrade warehouse '+division+'/'+city,cost,()=>c.upgradeWarehouse(division,city),Math.max(.1,used-.7)*3/cost,0,0,{kind:'storage',division,city});
@@ -1417,7 +1448,7 @@ export async function main(ns) {
       }
 
       let achievements;try{achievements=JSON.parse(ns.read('tasks/achievement-goals.json'));}catch{}
-      if(!recovering&&achievements?.expiresAt>Date.now()&&achievements.finance&&!achievements.owned?.includes('CORPORATION_PROD_1000')) {
+      if(!recovering&&!expansionFundingActive()&&achievements?.expiresAt>Date.now()&&achievements.finance&&!achievements.owned?.includes('CORPORATION_PROD_1000')) {
         for(const division of divisions()){const d=safe('Achievement division',()=>c.getDivision(division));if(!d||d.productionMult>=1000)continue;
           for(const city of d.cities){if(!safe('Achievement warehouse',()=>c.hasWarehouse(division,city)))continue;
             const cost=safe('Achievement warehouse price',()=>c.getUpgradeWarehouseCost(division,city,1));if(Number.isFinite(cost)&&cost<(funds()-reserve)*.01)capitalPurchase('Achievement production storage',cost,()=>c.upgradeWarehouse(division,city,1));}break;}

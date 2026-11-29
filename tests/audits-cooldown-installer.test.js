@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {auditImports,apiReferences,auditApis,auditDynamicRam,estimateRam} from '../scripts/audit-core.js';
 import {schedulingMinima,checkNativeRamBudgets} from '../scripts/ram-budget-core.js';
 import {ramBudgetGroups} from '../scripts/ram-budget-groups.js';
-import {launchCooldown,recordLaunch,launchCooldownKey} from '../launch-cooldown-policy.js';
+import {launchCooldown,recordLaunch,launchCooldownKey,singleInstanceScripts,benignExitNote,recordedArgs} from '../launch-cooldown-policy.js';
 import {nativeScriptPreflight} from '../native-preflight-policy.js';
 import {main as gitPull} from '../git-pull.js';
 import {formatTime} from '../helpers.js';
@@ -69,16 +69,39 @@ test('stable uptime, reset, clock rollback and source changes clear crash histor
  assert.equal(update(s,170000,true).strikes,0);assert.equal(update(s,110000,false,{reset:2}).strikes,0);assert.equal(update(s,110000,false,{signature:'v2'}).strikes,0);assert.equal(update(s,90000,false).strikes,0);
  assert.notEqual(launchCooldownKey('a.js',['x']),launchCooldownKey('a.js',['y']));
 });
-test('actual autopilot launcher backs off fast exits but leaves one-shot progression hooks alone',()=>{
+const autopilotLauncher=()=>{
  const text=readFileSync(new URL('../autopilot.js',import.meta.url),'utf8'),start=text.indexOf('    function launchScriptHelper('),end=text.indexOf('    let lastStatusLog',start),code=text.slice(start,end);
- let now=100000,pid=0,runs=0;const map=new Map();class Clock extends Date{static now(){return now;}}
- const context={reclaimStartupHelpers:()=>true,coreStartupReservation,Date:Clock,launchCooldown,recordLaunch,launchCooldownKey,launchHistory:map,launchSourceCache:new Map(),trackedLaunches:new Set(['bladeburner.js']),resetInfo:{lastAugReset:1},options:{'no-tail-windows':true},
+ const state={now:100000,pid:0,runs:0,procs:[],history:new Map(),alive:new Set()};
+ class Clock extends Date{static now(){return state.now;}}
+ const context={reclaimStartupHelpers:()=>true,coreStartupReservation,Date:Clock,launchCooldown,recordLaunch,launchCooldownKey,launchHistory:state.history,launchSourceCache:new Map(),trackedLaunches:new Set(['bladeburner.js']),resetInfo:{lastAugReset:1},options:{'no-tail-windows':true},
+  singleInstanceScripts,liveProcesses:state.procs,benignExitNote,recordedArgs,readExitNote:()=>null,
   isScriptPaused:()=>false,maintenanceRequested:()=>false,activityBusy:()=>false,getFilePath:x=>x,scriptSignature:()=> 'v1',homeRamReserve:()=>0,reclaimHomeRam:()=>true,log(){},log_once(){},getErrorInfo:String,
-  ns:{ps:()=>[],getServerMaxRam:()=>64,getScriptName:()=> 'autopilot.js',getScriptRam:()=>2,isRunning:()=>false,run:()=>{runs++;return ++pid;}}};
+  ns:{ps:()=>state.procs,getServerMaxRam:()=>64,getScriptName:()=> 'autopilot.js',getScriptRam:()=>2,isRunning:p=>state.alive.has(p),run:()=>{state.runs++;return ++state.pid;}}};
+ // Mirrors findScriptHelper: compares the manifest path the process reports against the requested file.
+ context.findScriptHelper=(name,list)=>list.filter(p=>p.filename===name)[0];
  vm.runInNewContext(code+';globalThis.launch=launchScriptHelper;',context);
- context.launch(context.ns,'bladeburner.js');now+=10000;context.launch(context.ns,'bladeburner.js');now+=10000;assert.equal(context.launch(context.ns,'bladeburner.js'),0);assert.equal(runs,2);
- now+=10000;assert.equal(context.launch(context.ns,'bladeburner.js'),0);now=150000;assert.ok(context.launch(context.ns,'bladeburner.js')>0);
- for(let i=0;i<5;i++)context.launch(context.ns,'ascend.js');assert.equal(runs,8);
+ return {launch:(name,args)=>context.launch(context.ns,name,args),state};
+};
+test('actual autopilot launcher backs off fast exits but leaves one-shot progression hooks alone',()=>{
+ const {launch,state}=autopilotLauncher(),runs=()=>state.runs;
+ launch('bladeburner.js');state.now+=10000;launch('bladeburner.js');state.now+=10000;assert.equal(launch('bladeburner.js'),0);assert.equal(runs(),2);
+ state.now+=10000;assert.equal(launch('bladeburner.js'),0);state.now=150000;assert.ok(launch('bladeburner.js')>0);
+ for(let i=0;i<5;i++)launch('ascend.js');assert.equal(runs(),8);
+});
+test('a single-instance script already running is adopted, not launched beside itself',()=>{
+ const {launch,state}=autopilotLauncher();
+ // A copy on home with different arguments still owns the file.
+ state.procs.push({filename:'work-for-factions.js',pid:77});
+ assert.equal(launch('work-for-factions.js',['--faction','CyberSec']),77);
+ assert.equal(state.runs,0);
+ // A copy launched earlier this tick is not in the published list yet: the live pid record covers it.
+ state.procs.length=0;state.history.set('k',{pid:88,script:'tasks/spend-hacknet-hashes.js',args:[]});state.alive.add(88);
+ assert.equal(launch('spend-hacknet-hashes.js'),88);
+ assert.equal(state.runs,0);
+ // A recorded pid that has since exited does not shield a relaunch.
+ state.alive.clear();
+ assert.ok(launch('spend-hacknet-hashes.js')>0);
+ assert.equal(state.runs,1);
 });
 test('v3 time formatter uses the current API',()=>{
  assert.equal(formatTime({ui:{getGameInfo:()=>({versionNumber:44})},format:{time:(n,p)=>n+':'+p}},1200,true),'1200:true');

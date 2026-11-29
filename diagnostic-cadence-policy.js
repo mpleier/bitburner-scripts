@@ -1,4 +1,10 @@
 /** Sample warning windows frequently; materialize full logs only once per minute. */
+/** The line's own label is authoritative: INFO/SUCCESS lines describe policy, not faults, so a
+ *  phrase like "bounded funding exceptions enabled" must not surface as a warning. Unlabelled lines
+ *  still fall back to whole words — "exceptions" (allowances) is not "exception" (a fault). */
+const informational=/^\s*\[?(?:INFO|SUCCESS)\b/i;
+const failure=/(?:^|[^a-z])(?:warn(?:ing)?s?|error(?:s)?|fail(?:ed|ure|ures)?|exception|fatal|critical)(?:[^a-z]|$)/i;
+const isWarningLine=line=>!informational.test(line)&&failure.test(line);
 export function collectControllerDiagnostics(ns,processes,previous,now=Date.now()) {
  const valid=previous&&Number.isFinite(previous.detailAt)&&previous.detailAt<=now;
  const detailDue=!valid||now-previous.detailAt>=60000;
@@ -10,7 +16,7 @@ export function collectControllerDiagnostics(ns,processes,previous,now=Date.now(
   const observe=text=>{const id=key(text);counts[id]=(counts[id]||0)+1;messages[id]=text.slice(0,512);};
   try{
    const lines=ns.getScriptLogs(p.pid);
-   for(const line of lines.slice(-120).map(String))if(/warn|error|failed|exception/i.test(line))observe(line);
+   for(const line of lines.slice(-120).map(String))if(isWarningLine(line))observe(line);
    if(detailDue)logs.push({script:p.filename,pid:p.pid,args:p.args,at:now,lines:lines.slice(-120).map(l=>String(l).slice(0,2048))});
   }catch(error){
    if(detailDue)logs.push({script:p.filename,pid:p.pid,at:now,error:String(error).slice(0,512),lines:[]});

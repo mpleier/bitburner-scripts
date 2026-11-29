@@ -272,7 +272,7 @@ export function spendHashesWithPolicy(ns,action,target,quantity=1,options={},dec
     let saved;try{saved=JSON.parse(ns.read('tasks/corporation-hash-budget.json'));}catch{}
     const entries=saved?.schemaVersion===1&&saved.nodeReset===record.nodeReset?saved.entries||{}:{};
     const key=record.corporateMilestone.key,used=entries[key]||{purchases:0,spent:0};
-    entries[key]={purchases:used.purchases+quantity,spent:used.spent+spent,at:record.at};
+    entries[key]={purchases:used.purchases+quantity,spent:used.spent+spent,at:record.at,gap:record.corporateMilestone.gap};
     ns.write('tasks/corporation-hash-budget.json',JSON.stringify({schemaVersion:1,nodeReset:record.nodeReset,entries}),'w');
    }
    let old;try{old=JSON.parse(ns.read('tasks/hash-purchases.json'));}catch{}

@@ -135,7 +135,7 @@ test('only one spend-hacknet-hashes.js may own the hash pool', () => {
   assert.match(guard.slice(0, 600), /copies\.length<2/, 'a second copy must be detected by filename, not by arguments');
   assert.match(guard.slice(0, 700), /sort\(\(a,b\)=>\(b\.args\?\.length\|\|0\)-\(a\.args\?\.length\|\|0\)/, 'an explicitly configured copy outranks a bare one');
   assert.match(guard.slice(0, 700), /\|\|a\.pid-b\.pid/, 'ties fall back to the earliest launch');
-  assert.match(guard.slice(0, 600), /ns\.pid!==ownerAtStart/, 'a newer copy exits at launch');
+  assert.match(guard.slice(0, guard.indexOf('while (!isScriptPaused')), /ns\.pid!==ownerAtStart/, 'a newer copy exits at launch');
   // The guard must sit before the spend loop can act: before the interval and the first spend call.
   const guardAt = source.indexOf('const selfName=ns.getScriptName()');
   assert.ok(guardAt < source.indexOf('spendHashesWithPolicy(ns'), 'the guard must precede spending');

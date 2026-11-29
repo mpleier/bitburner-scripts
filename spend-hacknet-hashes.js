@@ -65,7 +65,9 @@ export async function main(ns) {
         return [...copies].sort((a,b)=>(b.args?.length||0)-(a.args?.length||0)||a.pid-b.pid)[0].pid;
     };
     const ownerAtStart=poolOwner();
-    if(ownerAtStart!==null&&ns.pid!==ownerAtStart)return ns.print(`WARN: another spend-hacknet-hashes.js (pid ${ownerAtStart}) already owns the hash pool; this copy exits.`);
+    // Record why a copy stopped, so the supervisor can tell a stand-down from a crash (tasks/<name>-exit.json).
+    const noteExit=(reason,extra={})=>{try{ns.write('tasks/spend-hacknet-hashes-exit.json',JSON.stringify({at:Date.now(),pid:ns.pid,reason,args:ns.args,...extra}),'w');}catch{}};
+    if(ownerAtStart!==null&&ns.pid!==ownerAtStart){noteExit('superseded-owner',{ownerPid:ownerAtStart});return ns.print(`WARN: another spend-hacknet-hashes.js (pid ${ownerAtStart}) already owns the hash pool; this copy exits.`);}
     const options = getConfiguration(ns, argsSchema);
     if (!options) return; // Invalid options, or ran in --help mode.
     const invalid=hashOptionsError(options);if(invalid)return log(ns,'ERROR: '+invalid,true,'error');
@@ -141,6 +143,7 @@ export async function main(ns) {
         const currentOwner=poolOwner();
         if(currentOwner!==null&&ns.pid!==currentOwner){
             await report('idle',{reason:'Another spend-hacknet-hashes.js owns the hash pool (pid '+currentOwner+')'});
+            noteExit('superseded-owner',{ownerPid:currentOwner});
             return ns.print(`WARN: yielding the hash pool to pid ${currentOwner}; this copy exits.`);
         }
         if(!options['ignore-route-priority']&&toBuy.every(name=>name==='Exchange for Bladeburner Rank'||name==='Exchange for Bladeburner SP')&&readNodeRoutePlan(ns)?.selected==='hacking') {

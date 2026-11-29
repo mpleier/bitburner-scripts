@@ -191,8 +191,17 @@ export function claimSpending(ns,category,cost,investment=null) {
   if(w?.version===1&&w.nodeReset===reset.lastNodeReset&&w.augReset===reset.lastAugReset&&Number.isFinite(w.at)&&w.at<=now&&now-w.at<=2*60*60*1000&&Number.isFinite(w.amount)&&w.amount>0)
    casinoWindfall=Math.min(w.amount,Math.max(0,money));
  }catch{}
+ // Post-casino infrastructure (home RAM, TOR, programs, cloud capacity) must be able
+ // to spend during the bounded checkpoint even though casino cash is reserved for
+ // the first augmentation basket. Otherwise the reservation deadlocks those buys.
+ let postCasinoInfrastructure=false;
+ try{
+  const p=JSON.parse(ns.read('tasks/post-casino-infrastructure.json')),now=Date.now();
+  postCasinoInfrastructure=p?.version===1&&p.nodeReset===reset?.lastNodeReset&&p.augReset===reset?.lastAugReset&&
+   Number.isFinite(p.at)&&p.at<=now&&now-p.at<=120000&&['pending','running','waiting-for-ram','retry'].includes(p.state);
+ }catch{}
  // Casino cash may fund gang equipment, but not broad discretionary spending.
- if(category!=='augmentation'&&category!=='gang'&&!sleeveExpansion&&!bootstrapEssential&&casinoWindfall>0&&ns.getPlayer().money<cost+casinoWindfall)return false;
+ if(!postCasinoInfrastructure&&category!=='augmentation'&&category!=='gang'&&!sleeveExpansion&&!bootstrapEssential&&casinoWindfall>0&&ns.getPlayer().money<cost+casinoWindfall)return false;
  if(category!=='augmentation'&&!sleeveExpansion&&!bootstrapEssential&&!growthException&&ns.getPlayer().money<cost+Math.max(Number(ns.read('reserve.txt'))||0,saving))return false;
 
  let usage;try{usage=JSON.parse(ns.read('tasks/spending-usage.json'));}catch{}

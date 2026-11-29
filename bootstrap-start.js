@@ -1,4 +1,4 @@
-import {reclaimStartupHelpers} from './core-startup-policy.js';
+import {reclaimStartupHelpers,supervisorDeferred} from './core-startup-policy.js';
 import {isScriptPaused} from './automation-control.js';
 import {activityBusy} from './activity-coordination.js';
 import {maintenanceRequested} from './runtime-policy.js';
@@ -31,6 +31,7 @@ export function ensureSupervisor(ns,processes,result) {
  const running=processes.find(p=>p.filename.replace(/^\//,'')===name);
  if(running){result.supervisor={script:name,pid:running.pid,state:'running'};return;}
  if(isScriptPaused(ns,name)){result.supervisor={script:name,state:'paused'};return;}
+ if(supervisorDeferred(ns.getServerMaxRam('home'))){result.supervisor={script:name,state:'deferred'};return;}
  const required=ns.getScriptRam(name,'home');
  if(!(required>0)||!Number.isFinite(required)){result.supervisor={script:name,state:'missing-or-uncompiled'};return;}
  reclaimStartupHelpers(ns,required+16);
@@ -52,6 +53,7 @@ export async function startupControllerTick(ns) {
   const running=ns.ps('home').find(p=>p.filename.replace(/^\//,'')===script);
   if(running){result.controllers.push({script,pid:running.pid,state:'running'});continue;}
   if(isScriptPaused(ns,script)){result.controllers.push({script,state:'paused'});continue;}
+  if(script==='reliability-manager.js'&&supervisorDeferred(ns.getServerMaxRam('home'))){result.controllers.push({script,state:'deferred'});continue;}
   const required=ns.getScriptRam(script,'home');
   if(Number.isFinite(required)&&required>0)reclaimStartupHelpers(ns,required+16);
   const free=ns.getServerMaxRam('home')-ns.getServerUsedRam('home');
@@ -63,7 +65,7 @@ export async function startupControllerTick(ns) {
   // Observe the next native process list on the next pass; a PID alone is not readiness.
   break;
  }
- return {...result,state:result.controllers.length===2&&result.controllers.every(c=>c.state==='running'||c.state==='paused')?'monitoring':'recovering'};
+ return {...result,state:result.controllers.length===2&&result.controllers.every(c=>['running','paused','deferred'].includes(c.state))?'monitoring':'recovering'};
 }
 export async function main(ns) {
  ns.disableLog('ALL');

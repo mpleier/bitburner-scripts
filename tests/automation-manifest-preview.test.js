@@ -60,7 +60,7 @@ test('preview works with only read APIs and separates running, paused, locked an
 });
 test('preview detects low RAM, native compile errors, paused launch and missing scripts',()=>{
  const f=fixture({ram:32,used:31});f.allowed.getScriptRam=name=>name==='stats.js'?0:2;
- const p=collectAutomationPreview(f.ns,{},now);assert.equal(p.managers.find(m=>m.script==='reliability-manager.js').state,'waiting-for-ram');assert.equal(p.managers.find(m=>m.script==='stats.js').state,'missing-or-invalid');
+ const p=collectAutomationPreview(f.ns,{},now);assert.equal(p.managers.find(m=>m.script==='remote-api-agent.js').state,'waiting-for-ram');assert.equal(p.managers.find(m=>m.script==='reliability-manager.js').state,'locked-or-disabled');assert.equal(p.managers.find(m=>m.script==='stats.js').state,'missing-or-invalid');
 });
 test('preview honors source-file overrides including explicit zero and current node access',()=>{
  const f=fixture({sources:{4:3,6:1}}),base=f.allowed.getResetInfo;f.allowed.getResetInfo=()=>({...base(),bitNodeOptions:{sourceFileOverrides:new Map([[4,0],[6,0],[7,0]])}});

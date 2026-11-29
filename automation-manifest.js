@@ -20,7 +20,9 @@ export function corporationControllerReady({hasCorporation=false,sourceFiles={},
 export function priorityManagerPlan({homeRam=0,sourceFiles={},node=1,options={},bladeburnerRank=1,corporationReady=false,corporationKnown=true,corporationRunning=false,route=null,simulacrum=false},manifest=moduleManifest){
  const enabled=name=>{
   switch(name){
-   case 'bootstrap-start.js':case 'remote-api-agent.js':case 'reliability-manager.js':return true;
+   case 'bootstrap-start.js':case 'remote-api-agent.js':return true;
+   // Deferred on a small home; see supervisorDeferred in core-startup-policy.js (not imported: keep the manifest dependency-free).
+   case 'reliability-manager.js':return !(homeRam>0&&homeRam<256);
    case 'grafting-manager.js':return homeRam>=64&&!!sourceFiles[10]&&!!sourceFiles[4];
    case 'spend-hacknet-hashes.js':return homeRam>=64&&!!sourceFiles[9];
    // Without The Blade's Simulacrum, Bladeburner actions steal the focus needed for faction work.

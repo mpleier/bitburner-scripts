@@ -1605,6 +1605,11 @@ export async function main(ns) {
         if (player.money < casinoSeedMoney)
             return log_once(ns, `INFO: Waiting until we have ${formatMoney(300000)} to travel to Aevum and run casino.js`);
 
+        // Check the casino can launch before stopping daemon and faction work for it: a launch that then failed for RAM
+        // stopped both on every loop. A kill-all casino can clear every script except this one.
+        const casinoRam=ns.getScriptRam(getFilePath('casino.js'),'home');
+        if(!(casinoRam>0)||casinoRam+ns.getScriptRam(ns.getScriptName(),'home')>ns.getServerMaxRam('home'))
+            return log_once(ns,`WARNING: casino.js (${formatNumber(casinoRam)} GB) cannot fit on home beside autopilot; skipping the casino until home RAM grows.`,true,'warning');
         if (!await beginTransition(ns, 'casino automation', false)) {
             log_once(ns, 'INFO: Casino bootstrap is waiting for the activity lock (another controller owns the player action).');
             return;

@@ -41,3 +41,16 @@ test('the one-thread hacking fallback needs only its own RAM', () => {
  assert.equal(launchRamNeeded('bootstrap-hacking.js', [3], 4.9, 32, 23.95), 4.9);
  assert.equal(launchRamNeeded('/bootstrap-hacking.js', [], 4.9, 32, 0), 4.9);
 });
+
+test('autopilot checks the casino fits before stopping daemon and faction work for it', () => {
+ const a = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+ const guard = a.indexOf("cannot fit on home beside autopilot; skipping the casino");
+ const kill = a.indexOf("await killScript(ns, 'daemon.js'); // We also have to kill daemon");
+ assert.ok(guard > 0 && kill > guard && kill - guard < 1500);
+});
+
+test('the manifest defers reliability-manager below 256 GB of home RAM', async () => {
+ const {priorityManagerPlan} = await import('../automation-manifest.js');
+ const on = homeRam => priorityManagerPlan({homeRam}).find(m => m.name === 'reliability-manager.js')?.enabled;
+ assert.equal(on(128), false); assert.equal(on(256), true); assert.equal(on(0), true);
+});

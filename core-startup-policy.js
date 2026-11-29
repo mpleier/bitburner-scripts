@@ -1,11 +1,18 @@
 import {isScriptPaused} from './automation-control.js';
 const startupControllers=['bootstrap-start.js','autopilot.js','reliability-manager.js'];
+/** Home RAM at which reliability-manager starts. On a fresh 128 GB home the four controllers took 118 GB, leaving no room
+ *  for the casino, hacking or any manager. Until home grows, bootstrap-start restarts autopilot, and autopilot itself
+ *  watches the casino, so the 24 GB supervisor waits for the first RAM upgrade. */
+export const supervisorHomeRam=256;
+export function supervisorDeferred(maximum) {
+ return Number.isFinite(maximum)&&maximum>0&&maximum<supervisorHomeRam;
+}
 /** Small machines must fund controllers before optional resident helpers. */
 export function coreStartupReservation(ns,requester,processes=ns.ps('home')) {
- const name=requester.replace(/^\//,'');
- if(startupControllers.includes(name)||ns.getServerMaxRam('home')<128)return 0;
+ const name=requester.replace(/^\//,''),maximum=ns.getServerMaxRam('home');
+ if(startupControllers.includes(name)||maximum<128)return 0;
  const live=new Set(processes.map(p=>p.filename.replace(/^\//,'')));
- return startupControllers.filter(s=>!live.has(s)&&!isScriptPaused(ns,s))
+ return startupControllers.filter(s=>!live.has(s)&&!isScriptPaused(ns,s)&&!(s==='reliability-manager.js'&&supervisorDeferred(maximum)))
   .reduce((sum,s)=>{const ram=ns.getScriptRam(s,'home');return sum+(Number.isFinite(ram)&&ram>0?ram:0);},0);
 }
 

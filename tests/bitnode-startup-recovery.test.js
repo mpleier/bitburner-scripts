@@ -14,7 +14,7 @@ function fixture({maximum=128,used=8,paused=[]}={}){
  return {ns,files,processes,launches,setUsed:v=>nativeUsed=v,ram};
 }
 test('post-reset recovery launches autopilot before supervisor and never starts daemon first',async()=>{
- const f=fixture();const first=await startupControllerTick(f.ns);assert.equal(first.controllers[0].state,'starting');
+ const f=fixture({maximum:256});const first=await startupControllerTick(f.ns);assert.equal(first.controllers[0].state,'starting');
  assert.deepEqual(f.launches,['autopilot.js']);await startupControllerTick(f.ns);assert.deepEqual(f.launches,['autopilot.js','reliability-manager.js']);
  assert.equal((await startupControllerTick(f.ns)).state,'monitoring');assert.equal(f.launches.length,2);
 });
@@ -23,22 +23,30 @@ test('insufficient RAM retains recovery and retries after native capacity change
  f.setUsed(8);await startupControllerTick(f.ns);assert.deepEqual(f.launches,['autopilot.js']);
 });
 test('core controller exit is recovered and duplicate launches are avoided',async()=>{
- const f=fixture();await startupControllerTick(f.ns);await startupControllerTick(f.ns);f.processes.splice(1,1);f.setUsed(27.75);
+ const f=fixture({maximum:256});await startupControllerTick(f.ns);await startupControllerTick(f.ns);f.processes.splice(1,1);f.setUsed(27.75);
  await startupControllerTick(f.ns);assert.deepEqual(f.launches,['autopilot.js','reliability-manager.js','autopilot.js']);
 });
 test('explicit pauses, live transitions and activity locks are respected',async()=>{
- const f=fixture({paused:['autopilot.js']});await startupControllerTick(f.ns);assert.deepEqual(f.launches,['reliability-manager.js']);
+ const f=fixture({maximum:256,paused:['autopilot.js']});await startupControllerTick(f.ns);assert.deepEqual(f.launches,['reliability-manager.js']);
  for(const file of ['tasks/automation-maintenance.json','tasks/activity-lock.json','tasks/progression-transition.json']){
   const g=fixture();g.processes.push({pid:99,filename:'test-owner.js'});g.files.set(file,JSON.stringify({ownerPid:99,expiresAt:Date.now()+10000}));assert.equal((await startupControllerTick(g.ns)).state,'protected-activity');assert.deepEqual(g.launches,[]);
  }
  const g=fixture();g.processes.push({pid:99,filename:'casino.js'});assert.equal((await startupControllerTick(g.ns)).state,'protected-activity');
 });
 test('optional launches reserve absent controllers; paused and running controllers cost nothing extra',()=>{
- const f=fixture();assert.equal(coreStartupReservation(f.ns,'health-manager.js'),69.85);
+ const f=fixture({maximum:256});assert.equal(coreStartupReservation(f.ns,'health-manager.js'),69.85);
  assert.equal(coreStartupReservation(f.ns,'bootstrap-start.js'),0);
  f.processes.push({pid:2,filename:'autopilot.js'});assert.equal(coreStartupReservation(f.ns,'daemon.js'),19.75);
  f.files.set('remote-control/paused/reliability-manager.js.txt','true');assert.equal(coreStartupReservation(f.ns,'daemon.js'),0);
  assert.equal(coreStartupReservation(fixture({maximum:32}).ns,'health-manager.js'),0);
+});
+test('a 128 GB home defers the supervisor: autopilot alone is monitored and its RAM is not reserved',async()=>{
+ const f=fixture();await startupControllerTick(f.ns);const second=await startupControllerTick(f.ns);
+ assert.deepEqual(f.launches,['autopilot.js']);assert.equal(second.state,'monitoring');
+ assert.deepEqual(second.controllers.map(c=>c.state),['running','deferred']);
+ assert.equal(coreStartupReservation(f.ns,'health-manager.js'),0);
+ const g=fixture();g.processes.push({pid:99,filename:'casino.js'});const during=await startupControllerTick(g.ns);
+ assert.equal(during.supervisor.state,'deferred');assert.deepEqual(g.launches,[]);
 });
 test('the recovery process stays resident after a successful handoff',async()=>{
  const f=fixture(),stop=new Error('stop'),snapshots=[];let loops=0;

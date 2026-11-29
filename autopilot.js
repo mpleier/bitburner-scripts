@@ -758,8 +758,15 @@ export async function main(ns) {
         if(!await beginTransition(ns,'Red Pill installation',true))return;
         try {
             await prepareResetBackup(ns,'Red Pill installation');
-            const pid=await runCommand(ns,`ns.isRunning(ns.args[1])&&ns.getResetInfo().lastAugReset===ns.args[2]&&ns.singularity.getOwnedAugmentations(true).includes("The Red Pill")&&!ns.singularity.getOwnedAugmentations(false).includes("The Red Pill") ? ns.singularity.installAugmentations(ns.args[0]):false`,
-                '/Temp/install-red-pill.js',[getFilePath('bootstrap-start.js'),ns.pid,resetInfo.lastAugReset]);
+            // Go through ascend.js like every other install: it sells stocks and hashes, buys home RAM and cores (they
+            // survive the reset) and augmentations and NeuroFlux (they install with The Red Pill), then installs. The
+            // direct install this replaces discarded every remaining dollar; on 2026-11-29 that was about $1 trillion.
+            const stillQueued=await getNsDataThroughFile(ns,'ns.getResetInfo().lastAugReset===ns.args[0]&&ns.singularity.getOwnedAugmentations(true).includes("The Red Pill")&&!ns.singularity.getOwnedAugmentations(false).includes("The Red Pill")',
+                '/Temp/red-pill-still-queued.txt',[resetInfo.lastAugReset]);
+            if(!stillQueued)return setStatus(ns,'The Red Pill is no longer queued for this reset; not installing.');
+            if(ns.ps('home').some(p=>p.filename.replace(/^\//,'')==='ascend.js'))return setStatus(ns,'An augmentation installation is already in progress; waiting for it to finish.');
+            persist_log(ns,log(ns,'  Invoking ascend.js to install The Red Pill with every affordable augmentation and permanent upgrade.',true,'info'));
+            const pid=launchScriptHelper(ns,'ascend.js',['--install-augmentations',true,'--on-reset-script',getFilePath('bootstrap-start.js')]);
             if(pid)await waitForProcessToComplete(ns,pid,true);
         }finally{endTransition(ns);}
     }

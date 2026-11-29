@@ -22,7 +22,8 @@ test('stages that need the cash keep holding', () => {
 test('previous rules are unchanged', () => {
  assert.equal(holds(null), false); assert.equal(holds({active: false, stage: 'commit'}), false);
  for (const stage of ['prepare', 'favor-reset']) assert.equal(holds({active: true, stage}), false);
- assert.equal(holds({active: true, stage: 'install'}), true);
+ // The Red Pill is queued: the install that follows erases any cash kept back.
+ assert.equal(holds({active: true, stage: 'install'}), false);
  assert.equal(holds({active: true, stage: 'install'}, {achievementQueue: true}), false);
 });
 
@@ -30,4 +31,13 @@ test('faction-manager uses the policy', () => {
  const s = readFileSync(new URL('../faction-manager.js', import.meta.url), 'utf8');
  assert.match(s, /import \{redPillHoldsAugmentationPurchases\} from '\.\/red-pill-policy\.js';/);
  assert.match(s, /if\(redPillHoldsAugmentationPurchases\(redPill,\{achievementQueue\}\)\) \{/);
+});
+
+test('the Red Pill install goes through ascend.js instead of a bare installAugmentations', () => {
+ const a = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+ const body = a.slice(a.indexOf('async function installQueuedRedPill('), a.indexOf('async function checkIfBnIsComplete('));
+ assert.ok(!body.includes('installAugmentations('), 'no direct install that skips the spending steps');
+ const queued = body.indexOf("'/Temp/red-pill-still-queued.txt'"), launch = body.indexOf("launchScriptHelper(ns,'ascend.js',['--install-augmentations',true,'--on-reset-script',getFilePath('bootstrap-start.js')])");
+ assert.ok(queued > 0 && launch > queued, 'the Red Pill is confirmed still queued before ascend.js runs');
+ assert.ok(body.indexOf("beginTransition(ns,'Red Pill installation',true)") < queued && body.indexOf("prepareResetBackup(ns,'Red Pill installation')") < launch);
 });

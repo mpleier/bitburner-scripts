@@ -27,7 +27,8 @@ const hours=ms=>ms===0?'now':(ms/3600000).toFixed(1)+'h';
 export function redPillHoldsAugmentationPurchases(pill,{achievementQueue=false}={}){
     if(!pill?.active)return false;
     if(['prepare','favor-reset'].includes(pill.stage))return false;
-    if(pill.stage==='install')return !achievementQueue;
+    // The Red Pill is queued: the install that follows erases any cash kept back, so nothing is held.
+    if(pill.stage==='install')return false;
     if(['reputation','buy'].includes(pill.stage)&&pill.canDonate!==true&&Number.isFinite(pill.targetCash)&&pill.targetCash<=1e9)return false;
     return true;
 }

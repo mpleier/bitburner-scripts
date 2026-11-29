@@ -1,7 +1,7 @@
 import {sleeveRepHandoffFile,planSleeveRepHandoff,executeSleeveRepHandoff} from './sleeve-rep-handoff-policy.js';
 import {readSupportInvestment} from './bladeburner-support-economics-policy.js';
 import {startSleeveCombatGym,committedSleeveGymSeconds} from './bb-stat-development-policy.js';
-import {sleeveKarmaTrainingPlan} from './sleeve-karma-training-policy.js';
+import {sleeveKarmaTrainingPlan,shockedKarmaRoute} from './sleeve-karma-training-policy.js';
 import {combatXpValue,quoteSleeveCombatGyms,chooseSleeveCombatGym,combatCrimeCompleted} from './combat-growth-policy.js';
 import {blackOpMetadata} from './bladeburner-action-data.js';
 import {observeSleeveXp,incomingSleeveXp} from './sleeve-xp-policy.js';
@@ -71,7 +71,7 @@ let task, lastStatusUpdateTime, lastPurchaseTime, lastPurchaseStatusUpdate, avai
 let numSleeves, ownedSourceFiles, playerInGang, playerInBladeburner, bladeburnerCityChaos, bladeburnerContractChances, bladeburnerContractCounts, followPlayerSleeve;
 let options, worldDaemonPriority=false;
 let combatGymCommitments={};
-let combatLevelMultipliers={},crimeExpMultiplier=1,crimeMoneyMultiplier=1,crimeNodeMultiplier=1,repContext={shareBonus:1,sf15Level:0};
+let shockedRoute=null,shockedRouteAt=0,gymExpMultiplier=1,combatLevelMultipliers={},crimeExpMultiplier=1,crimeMoneyMultiplier=1,crimeNodeMultiplier=1,repContext={shareBonus:1,sf15Level:0};
 let trainingReserve = 0;
 let reputationTargets = [], reputationAssignments = {}, nextRepRefresh = 0;
 let bladeburnerSupportSleeves = new Set();
@@ -109,6 +109,7 @@ export async function main(ns) {
     ownedSourceFiles = await getActiveSourceFiles(ns);
     const nodeMultipliers=await tryGetBitNodeMultipliers(ns);
     crimeExpMultiplier=Number.isFinite(nodeMultipliers.CrimeExpGain)&&nodeMultipliers.CrimeExpGain>=0?nodeMultipliers.CrimeExpGain:1;
+    gymExpMultiplier=Number.isFinite(nodeMultipliers.ClassGymExpGain)&&nodeMultipliers.ClassGymExpGain>0?nodeMultipliers.ClassGymExpGain:1;shockedRoute=null;shockedRouteAt=0;
     combatLevelMultipliers=Object.fromEntries(['hacking','strength','defense','dexterity','agility','charisma'].map(stat=>[stat,Number(nodeMultipliers[stat[0].toUpperCase()+stat.slice(1)+'LevelMultiplier']??1)]));
     crimeMoneyMultiplier=Number.isFinite(nodeMultipliers.CrimeMoney)&&nodeMultipliers.CrimeMoney>=0?nodeMultipliers.CrimeMoney:1;
     crimeNodeMultiplier=Number.isFinite(nodeMultipliers.CrimeSuccessRate)&&nodeMultipliers.CrimeSuccessRate>=0?nodeMultipliers.CrimeSuccessRate:1;
@@ -159,7 +160,7 @@ async function quoteSleeveAugs(ns, i, budget, reserve, sleeve, actualTask) {
             try{const stats=await getNsDataThroughFile(ns,'Object.fromEntries(ns.args.map(name=>{try{return [name,ns.singularity.getAugmentationStats(name)];}catch{return [name,null];}}))','/Temp/sleeve-purchase-stats.txt',offers.map(a=>a.name));offers=offers.map(a=>({...a,stats:stats[a.name]}));}catch{offers=offers.map(a=>({...a,stats:null}));}
         }
         const route=readNodeRoutePlan(ns),crimeChoices=options.crime?{[options.crime]:cachedCrimeStats[options.crime]}:cachedCrimeStats;
-        const objective=actualTask?.type==='CRIME'?(startupPlan.assignments[i]==='karma'?'karma':route?.selected==='bladeburner'?'xp':'money'):
+        const objective=actualTask?.type==='CRIME'?(['karma','karma-gym'].includes(startupPlan.assignments[i])?'karma':route?.selected==='bladeburner'?'xp':'money'):
             ['RECOVERY','SYNCHRO'].includes(actualTask?.type)||!actualTask?route?.selected==='bladeburner'?'xp':'money':'unpriced';
         const xpKeys=['hacking','strength','defense','dexterity','agility','charisma'];
         const crime=actualTask?.type==='CRIME'?cachedCrimeStats[actualTask.crimeType]:null;
@@ -385,16 +386,26 @@ async function mainLoop(ns) {
         startupPlan.karmaTraining=sleeveKarmaTrainingPlan({sleeves:sleeveInfo,tasks:actualTasks,crimes:cachedCrimeStats,workers:startupPlan.workers,assignments:startupPlan.assignments,karma:ns.heart.break(),nodeMultiplier:crimeNodeMultiplier,crimeExpMultiplier,levelMultipliers:combatLevelMultipliers,externalKarmaPerSecond,recoveryRates:recoveryObservation.sleeves.map(s=>s.rate),enabled:!options['disable-training']&&!reset.bitNodeOptions?.disableSleeveExpAndAugmentation,canEvaluate:()=>performance.now()-planningStarted<20});
     }
     const karmaRemaining=54000+ns.heart.break();
+    const combatStats=['strength','defense','dexterity','agility'];
     if(adaptiveStartup&&options['shock-recovery-first']&&startupPlan.stage==='gang-karma'&&karmaRemaining>5000&&sleeveInfo.some(s=>s.shock>0)){
-        // At high shock the sleeves' karma chance is negligible, and every sleeve
-        // recovers in parallel. Finish the fixed-rate shock recovery together.
-        startupPlan.stage='shock-recovery';
+        // Crime success ignores shock; shock only scales experience. Recover first only when that reaches the gang
+        // sooner than gym-training Strength/Defense at the reduced rate and then committing Homicide.
+        const rates=recoveryObservation.sleeves.map(s=>s.rate).filter(r=>r>0);
+        if(!shockedRoute||Date.now()-shockedRouteAt>600000){
+            shockedRouteAt=Date.now();
+            shockedRoute=options['disable-training']||reset.bitNodeOptions?.disableSleeveExpAndAugmentation?{action:'recover'}:
+                shockedKarmaRoute({sleeves:sleeveInfo,crime:cachedCrimeStats.Homicide,karma:ns.heart.break(),recoveryRate:rates.length?rates.reduce((a,b)=>a+b,0)/rates.length:0,
+                    externalKarmaPerSecond,nodeMultiplier:crimeNodeMultiplier,crimeExpMultiplier,levelMultipliers:combatLevelMultipliers,gymExpPerSecond:10*gymExpMultiplier,
+                    recoverTargets:Object.fromEntries(combatStats.map(k=>[k,options['train-to-'+k]]))});
+            if(shockedRoute.action==='train')log(ns,`Shocked sleeves: gym-training Str/Def to ${shockedRoute.target} then Homicide reaches the gang in ~${formatDuration(shockedRoute.etaSeconds*1000)}, vs ~${formatDuration(shockedRoute.recoverSeconds*1000)} recovering first.`);
+        }
+        startupPlan.stage=shockedRoute.action==='train'?'shocked-karma':'shock-recovery';
         startupPlan.workers=[];
         startupPlan.karmaTraining=null;
-        startupPlan.assignments=Object.fromEntries(sleeveInfo.map((s,i)=>[i,s.shock>0?'recovery':s.sync<100?'sync':'karma']));
+        startupPlan.shockedRoute=shockedRoute;
+        startupPlan.assignments=Object.fromEntries(sleeveInfo.map((s,i)=>[i,s.sync<100?'sync':shockedRoute.action==='train'?'karma-gym':s.shock>0?'recovery':'karma']));
         karmaRecoveryWorker=null;
     }
-    const combatStats=['strength','defense','dexterity','agility'];
     const combatTrainingNeeded = sleeveInfo.some(s=>combatStats.some(stat=>s.skills[stat] < options['train-to-'+stat]));
     if(adaptiveStartup&&options['karma-train-first']&&startupPlan.stage==='gang-karma'&&karmaRemaining>5000&&
        !sleeveInfo.some(s=>s.shock>0)&&combatTrainingNeeded){
@@ -514,6 +525,13 @@ async function pickSleeveTask(ns, playerInfo, playerWorkInfo, i, sleeve, canTrai
         return await crimeTask(ns,(openingTask==='karma'?startupPlan.karmaTraining?.choices?.[i]:null)||bestSleeveCrime(sleeve,cachedCrimeStats,openingTask,crimeNodeMultiplier),i,sleeve,
             openingTask==='money'?'funding the $300,000 casino seed':startupPlan.karmaTraining?.best?.index===i?'free crime conditioning projects an earlier gang unlock':'unlocking the gang while other sleeves recover');
     if(openingTask==='combat-xp')return await crimeTask(ns,(startupPlan.combatWorkers?.find(w=>w.index===i)||startupPlan.combatWorker).name,i,sleeve,'transferring combat XP while the next Black Op is chance-blocked; recovery compared over a fifteen-minute horizon');
+    if(openingTask==='karma-gym'){
+        const target=startupPlan.shockedRoute?.target??0,stat=['strength','defense'].filter(k=>sleeve.skills[k]<target).sort((a,b)=>sleeve.skills[a]-sleeve.skills[b])[0];
+        if(stat&&sleeve.city===ns.enums.CityName.Sector12)
+            return [`train ${stat} (Powerhouse Gym)`,'ns.sleeve.setToGymWorkout(ns.args[0], ns.args[1], ns.args[2])',[i,ns.enums.LocationName.Sector12PowerhouseGym,stat.slice(0,3)],
+                `training ${stat} to ${target} while shocked: faster to the gang than recovering first`];
+        return await crimeTask(ns,'Homicide',i,sleeve,'gang karma while shocked: crime success does not depend on shock');
+    }
     if(openingTask==='recovery')return shockRecoveryTask(sleeve,i,karmaRecoveryWorker===i?'measured recovery projects an earlier gang unlock':'player and other sleeves handle immediate startup milestones');
     if(openingTask==='sync')return ['synchronize','ns.sleeve.setToSynchronize(ns.args[0])',[i],'synchronizing for useful karma, XP and reputation gains'];
     // Must synchronize first iif you haven't maxed memory on every sleeve

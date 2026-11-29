@@ -19,3 +19,20 @@ test('autopilot launches through it and reports refused critical launches', () =
  assert.match(a, /const needed=launchRamNeeded\(baseScriptName,args,required,headroom,coreStartupReservation\(ns,baseScriptName\)\);/);
  assert.match(a, /needs \$\{formatNumber\(needed\)\} GB free on home/);
 });
+
+test('a kill-all casino stops other home scripts, largest first, only until it fits', async () => {
+ const {clearHomeForKillAll} = await import('../core-startup-policy.js');
+ const procs = [{pid: 1, filename: 'bootstrap-start.js', ram: 11.1}, {pid: 2, filename: 'remote-api-agent.js', ram: 15.5},
+  {pid: 3, filename: 'autopilot.js', ram: 67.6}, {pid: 4, filename: 'reliability-manager.js', ram: 23.95}];
+ const killed = [];
+ const ns = {pid: 3, getServerMaxRam: () => 128, getServerUsedRam: () => procs.filter(p => !killed.includes(p.pid)).reduce((s, p) => s + p.ram, 0),
+  ps: () => procs.map(({pid, filename}) => ({pid, filename, threads: 1})), getScriptRam: f => procs.find(p => p.filename === f).ram, kill: pid => killed.push(pid)};
+ assert.equal(clearHomeForKillAll(ns, 19.05), true);
+ assert.deepEqual(killed, [4]);
+ assert.equal(clearHomeForKillAll(ns, 200), false);
+});
+
+test('autopilot clears room before launching a kill-all casino', () => {
+ const a = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+ assert.match(a, /if\(required>0&&killsAllScripts\(baseScriptName,args\)\)clearHomeForKillAll\(ns,needed\);\n\s*if\(!\(required>0\)\|\|!reclaimHomeRam\(ns,needed\)\)/);
+});

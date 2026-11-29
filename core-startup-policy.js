@@ -12,10 +12,22 @@ export function coreStartupReservation(ns,requester,processes=ns.ps('home')) {
 /** Free home RAM a launch must find. casino.js with --kill-all-scripts stops everything else as soon as it starts,
  *  so headroom and the startup-controller reservation only kept it from ever starting: on 2026-11-29 a fresh BN6
  *  home (128 GB, 33.8 GB free) needed 59 GB for the 19 GB casino and the node stalled with nothing running. */
+export function killsAllScripts(script,args) {
+ return String(script).replace(/^\//,'').split('/').pop()==='casino.js'&&Array.isArray(args)&&args.includes('--kill-all-scripts');
+}
 export function launchRamNeeded(script,args,required,headroom,core) {
- const name=String(script).replace(/^\//,'').split('/').pop();
- if(name==='casino.js'&&Array.isArray(args)&&args.includes('--kill-all-scripts'))return required;
- return required+headroom+core;
+ return killsAllScripts(script,args)?required:required+headroom+core;
+}
+/** Make room for a casino that will stop every other script anyway. Once reliability-manager had started on that
+ *  128 GB home only 9.85 GB stayed free, so the 19 GB casino still could not launch. Stops home scripts other than
+ *  the caller, largest first, only until the casino fits. */
+export function clearHomeForKillAll(ns,required) {
+ const free=()=>ns.getServerMaxRam('home')-ns.getServerUsedRam('home');
+ if(!Number.isFinite(required)||required<=0||required>ns.getServerMaxRam('home'))return false;
+ const others=ns.ps('home').filter(p=>p.pid!==ns.pid).map(p=>({pid:p.pid,ram:ns.getScriptRam(p.filename,'home')*(p.threads??1)}))
+  .sort((a,b)=>b.ram-a.ram);
+ for(const p of others){if(free()>=required)break;ns.kill(p.pid);}
+ return free()>=required;
 }
 
 /** Only disposable non-focus helpers may yield to core initialization or seed funding. */

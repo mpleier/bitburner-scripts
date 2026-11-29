@@ -75,9 +75,13 @@ export function planRedPill(s, observation={}, {route='hacking',recoveryMs=60000
     // Only reset for donation access when the complete post-reset bill is funded and a conservative
     // recovery allowance beats measured direct progress by 25%. Already unlocked access never qualifies.
     const postResetBill=positive(s.repPerDollar)?s.redPillRep/s.repPerDollar+s.redPillPrice+1e9:null;
+    // The reset erases cash, so the bill must be earned again afterwards: count that time at the measured cash rate.
+    // Today's worth only shows the bill is affordable now. On 2026-11-29 the old test chose a favor reset needing
+    // $312.7b re-earned (~2.7h at $32M/s) over 0.95h of direct reputation.
+    const postResetCashMs=positive(postResetBill)&&positive(observation.cashRate)?postResetBill/observation.cashRate*1000:null;
     const favorReset=!canDonate&&positive(s.favorToDonate)&&nonnegative(s.favorGain)&&
         s.favor+s.favorGain>=s.favorToDonate&&positive(postResetBill)&&s.worth>=Math.max(100e9,postResetBill)&&
-        positive(repMs)&&recoveryMs<repMs*.75;
+        positive(repMs)&&postResetCashMs!==null&&recoveryMs+postResetCashMs<repMs*.75;
     return {...base,active:true,stage:cashGap===0&&(gap===0||canDonate)?'buy':gap===0?'fund':favorReset?'favor-reset':canDonate?'fund-and-work':'reputation',
         holdResets:!favorReset,allowFavorReset:favorReset,requiredRep:s.redPillRep,rep:s.rep,remainingRep:gap,worth:s.worth,
         canDonate,favor:s.favor,favorGain:s.favorGain,favorToDonate:s.favorToDonate,repPerDollar:positive(s.repPerDollar)?s.repPerDollar:null,donationCost,targetCash:target,

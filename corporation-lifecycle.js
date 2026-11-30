@@ -14,7 +14,8 @@ export function productInvestment(cash,reserve,budget=Infinity) {
  *  round-1 offer in BN6 (valuation x0.2): $632m against $627m of funds on 2026-11-29, with the corp losing money. */
 export function acceptVentureOffer(info,offer,minOwnership=0.5) {
  const profit=Math.max(0,(Number(info.revenue)||0)-(Number(info.expenses)||0));
- const floor=Math.min(1e9,Math.max(100e6,Number(info.funds)||0));
+ // Relative floor for round 1 only: on 2026-11-30 it also let rounds 2-4 through within minutes, leaving 10% ownership.
+ const floor=offer?.round===1?Math.min(1e9,Math.max(100e6,Number(info.funds)||0)):1e9;
  return !info.public&&Number.isInteger(offer?.round)&&offer.round>=1&&offer.round<=4&&
   [offer.funds,offer.shares,info.numShares,info.totalShares,minOwnership].every(Number.isFinite)&&
   offer.funds>Math.max(floor,profit*300)&&offer.shares>0&&info.totalShares>0&&minOwnership>0&&minOwnership<=1&&

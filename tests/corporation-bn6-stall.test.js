@@ -11,6 +11,7 @@ test('a BN6 round-1 offer larger than current funds is acceptable', () => {
  assert.equal(acceptVentureOffer(info, {round: 1, funds: 600e6, shares: 100e6}), false, 'smaller than funds');
  assert.equal(acceptVentureOffer({...info, funds: 1e6}, {round: 1, funds: 50e6, shares: 100e6}), false, '$100m minimum');
  assert.equal(acceptVentureOffer({...info, funds: 5e9}, {round: 1, funds: 1.5e9, shares: 100e6}), true, 'floor capped at $1b');
+ assert.equal(acceptVentureOffer({...info, numShares: 900e6}, {round: 2, funds: 900e6, shares: 350e6}), false, 'later rounds keep the $1b floor');
 });
 
 test('boost bootstrap spends to the floor unless profit reaches the critical goal within an hour', () => {

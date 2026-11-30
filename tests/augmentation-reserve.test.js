@@ -98,3 +98,14 @@ test('budget goal refresh preserves epoch, consumed allowances and unrelated sig
  plan=JSON.parse(f.files['tasks/spending-plan.json']);assert.equal(plan.signals.augmentationCashTarget,null);
  assert.equal(plan.epoch,f.plan.epoch);
 });
+
+test('budget goal refresh never rebuilds an expired plan from partial signals',async()=>{
+ const source=readFileSync(new URL('../autopilot.js',import.meta.url),'utf8').replaceAll('\r\n','\n');
+ const start=source.indexOf('    async function refreshAugmentationFundingBudget('),end=source.indexOf('    /** Consolidated logic',start);
+ const f=waitingFixture();f.ns.pid=7;
+ const expired=JSON.parse(f.files['tasks/spending-plan.json']);expired.expiresAt=Date.now()-1;f.files['tasks/spending-plan.json']=JSON.stringify(expired);
+ const before=f.files['tasks/spending-plan.json'];
+ const refresh=Function('adaptiveBudgetSignals','spendingPlan','homeRam','resetInfo','return '+source.slice(start,end))(()=>({augmentationCashTarget:{cost:1}}),()=>{throw Error('must not rebuild');},1024,{lastAugReset:3,currentNode:9});
+ await refresh(f.ns,{money:150});
+ assert.equal(f.files['tasks/spending-plan.json'],before);
+});

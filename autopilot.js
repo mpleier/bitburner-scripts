@@ -2206,12 +2206,12 @@ export async function main(ns) {
     async function refreshAugmentationFundingBudget(ns,player) {
         const signals=adaptiveBudgetSignals(ns);
         let plan;try{plan=JSON.parse(ns.read('tasks/spending-plan.json'));}catch{}
-        if(plan?.ownerPid===ns.pid&&plan.reset===resetInfo.lastAugReset&&plan.expiresAt>Date.now()){
-            plan.signals={...plan.signals,augmentationCashTarget:signals.augmentationCashTarget};
-        }else{
-            plan=spendingPlan({money:player.money,reserve:Math.max(0,Number(ns.read('reserve.txt'))||0),homeRam,
-                node:resetInfo.currentNode,ownerPid:ns.pid,reset:resetInfo.lastAugReset,signals});
-        }
+        // Only refresh a current plan. Rebuilding an expired one here used signals without the corporation startup flag,
+        // bottleneck or active categories (checkOnRunningScripts adds those), and since that builder only runs when the
+        // plan has expired, this partial plan won: BN6 never reserved the $150b corporation startup and lost its
+        // Bladeburner "combat" bottleneck. An expired plan is rebuilt by checkOnRunningScripts within one interval.
+        if(!(plan?.ownerPid===ns.pid&&plan.reset===resetInfo.lastAugReset&&plan.expiresAt>Date.now()))return;
+        plan.signals={...plan.signals,augmentationCashTarget:signals.augmentationCashTarget};
         await ns.write('tasks/spending-plan.json',JSON.stringify(plan),'w');
     }
 

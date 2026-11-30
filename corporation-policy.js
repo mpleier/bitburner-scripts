@@ -28,6 +28,17 @@ export function boostPurchaseBudget(info, reserve, upkeep = 0, cycleSeconds = 10
   revenue>=expenses&&free>=expenses*cycleSeconds*100)allowance=Math.max(allowance,Math.min(250e6,free*.02));
  return Math.max(0, Math.min(cash * 0.20, free, allowance));
 }
+/**
+ * Boost materials are stored, not consumed, so filling an empty warehouse converts cash into production. When the
+ * normal budget is zero (losing money, or saving for an office it cannot reach), Agri sat at 6% warehouse use with
+ * no boosts and stayed unprofitable. Allow boosts down to `floor` unless profit reaches the critical goal in time.
+ */
+export function corporationBoostBootstrap({funds,reserve=0,revenue=0,expenses=0,criticalGap=0,floor,horizonSeconds=3600}={}){
+ if(![funds,reserve,revenue,expenses,criticalGap,floor].every(Number.isFinite)||funds<=0)return 0;
+ const profit=revenue-expenses;
+ if(criticalGap>0&&profit>0&&criticalGap/profit<=horizonSeconds)return 0;
+ return Math.max(0,Math.min(funds-reserve,funds-floor));
+}
 export function treasuryPolicy(info, cycleSeconds = 10, {developmentSpeed=false}={}) {
  const cash = Math.max(0, Number(info.funds) || 0);
  const expenses = Math.max(0, Number(info.expenses) || 0);
@@ -293,12 +304,16 @@ export function estimatedMaterialQuality(engineering,{points=0,researchFactor=0,
  return Math.max(1,Math.min(temp,Math.max(1,inputQuality)*Math.max(1,Math.sqrt(temp))));
 }
 /** Staffing goals use the same retained-pool requirements as the research purchase policy. */
+const researchHorizonSeconds=4*3600;
 export function corporationResearchGoal({laboratory=false,ta1=false,ta2=false,points=0,laboratoryCost,ta1Cost,ta2Cost}={},products=false,context=null){
  const stage=ta2?'quality':laboratory?'pricing':'laboratory';
  const cost=stage==='laboratory'?laboratoryCost:stage==='pricing'?(ta1?0:ta1Cost)+ta2Cost:0;
  const target=stage==='quality'?0:corporationResearchDecision({name:stage==='laboratory'?'Hi-Tech R&D Laboratory':'Market-TA.II',points,cost,context}).target;
  const progress=target>0&&Number.isFinite(points)?Math.max(0,Math.min(1,points/target)):stage==='quality'?1:0;
- return {stage,target,points:Number.isFinite(points)?Math.max(0,points):0,progress,protectResearch:!ta2,protectEngineering:!products,researchWeight:ta2?.08:.35};
+ // Weight research heavily only while the target is reachable: Agri kept 3 of 7 staff on R&D at 0.4% of 140k RP.
+ const rate=Number(context?.rate),remaining=target-(Number.isFinite(points)?points:0);
+ const distant=stage!=='quality'&&remaining>0&&Number.isFinite(rate)&&(rate<=0||remaining/rate>researchHorizonSeconds);
+ return {stage,target,points:Number.isFinite(points)?Math.max(0,points):0,progress,protectResearch:!ta2,protectEngineering:!products,researchWeight:ta2||distant?.08:.35,distant};
 }
 
 /** Core launches may use retained unallocated cash, but keep setup money and the operating reserve. */

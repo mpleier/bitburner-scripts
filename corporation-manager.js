@@ -8,7 +8,7 @@ import {registerAutomation,automationHeartbeat,maintenanceRequested} from './run
 import {achievementActionAllowed} from './achievement-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
-import { secondaryDivisionReady,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
+import { corporationBoostBootstrap,secondaryDivisionReady,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
 import { researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
@@ -39,7 +39,7 @@ export async function main(ns) {
   const CITY_EXPAND_BUFFER = 5e9;
   const WAREHOUSE_BUFFER = 5e9;
   let reserve = 5e9;
-  let boostBudget = 0;
+  let boostBudget = 0, boostBootstrapFloor = null;
   const officeJobs = ["Operations", "Engineer", "Business", "Management", "Research & Development", "Intern"];
   let recovering = false;
   let upkeepBudget = 0;
@@ -1454,7 +1454,13 @@ export async function main(ns) {
       }
       await bribeFactions();
       if(!canManage()){clearCorporationBuyRates(c);continue;}
-      let remainingBoostBudget=recovering||criticalOfficeFunding()?0:Math.min(growthBank,boostPurchaseBudget({...info,funds:funds()},reserve,0,cycleSeconds,{developmentSpeed:options['development-speed']}));
+      const critical=criticalOfficeFunding();
+      let remainingBoostBudget=recovering||critical?0:Math.min(growthBank,boostPurchaseBudget({...info,funds:funds()},reserve,0,cycleSeconds,{developmentSpeed:options['development-speed']}));
+      if(!recovering&&!(remainingBoostBudget>0)){
+        // One floor per manager run: bootstrap boosts may spend at most half the funds seen when first needed.
+        boostBootstrapFloor??=funds()*.5;
+        remainingBoostBudget=corporationBoostBootstrap({funds:funds(),reserve,revenue:info.revenue,expenses:info.expenses,criticalGap:critical?.gap||0,floor:boostBootstrapFloor});
+      }
       for(let index=0;index<boostLocations.length;index++){
         boostBudget=remainingBoostBudget/(boostLocations.length-index);const allowance=boostBudget;
         manageBoosts(boostLocations[index].city,boostLocations[index].division);remainingBoostBudget-=allowance-boostBudget;

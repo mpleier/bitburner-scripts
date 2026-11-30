@@ -10,11 +10,14 @@ export function productInvestment(cash,reserve,budget=Infinity) {
  const free=Math.max(0,cash-reserve);
  return free>20e6?Math.min(Math.max(0,budget)*.25,Math.max(10e6,free*0.005)):0;
 }
+/** The offer must beat 300 s of profit and min($1b, current funds, floored at $100m). A fixed $1b floor blocked every
+ *  round-1 offer in BN6 (valuation x0.2): $632m against $627m of funds on 2026-11-29, with the corp losing money. */
 export function acceptVentureOffer(info,offer,minOwnership=0.5) {
  const profit=Math.max(0,(Number(info.revenue)||0)-(Number(info.expenses)||0));
+ const floor=Math.min(1e9,Math.max(100e6,Number(info.funds)||0));
  return !info.public&&Number.isInteger(offer?.round)&&offer.round>=1&&offer.round<=4&&
   [offer.funds,offer.shares,info.numShares,info.totalShares,minOwnership].every(Number.isFinite)&&
-  offer.funds>Math.max(1e9,profit*300)&&offer.shares>0&&info.totalShares>0&&minOwnership>0&&minOwnership<=1&&
+  offer.funds>Math.max(floor,profit*300)&&offer.shares>0&&info.totalShares>0&&minOwnership>0&&minOwnership<=1&&
   (info.numShares-offer.shares)/info.totalShares>=minOwnership;
 }
 /** Allow valuation's ten-cycle average to settle; do not wait indefinitely for peaks. */
@@ -28,7 +31,7 @@ export function investmentDecision(info,offer,previous,minOwnership=.5,{now=Date
  const history={round:offer?.round,since:same?previous.since:now,peak:Math.max(same?previous.peak||0:0,offer?.funds||0),growthAnchor:!same||grew?offer?.funds:anchor,lastGrowthAt:!same||grew?now:previous.lastGrowthAt??previous.since};
  if(!remaining)return {accept:false,holdIPO:false,reason:'No private investment rounds remain',history};
  if(floorBlocked)return {accept:false,holdIPO:false,reason:'Next round violates the configured ownership floor',history};
- if(!acceptVentureOffer(info,offer,minOwnership))return {accept:false,holdIPO:true,reason:'Offer is too small relative to operating profit',history};
+ if(!acceptVentureOffer(info,offer,minOwnership))return {accept:false,holdIPO:true,reason:'Offer is too small relative to funds and operating profit',history};
  const emergency=Number.isFinite(info.funds)&&info.funds<=1e6||Number.isFinite(info.expenses)&&info.expenses>info.revenue&&info.funds<info.expenses*cycleSeconds*2;
  const settled=now-history.lastGrowthAt>=cycleSeconds*1000*10;
  const timeout=now-history.since>=30*60000;

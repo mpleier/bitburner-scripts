@@ -8,7 +8,7 @@ import {readDarknetReports} from '../darknet-throughput-policy.js';
 import {stormBlockerDetails,observeStormBlocker} from '../darknet-storm-policy.js';
 test('thread choice uses exact expected recovery when available and always respects RAM and worker caps',()=>{
  assert.equal(chooseRamRecoveryThreads(1.2,7,n=>n*0.5),3);
- assert.equal(chooseRamRecoveryThreads(100,99,n=>n*0.5),8);
+ assert.equal(chooseRamRecoveryThreads(100,99,n=>n*0.5),16);assert.equal(chooseRamRecoveryThreads(100,99,n=>n*0.5,8),8);
  assert.equal(chooseRamRecoveryThreads(1,2.9,()=>{throw Error('no formulas');}),2);
  assert.equal(chooseRamRecoveryThreads(0,8,()=>1),0);assert.equal(chooseRamRecoveryThreads(1,0.9,()=>1),0);
 });

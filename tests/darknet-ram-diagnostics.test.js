@@ -60,3 +60,15 @@ test('a blank password is still used to claim the session', async () => {
  ns.args.length = 4;session = false;calls = 0;await main(ns);
  assert.equal(JSON.parse(files.get('tasks/dnet-ram-result.json')).outcome, 'no-session');
 });
+
+test('recovery asks loot to yield enough RAM for the full thread count', async () => {
+ const writes = [], notes = [];let execThreads = 0;
+ const ns = {getHostname: () => 'h', fileExists: () => true, ps: () => [{filename: 'darknet-loot.js', threads: 6, pid: 9}],
+  getScriptRam: f => f === 'darknet-loot.js' ? 3.95 : 3.95, getServerMaxRam: () => 44.8, getServerUsedRam: () => 7.55 + 6 * 3.95 + 8,
+  exec: (f, h, t) => (execThreads = t, 1), pid: 7, getPlayer: () => ({}), formulas: {dnet: {getExpectedRamBlockRemoved: (d, n) => n * 0.2}},
+  read: () => '', write: async (f, s) => writes.push([f, JSON.parse(s)]), rm: () => true};
+ // 5.85 GB free fits one thread, but loot holds 23.7 GB more: ask it to yield instead of running one thread.
+ assert.equal(await scheduleRamRecovery(ns, 't', {blockedRam: 32}, [], 'tok', (r, x) => notes.push([r, x])), 0);
+ assert.equal(notes[0][0], 'waiting-for-loot-to-yield');assert.equal(notes[0][1].desired, 7);
+ assert.equal(writes[0][1].reason, 'recovery');
+});

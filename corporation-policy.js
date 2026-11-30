@@ -255,9 +255,13 @@ export function corporationProductScience({points=0,scienceFactor=0.5}={}){
  *  science floor (src/Corporation/Product.ts createProduct only needs Engineer/Operations/Management), so this
  *  is a quality heuristic: 1.25 required ~3,833 research points at Tobacco's 0.642 factor and left the division
  *  selling nothing while it waited, so the bar is 1.15 — ~1,730 points, x1.6 today's level. */
-export const corporationProductScienceMinimum=1.15;
+export const corporationProductScienceMinimum=1;
 /** Hopeless science: a product already in development cannot pay back its design investment. */
-export const corporationProductScienceHopeless=1.1;
+export const corporationProductScienceHopeless=1;
+// Both are 1 (no gate). Product quality is totalMult x employee production, where totalMult = balance x design x
+// sciMult (Product.ts); science scales it by at most a few percent at early research levels, and a product-only
+// division sells nothing until it has a product. BN6's Tobacco had 8.5 research points (0.12/cycle from its R&D
+// staff), so the 1.15 floor (~1,730 points) was ~40 hours away while 30 employees cost $16.7k per cycle.
 
 /** A growth budget below the cheapest expansion is normal for a young corporation, but silence makes it
  * indistinguishable from a broken manager: report it on a bounded cadence instead of never. */

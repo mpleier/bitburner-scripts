@@ -1116,7 +1116,9 @@ export async function main(ns) {
       return;
     }
     if(metric.name&&!metric.finishedAt&&products.some(p=>p.name===metric.name)){metric.finishedAt=Date.now();metric.developmentMs=Math.max(0,metric.finishedAt-metric.startedAt);}
-    if(criticalOfficeFunding()||expansionFundingActive())return;
+    // A division with no finished product earns nothing, so its first product is never held for office or expansion
+    // funding: BN6's Agriculture office gap ($4.5b against $0.7b funds) blocked Tobacco's $10m first product indefinitely.
+    if((criticalOfficeFunding()||expansionFundingActive())&&products.some(p=>p.developmentProgress>=100))return;
     if(science<corporationProductScienceMinimum){
       if(!productScienceHold.has(division)){productScienceHold.add(division);
         ns.print('Corporation: selling materials in '+division+' — product development waits for a science multiplier of '+corporationProductScienceMinimum+'+ (currently '+science.toFixed(3)+', '+Math.round(Number(d.researchPoints)||0)+' research points).');}

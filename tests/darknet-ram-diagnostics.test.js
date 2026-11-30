@@ -48,3 +48,15 @@ test('the worker claims its own session with the stored password before realloca
  ns.args[4] = 'wrong';session = false;calls = 0;await main(ns);
  assert.equal(JSON.parse(files.get('tasks/dnet-ram-result.json')).outcome, 'session-refused');
 });
+
+test('a blank password is still used to claim the session', async () => {
+ const files = new Map([['tasks/dnet-cache-context.json', JSON.stringify({nodeReset: 1, augReset: 2})]]);let session = false, calls = 0;
+ const ns = {disableLog() {}, args: ['t', 5, JSON.stringify([1, 2, 't', '(RAM Recovery)', 'm']), 'root', ''], getHostname: () => 'home', read: f => files.get(f) ?? '',
+  write: async (f, s) => files.set(f, s), ps: () => [{pid: 5, filename: 'darknet-manager.js'}], print() {},
+  dnet: {probe: () => ['t'], connectToSession: (h, p) => ({success: session = p === ''}), getServerDetails: () => ({hasSession: session, blockedRam: calls ? 0 : 4, modelId: 'm'}),
+   memoryReallocation: async () => (calls++, {success: true})}};
+ await main(ns);
+ assert.equal(JSON.parse(files.get('tasks/dnet-ram-result.json')).outcome, 'freed');
+ ns.args.length = 4;session = false;calls = 0;await main(ns);
+ assert.equal(JSON.parse(files.get('tasks/dnet-ram-result.json')).outcome, 'no-session');
+});

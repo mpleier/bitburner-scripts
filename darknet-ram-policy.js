@@ -20,7 +20,8 @@ export async function scheduleRamRecovery(ns,host,details,scope,token,note=()=>{
  if(!threads)return note('no-free-ram',{free,ram}),0;
  // Sessions belong to a PID, so the worker must open its own with the stored password; without it every run ended
  // with no-session and blocked RAM never fell (BN6, 2026-11-29).
- const pid=ns.exec(ramRecoveryFile,self,threads,host,ns.pid,JSON.stringify(scope),token,typeof password==='string'?password:'');
+ const args=[host,ns.pid,JSON.stringify(scope),token,...(typeof password==='string'?[password]:[])]; // '' is a real (blank) password
+ const pid=ns.exec(ramRecoveryFile,self,threads,...args);
  note(pid?'started':'exec-failed',{threads});
  if(pid)await clearLootYield(ns,'recovery');
  return pid;

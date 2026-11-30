@@ -954,7 +954,9 @@ export async function main(ns) {
             // stockmaster never sells to meet a reserve, so raise a startup that only stocks cover by liquidating once;
             // the relaunched trader then keeps the startup in cash because augmentationCashReserve includes it.
             const cashShort=spending.corporationStartupReserve>0&&spending.corporationStartupReserve>Math.max(0,player.money-(Number(ns.read('reserve.txt'))||0));
-            if(cashShort&&signals.corporationGrowthPriority&&findScript('stockmaster.js')&&!ns.ps('home').some(p=>p.filename===getFilePath('stockmaster.js')&&p.args.includes('--liquidate'))){
+            // ns.ps, not findScript: findScript is declared further down this function (temporal dead zone here).
+            const stockProcesses=ns.ps('home').filter(p=>p.filename.replace(/^\//,'')===getFilePath('stockmaster.js').replace(/^\//,''));
+            if(cashShort&&signals.corporationGrowthPriority&&stockProcesses.length&&!stockProcesses.some(p=>p.args.includes('--liquidate'))){
                 log(ns,`INFO: Liquidating stocks to raise the ${formatMoney(spending.corporationStartupReserve)} corporation creation cost.`,true,'info');
                 launchScriptHelper(ns,'stockmaster.js',['--liquidate']);
             }

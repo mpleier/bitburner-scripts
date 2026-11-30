@@ -42,3 +42,10 @@ test('autopilot liquidates stocks once when only stocks cover the startup', () =
  assert.match(a, /spendingPlan\(\{money:player\.money,reserve:Number\(ns\.read\('reserve\.txt'\)\)\|\|0,homeRam,node:resetInfo\.currentNode,ownerPid:ns\.pid,reset:resetInfo\.lastAugReset,signals,stocks\}\)/);
  assert.match(a, /launchScriptHelper\(ns,'stockmaster\.js',\['--liquidate'\]\);/);
 });
+
+test('the liquidation check does not touch findScript before it is declared', () => {
+ const a = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8');
+ const check = a.indexOf('const cashShort='), declared = a.indexOf('const findScript =');
+ assert.ok(check > 0 && declared > check);
+ assert.ok(!a.slice(check, a.indexOf("launchScriptHelper(ns,'stockmaster.js',['--liquidate'])", check)).includes('findScript('));
+});

@@ -8,7 +8,7 @@ import {registerAutomation,automationHeartbeat,maintenanceRequested} from './run
 import {achievementActionAllowed} from './achievement-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
-import { officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
+import { secondaryDivisionReady,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
 import { researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
@@ -1342,8 +1342,10 @@ export async function main(ns) {
 
       // Plants from Agriculture can supply Tobacco without a Chemical division.
       // Launch the primary product industry as soon as its protected setup is funded.
-      if(hasDivision(agri)&&!hasDivision(tobacco))createDivision('Tobacco',tobacco);
-      if(hasDivision(agri)&&!hasDivision(chem))createDivision('Chemical',chem);
+      const secondaryReady=industry=>{const a=safe('Read Agriculture cities',()=>c.getDivision(agri))?.cities?.length??0,now=corp();
+        return secondaryDivisionReady({agriCities:a,revenue:now?.revenue,expenses:now?.expenses,funds:funds(),reserve,cost:safe(`Get ${industry} data`,()=>c.getIndustryData(industry))?.startingCost});};
+      if(hasDivision(agri)&&!hasDivision(tobacco)&&secondaryReady('Tobacco'))createDivision('Tobacco',tobacco);
+      if(hasDivision(agri)&&!hasDivision(chem)&&secondaryReady('Chemical'))createDivision('Chemical',chem);
       if (hasDivision(chem)) {
         for (const city of allCities) {
           expand(chem, city);

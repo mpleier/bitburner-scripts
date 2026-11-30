@@ -11,9 +11,12 @@ export const automaticManagerScripts=moduleManifest.filter(m=>m.launchOrder).sor
  *  CorporationSoftcap - 0.15). BN13 (0.001 and 0.4) gives a thousandth of the valuation and dividends^0.25: its
  *  corporation earned $29k/s profit and returned nothing usable for the $150b it cost. Unknown multipliers allow it. */
 export function corporationWorthCreating(multipliers) {
-  const valuation = Number(multipliers?.CorporationValuation), softcap = Number(multipliers?.CorporationSoftcap);
-  if (!Number.isFinite(valuation) || !Number.isFinite(softcap)) return true;
-  return valuation >= 0.05 || softcap - 0.15 >= 0.5;
+  const valuation = Number(multipliers?.CorporationValuation);
+  if (!Number.isFinite(valuation)) return true;
+  // Outside BN3 the Warehouse and Office APIs the managers need cost $100b of the $150b start, so the corporation
+  // grows only through investment rounds, which scale with valuation. BN6 (0.2) got a $659m round-1 offer and ran at a
+  // loss after 2.5 h; dividends cannot help a corporation with no profit.
+  return valuation >= 0.5;
 }
 /** Single source of truth for "is the corporation controller worth its ~860 GB of home RAM?".
  * Autopilot gates the launch with this and the preview forecasts with it; when they disagreed the dashboard

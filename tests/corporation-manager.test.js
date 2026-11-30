@@ -357,8 +357,10 @@ test('market research is purchased as a pair without draining its quality reserv
 
 
 test('Tobacco is bootstrapped before opening additional Restaurant capacity',async()=>{
- const {calls}=await cycle({cash:100e9,industryCosts:{Tobacco:20e9,Restaurant:10e9}});
+ const {calls}=await cycle({cash:100e9,revenue:2e6,expenses:1e6,industryCosts:{Tobacco:20e9,Restaurant:10e9}});
  assert.ok(calls.industries.some(d=>d.industry==='Tobacco'));
+ const loss=await cycle({cash:100e9,revenue:13e3,expenses:23e3,industryCosts:{Tobacco:20e9,Restaurant:10e9}});
+ assert.ok(!loss.calls.industries.some(d=>d.industry==='Tobacco'),'no product division while the corporation runs at a loss');
 });
 
 test('maintenance clears persistent orders before starting a corporation growth cycle',async()=>{
@@ -420,11 +422,11 @@ test('upgrade ranking sees storage pressure from every existing division',async(
 });
 
 test('Tobacco starts before Chemical and laboratory research when retained capital is sufficient',async()=>{
- const {calls}=await cycle({cash:30e9,savedGrowthBank:1,omitDivisions:['Chem','Dining'],industryCosts:{Tobacco:20e9,Chemical:70e9}});
+ const {calls}=await cycle({cash:45e9,revenue:2e6,expenses:1e6,savedGrowthBank:1,omitDivisions:['Chem','Dining'],industryCosts:{Tobacco:20e9,Chemical:70e9}});
  assert.ok(calls.industries.some(d=>d.industry==='Tobacco'));assert.ok(!calls.industries.some(d=>d.industry==='Chemical'));
 });
 test('Chemical starts below the old four-times-cost gate without a laboratory',async()=>{
- const {calls}=await cycle({cash:90e9,savedGrowthBank:1,omitDivisions:['Chem'],extraDivision:{name:'Tobacco',industry:'Tobacco',makesProducts:true},industryCosts:{Chemical:70e9}});
+ const {calls}=await cycle({cash:100e9,revenue:2e6,expenses:1e6,savedGrowthBank:1,omitDivisions:['Chem'],extraDivision:{name:'Tobacco',industry:'Tobacco',makesProducts:true},industryCosts:{Chemical:70e9}});
  assert.ok(calls.industries.some(d=>d.industry==='Chemical'));assert.ok(!calls.research.some(r=>r.name==='Hi-Tech R&D Laboratory'));
 });
 

@@ -25,3 +25,20 @@ test('autopilot also drops the $150b startup reserve where a corporation is not 
  assert.match(a, /corporationStartup=!await getNsDataThroughFile\(ns,'ns\.corporation\.hasCorporation\(\)','\/Temp\/budget-corporation\.txt'\)&&corporationWorthCreating\(bitNodeMults\);/);
  assert.match(a, /multipliers:bitNodeMults\}\);/);
 });
+
+test('stock holdings count toward the corporation startup, and allowances only divide cash', async () => {
+ const {spendingPlan} = await import('../spending-policy.js');
+ const signals = {corporationStartup: true, activeCategories: {corporation: true}};
+ const plan = spendingPlan({money: 31e9, reserve: 6e9, signals, stocks: 311e9, ownerPid: 1, reset: 1});
+ assert.equal(plan.corporationStartupReserve, 150e9);
+ assert.ok(plan.reasons.includes('Raise the corporation creation cost from stock holdings'));
+ const cash = Object.values(plan.allowances).reduce((a, b) => a + b, 0);
+ assert.ok(cash <= 25e9 + 1, String(cash));
+ assert.equal(spendingPlan({money: 31e9, reserve: 6e9, signals, ownerPid: 1, reset: 1}).corporationStartupReserve, 0);
+});
+
+test('autopilot liquidates stocks once when only stocks cover the startup', () => {
+ const a = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8');
+ assert.match(a, /spendingPlan\(\{money:player\.money,reserve:Number\(ns\.read\('reserve\.txt'\)\)\|\|0,homeRam,node:resetInfo\.currentNode,ownerPid:ns\.pid,reset:resetInfo\.lastAugReset,signals,stocks\}\)/);
+ assert.match(a, /launchScriptHelper\(ns,'stockmaster\.js',\['--liquidate'\]\);/);
+});

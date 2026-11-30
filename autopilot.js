@@ -948,8 +948,16 @@ export async function main(ns) {
             let speed;try{speed=JSON.parse(ns.read('tasks/progression-speed.json'));}catch{}
             if(!options['disable-adaptive-spending'])signals.bottleneck=homeRam<64?'ram':routePlan?.redPill?.active?(routePlan.redPill.canDonate?'cash':'reputation'):routePlan?.selected==='bladeburner'&&!options['force-xp']?'combat':routeContinuousXp(options,routePlan)?'hacking':prioritizeHackForDaedalus||prioritizeHackForWd?'hacking':speed?.augReset===resetInfo.lastAugReset&&speed.at>Date.now()-120000?speed.bottleneck:'balanced';
             signals.activeCategories={graft:!!unlockedSFs[10]&&!!unlockedSFs[4],soa:!!unlockedSFs[4],sleeves:!!unlockedSFs[10],sleeveExpansion:resetInfo.currentNode===10&&!!unlockedSFs[10],gang:!!unlockedSFs[2],corporation:!options['disable-corporation']&&!!unlockedSFs[3]};
-            spending=spendingPlan({money:player.money,reserve:Number(ns.read('reserve.txt'))||0,homeRam,node:resetInfo.currentNode,ownerPid:ns.pid,reset:resetInfo.lastAugReset,signals});
+            let stocks=0;if(corporationStartup)try{stocks=await getStocksValue(ns);}catch{/* No TIX access or RAM: cash only. */}
+            spending=spendingPlan({money:player.money,reserve:Number(ns.read('reserve.txt'))||0,homeRam,node:resetInfo.currentNode,ownerPid:ns.pid,reset:resetInfo.lastAugReset,signals,stocks});
             await ns.write('tasks/spending-plan.json',JSON.stringify(spending), 'w');
+            // stockmaster never sells to meet a reserve, so raise a startup that only stocks cover by liquidating once;
+            // the relaunched trader then keeps the startup in cash because augmentationCashReserve includes it.
+            const cashShort=spending.corporationStartupReserve>0&&spending.corporationStartupReserve>Math.max(0,player.money-(Number(ns.read('reserve.txt'))||0));
+            if(cashShort&&signals.corporationGrowthPriority&&findScript('stockmaster.js')&&!ns.ps('home').some(p=>p.filename===getFilePath('stockmaster.js')&&p.args.includes('--liquidate'))){
+                log(ns,`INFO: Liquidating stocks to raise the ${formatMoney(spending.corporationStartupReserve)} corporation creation cost.`,true,'info');
+                launchScriptHelper(ns,'stockmaster.js',['--liquidate']);
+            }
         }
         const postCasino=postCasinoInfrastructure(ns,resetInfo,unlockedSFs,(script,args)=>launchScriptHelper(ns,script,args));
         if(postCasino?.active)return; // Bounded infrastructure pass before restarting competing controllers.

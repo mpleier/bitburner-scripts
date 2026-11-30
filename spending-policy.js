@@ -2,7 +2,7 @@ import {gangPowerBudgetPriority} from './gang-growth-speed-policy.js';
 import {gangCorporationCapital} from './gang-safety-policy.js';
 import {augmentationSavingsTarget} from './progression-improvements-policy.js';
 /** One-minute player-cash allowances. Corporation funds and stock capital remain separate. */
-export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),ownerPid,reset,signals={}}) {
+export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),ownerPid,reset,signals={},stocks=0}) {
  const weights = node===10 ? {home:20,servers:5,hacknet:5,gang:5,sleeves:10,graft:15,soa:10,sleeveExpansion:28,corporation:2} :
   {home:homeRam<128?50:35,servers:15,hacknet:20,gang:5,sleeves:5,graft:15,soa:13,sleeveExpansion:0,corporation:2};
  weights.training=signals.route==='bladeburner'?2:0;
@@ -27,12 +27,18 @@ export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),
  if(collect){gangCapital.protectedGangCash=Math.max(gangCapital.protectedGangCash,Math.min(free,gear.remainingCost));gangCapital.reason='Protect cash for the all-equipment gang goal';}
  // Corporation creation is opportunistic: it competes at its normal low weight and is only
  // set aside once the full self-fund cost is already affordable, so other progression keeps moving.
- const startup=signals.corporationStartup&&signals.activeCategories?.corporation!==false&&free>=150e9?Math.min(150e9,free-gangCapital.protectedGangCash):0;
+ // Stocks count: stockmaster turns every spare dollar into positions and never sells to meet a reserve, so with only
+ // cash counted the startup could never be reached (BN6: $31b cash, $311b in stocks). When cash is short, autopilot
+ // liquidates; allowances below only ever divide cash.
+ const liquid=free+Math.max(0,Number(stocks)||0);
+ const startup=signals.corporationStartup&&signals.activeCategories?.corporation!==false&&liquid>=150e9?Math.min(150e9,liquid-gangCapital.protectedGangCash):0;
+ const startupCash=Math.min(startup,free);
  if(gangCapital.protectedGangCash)reasons.push(gangCapital.reason);
  if(startup)reasons.push('Set aside the fully affordable corporation creation cost');
  else if(signals.corporationStartup&&signals.activeCategories?.corporation!==false&&money>=300000)reasons.push('Corporation startup is low priority until its full cost is affordable');
- const recoveryCash=weights.gang>0&&Number.isFinite(signals.gangRecoveryCash)?Math.min(Math.max(0,signals.gangRecoveryCash),Math.max(0,free-startup)):0;
- const allowances=Object.fromEntries(Object.entries(weights).map(([k,v])=>[k,(free-startup-recoveryCash)*v/total]));allowances.corporation+=startup;allowances.gang+=recoveryCash;
+ const recoveryCash=weights.gang>0&&Number.isFinite(signals.gangRecoveryCash)?Math.min(Math.max(0,signals.gangRecoveryCash),Math.max(0,free-startupCash)):0;
+ const allowances=Object.fromEntries(Object.entries(weights).map(([k,v])=>[k,Math.max(0,free-startupCash-recoveryCash)*v/total]));allowances.corporation+=startupCash;allowances.gang+=recoveryCash;
+ if(startup>free)reasons.push('Raise the corporation creation cost from stock holdings');
  if(recoveryCash)reasons.push('Earmark funded gang ascension equipment recovery');
  if(gangCapital.protectedGangCash&&weights.gang>0){const shift=Math.min(Math.max(0,gangCapital.protectedGangCash-allowances.gang),Math.max(0,allowances.corporation));allowances.gang+=shift;allowances.corporation-=shift;}
  if(signals.bottleneck==='cash'&&node!==9){
@@ -45,13 +51,13 @@ export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),
  // start income, so it outranks every discretionary category until the daemon fits.
  const bootstrapTarget=Number.isFinite(signals.bootstrapRam)&&signals.bootstrapRam>homeRam&&signals.bootstrapRam<=2**30?signals.bootstrapRam:0;
  if(bootstrapTarget){
-   const desired=Math.max(allowances.home,Math.min(free-startup,free*.5));
-   const others=Object.entries(allowances).filter(([k])=>k!=='home').reduce((sum,[k,v])=>sum+Math.max(0,v-(k==='corporation'?startup:0)),0);
+   const desired=Math.max(allowances.home,Math.min(free-startupCash,free*.5));
+   const others=Object.entries(allowances).filter(([k])=>k!=='home').reduce((sum,[k,v])=>sum+Math.max(0,v-(k==='corporation'?startupCash:0)),0);
    const slack=Math.max(0,free-Object.values(allowances).reduce((sum,v)=>sum+v,0));
    const shift=Math.min(Math.max(0,desired-allowances.home),slack+others);
    const fromOthers=Math.max(0,shift-slack);
    if(others>0)for(const k of Object.keys(allowances))if(k!=='home'){
-    const protectedCash=k==='corporation'?startup:0;
+    const protectedCash=k==='corporation'?startupCash:0;
     allowances[k]=protectedCash+(allowances[k]-protectedCash)*(1-fromOthers/others);
    }
    allowances.home+=shift;
@@ -66,13 +72,13 @@ export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),
  }
  if(essentialRam){
   // Fund one essential upgrade without increasing the total budget or taking corporation startup cash.
-  const desired=Math.max(allowances.home,Math.min(free-startup,free*.5));
-  const others=Object.entries(allowances).filter(([k])=>k!=='home').reduce((sum,[k,v])=>sum+Math.max(0,v-(k==='corporation'?startup:0)),0);
+  const desired=Math.max(allowances.home,Math.min(free-startupCash,free*.5));
+  const others=Object.entries(allowances).filter(([k])=>k!=='home').reduce((sum,[k,v])=>sum+Math.max(0,v-(k==='corporation'?startupCash:0)),0);
   const slack=Math.max(0,free-Object.values(allowances).reduce((sum,v)=>sum+v,0));
   const shift=Math.min(Math.max(0,desired-allowances.home),slack+others);
   const fromOthers=Math.max(0,shift-slack);
   if(others>0)for(const k of Object.keys(allowances))if(k!=='home'){
-   const protectedCash=k==='corporation'?startup:0;
+   const protectedCash=k==='corporation'?startupCash:0;
    allowances[k]=protectedCash+(allowances[k]-protectedCash)*(1-fromOthers/others);
   }
   allowances.home+=shift;
@@ -81,11 +87,11 @@ export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),
  const capacity=signals.fullHomeRam;
  if(!essentialRam&&signals.activeCategories?.home!==false&&!signals.augmentationCashTarget&&money>=300000&&capacity?.complete===true&&
   Number.isFinite(capacity.target)&&capacity.target>homeRam&&capacity.target<=2**30){
-  const desired=Math.max(allowances.home,Math.min(free-startup,free*.1));
-  const others=Object.entries(allowances).filter(([k])=>k!=='home').reduce((sum,[k,v])=>sum+Math.max(0,v-(k==='corporation'?startup:0)),0);
+  const desired=Math.max(allowances.home,Math.min(free-startupCash,free*.1));
+  const others=Object.entries(allowances).filter(([k])=>k!=='home').reduce((sum,[k,v])=>sum+Math.max(0,v-(k==='corporation'?startupCash:0)),0);
   const shift=Math.min(Math.max(0,desired-allowances.home),others);
   if(others>0)for(const k of Object.keys(allowances))if(k!=='home'){
-   const protectedCash=k==='corporation'?startup:0;allowances[k]=protectedCash+(allowances[k]-protectedCash)*(1-shift/others);
+   const protectedCash=k==='corporation'?startupCash:0;allowances[k]=protectedCash+(allowances[k]-protectedCash)*(1-shift/others);
   }
   allowances.home+=shift;reasons.push('Enabled manager capacity target: '+capacity.target+' GB');
  }

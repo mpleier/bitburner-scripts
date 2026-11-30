@@ -35,3 +35,16 @@ test('darknet-node forwards both the schedule note and the worker result in its 
  assert.match(s, /ramRecovery:\{schedule:\[\.\.\.ramSchedule\.values\(\)\]\.slice\(-8\),result:ramResult\}/);
  assert.match(s, /else note\('no-lease'\);/);
 });
+
+test('the worker claims its own session with the stored password before reallocating', async () => {
+ const files = new Map([['tasks/dnet-cache-context.json', JSON.stringify({nodeReset: 1, augReset: 2})]]);let session = false, calls = 0;
+ const ns = {disableLog() {}, args: ['t', 5, JSON.stringify([1, 2, 't', '(RAM Recovery)', 'm']), 'root', 'pw'], getHostname: () => 'home', read: f => files.get(f) ?? '',
+  write: async (f, s) => files.set(f, s), ps: () => [{pid: 5, filename: 'darknet-manager.js'}], print() {},
+  dnet: {probe: () => ['t'], connectToSession: (h, p) => ({success: session = p === 'pw'}), getServerDetails: () => ({hasSession: session, blockedRam: calls ? 0 : 4, modelId: 'm'}),
+   memoryReallocation: async () => (calls++, {success: true})}};
+ await main(ns);
+ const r = JSON.parse(files.get('tasks/dnet-ram-result.json'));
+ assert.equal(r.outcome, 'freed');assert.equal(r.before, 4);assert.equal(r.after, 0);
+ ns.args[4] = 'wrong';session = false;calls = 0;await main(ns);
+ assert.equal(JSON.parse(files.get('tasks/dnet-ram-result.json')).outcome, 'session-refused');
+});

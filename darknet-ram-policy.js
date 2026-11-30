@@ -7,7 +7,7 @@ export function chooseRamRecoveryThreads(blocked,available,expected){
  return cap;
 }
 /** One bounded recovery worker per source; callers supply a validated home grant. */
-export async function scheduleRamRecovery(ns,host,details,scope,token,note=()=>{}){
+export async function scheduleRamRecovery(ns,host,details,scope,token,note=()=>{},password=null){
  const self=ns.getHostname();
  if(!(details.blockedRam>0))return note('nothing-blocked'),0;
  if(details.hasSession===false)return note('no-session'),0;
@@ -18,7 +18,9 @@ export async function scheduleRamRecovery(ns,host,details,scope,token,note=()=>{
  const free=ns.getServerMaxRam(self)-ns.getServerUsedRam(self);
  const threads=chooseRamRecoveryThreads(details.blockedRam,free/ram,n=>ns.formulas.dnet.getExpectedRamBlockRemoved(details,n,ns.getPlayer()));
  if(!threads)return note('no-free-ram',{free,ram}),0;
- const pid=ns.exec(ramRecoveryFile,self,threads,host,ns.pid,JSON.stringify(scope),token);
+ // Sessions belong to a PID, so the worker must open its own with the stored password; without it every run ended
+ // with no-session and blocked RAM never fell (BN6, 2026-11-29).
+ const pid=ns.exec(ramRecoveryFile,self,threads,host,ns.pid,JSON.stringify(scope),token,typeof password==='string'?password:'');
  note(pid?'started':'exec-failed',{threads});
  if(pid)await clearLootYield(ns,'recovery');
  return pid;

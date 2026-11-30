@@ -538,7 +538,7 @@ export async function main(ns) {
               mazeRequests.delete(host);mazeRequests.set(host,{maze:host,scope,at:Date.now(),progressAt:0,owned:!!lease});
               if(Date.now()-lastMazeSurvey>=15000){await survey(!!lease);lastMazeSurvey=Date.now();}
               const note=(reason,extra={})=>{ramSchedule.delete(host);ramSchedule.set(host,{at:Date.now(),target:host,blockedRam:info.blockedRam,reason,...extra});};
-              if(lease)await scheduleRamRecovery(ns,host,{...info,hasSession:true},scope,mazeLeaseIdentity(lease),note);else note('no-lease');
+              if(lease)await scheduleRamRecovery(ns,host,{...info,hasSession:true},scope,mazeLeaseIdentity(lease),note,known.get(host));else note('no-lease');
             }
           }catch(error){ns.print(host+': RAM worker deferred: '+String(error));}
         }

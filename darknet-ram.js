@@ -5,7 +5,7 @@ export const ramResultFile='tasks/dnet-ram-result.json';
  *  worker lives for seconds and its log is gone before anyone can read it. */
 export async function main(ns){
  ns.disableLog('ALL');
- const [target,parentPid,rawScope,token]=ns.args,self=ns.getHostname();
+ const [target,parentPid,rawScope,token,password='']=ns.args,self=ns.getHostname();
  const record=async(outcome,extra={})=>{try{await ns.write(ramResultFile,JSON.stringify({at:Date.now(),target,outcome,...extra}),'w');}catch{}};
  try{
   const scope=JSON.parse(rawScope),context=JSON.parse(ns.read('tasks/dnet-cache-context.json'));
@@ -14,8 +14,10 @@ export async function main(ns){
   if(!ns.dnet.probe().includes(target))return record('not-adjacent');
   if(self!=='home'&&mazeLeaseIdentity(await readMazeLease(ns,scope,{host:self,pid:parentPid}))!==token)return record('lease-changed');
   if(self==='home'&&token!=='root')return record('bad-token');
-  const before=ns.dnet.getServerDetails(target);
-  if(before.hasSession!==true)return record('no-session');
+  let before=ns.dnet.getServerDetails(target);
+  // Sessions are per PID: the scout's session does not cover this worker, so claim one with the stored password.
+  if(before.hasSession!==true&&typeof password==='string'&&password!==''){try{if(ns.dnet.connectToSession(target,password)?.success===true)before=ns.dnet.getServerDetails(target);}catch{}}
+  if(before.hasSession!==true)return record(password?'session-refused':'no-session');
   if(!(before.blockedRam>0))return record('nothing-blocked');
   if(before.modelId!==scope[4])return record('model-changed');
   const result=await ns.dnet.memoryReallocation(target);

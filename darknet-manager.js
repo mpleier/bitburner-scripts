@@ -459,7 +459,7 @@ export async function main(ns) {
           // fails with NoBlockRAM once there is nothing left to free.
           if(details.blockedRam>0){
             const reset=ns.getResetInfo(),scope=[reset.lastNodeReset,reset.lastAugReset,host,ramRecoveryModel,details.modelId];
-            await scheduleRamRecovery(ns,host,{...details,hasSession:true},scope,'root');
+            await scheduleRamRecovery(ns,host,{...details,hasSession:true},scope,'root',()=>{},passwords.get(host));
           }
 
           if (ns.fileExists(nodeFile, "home")) {

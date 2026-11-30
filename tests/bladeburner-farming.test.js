@@ -41,3 +41,14 @@ test('the generated native transaction enforces the same farming ticket before s
  const run=()=>Function('ns','return '+expression)(ns);
  assert.equal(run().success,true);assert.equal(starts,1);p=.7;assert.equal(run().reason,'farming-risk-changed');assert.equal(starts,1);
 });
+test('contracts, which lose no rank, may be farmed down to the contract floor; operations keep 90%',()=>{
+ // BN6 start: nothing at 90%, Retirement at 67% and Bounty Hunter at 55%.
+ const m={Retirement:{level:1,count:100,time:8000,gain:.6,loss:0,difficulty:200},'Bounty Hunter':{level:1,count:100,time:8000,gain:.9,loss:0,difficulty:250},
+  Investigation:{level:1,count:100,time:8000,gain:2,loss:.5,difficulty:400}};
+ const c={Retirement:[.67,.8],'Bounty Hunter':[.55,.7],Investigation:[.7,.9]};
+ assert.equal(choose(m,c),null,'without a contract floor nothing below 90% is farmed');
+ const r=choose(m,c,{...context,contractFloor:.5});
+ assert.ok(['Retirement','Bounty Hunter'].includes(r.name));assert.equal(r.threshold,.5);
+ assert.equal(choose(m,{...c,Retirement:[.4,.5],'Bounty Hunter':[.45,.6]},{...context,contractFloor:.5}),null);
+ assert.equal(choose({Investigation:m.Investigation},{Investigation:[.7,.9]},{...context,contractFloor:.5}),null,'operations lose rank: 90% floor');
+});

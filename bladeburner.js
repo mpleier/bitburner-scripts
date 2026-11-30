@@ -74,6 +74,7 @@ const argsSchema = [
     ['recruitment-budget-minutes',10], // At most this many minutes recruiting per rolling hour.
     ['disable-adaptive-farming',false],
     ['farming-min-success',.9], // Minimum conservative chance for costed routine missions; BlackOps remain separate.
+    ['contract-farming-min-success',.5], // Lower floor for Contracts, which lose no rank on failure (only time, stamina and priced HP).
     ['success-threshold', 0.99], // Black Ops gate: a failed Black Op costs HP, so it stays strict
     ['operation-success-threshold', 0.5], // Ordinary operations/contracts: attempt the best action above this
     ['chaos-recovery-threshold', 50], // Prefer to do "Stealth Retirement" operations to reduce chaos when it reaches this number
@@ -512,7 +513,7 @@ async function mainLoop(ns) {
         bestActionName=rankBladeburnerActions(candidates.reliable,actionChances,actionMetrics,nextBlackOp,bladeburnerRankRate)[0];
         if(!options['disable-adaptive-farming']&&farmingContext){
           const freshCash=blackOpCashHistory?.nodeReset===resetInfo.lastNodeReset&&blackOpCashHistory.augReset===resetInfo.lastAugReset&&Date.now()-blackOpCashHistory.at<60000?blackOpCashHistory.rate:null;
-          adaptiveFarm=chooseBladeburnerFarm(candidateActions.filter(name=>name!==nextBlackOp&&name!==antiChaosOperation),nativeFarmingChances,nativeFarmingMetrics,{...farmingContext,baselineRate:bestActionName?bladeburnerRankRate(actionChances[bestActionName],actionMetrics[bestActionName]):0,threshold:options['success-threshold'],floor:Math.min(options['success-threshold'],options['farming-min-success']),cashRate:freshCash},bladeburnerRankRate,blackOpHospitalCost);
+          adaptiveFarm=chooseBladeburnerFarm(candidateActions.filter(name=>name!==nextBlackOp&&name!==antiChaosOperation),nativeFarmingChances,nativeFarmingMetrics,{...farmingContext,baselineRate:bestActionName?bladeburnerRankRate(actionChances[bestActionName],actionMetrics[bestActionName]):0,threshold:options['success-threshold'],floor:Math.min(options['success-threshold'],options['farming-min-success']),contractFloor:options['contract-farming-min-success'],cashRate:freshCash},bladeburnerRankRate,blackOpHospitalCost);
           if(adaptiveFarm){bestActionName=adaptiveFarm.name;actionMetrics[bestActionName]=nativeFarmingMetrics[bestActionName];actionChances[bestActionName]=nativeFarmingChances[bestActionName];(contractNames.includes(bestActionName)?contractChances:operationChances)[bestActionName]=actionChances[bestActionName];levelPlans[bestActionName]={level:adaptiveFarm.level,currentLevel:adaptiveFarm.level,autoLevel:actionMetrics[bestActionName].autoLevel,currentTeam:actionMetrics[bestActionName].team,chance:actionChances[bestActionName],metrics:actionMetrics[bestActionName],score:adaptiveFarm.score,...(actionMetrics[bestActionName].team!==undefined?{team:actionMetrics[bestActionName].team}:{})};}
         }
         surplusSelected=bestActionName===antiChaosOperation;

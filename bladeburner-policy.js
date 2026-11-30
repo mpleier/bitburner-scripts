@@ -18,6 +18,7 @@ export function recoveryRequired(hp,stamina,previous,low,high) {
  return {health:hp<0.5||previous.health&&hp<0.9,stamina:stamina<low||previous.stamina&&stamina<high};
 }
 export function optionsError(o) {
+ if(o['contract-farming-min-success']!==undefined&&(!Number.isFinite(o['contract-farming-min-success'])||o['contract-farming-min-success']<.3||o['contract-farming-min-success']>1))return 'contract-farming-min-success must be between 0.3 and 1';
  if(o['farming-min-success']!==undefined&&(!Number.isFinite(o['farming-min-success'])||o['farming-min-success']<.9||o['farming-min-success']>1))return 'farming-min-success must be between 0.9 and 1';
  if(o['black-op-min-success']!==undefined&&(!Number.isFinite(o['black-op-min-success'])||o['black-op-min-success']<.9||o['black-op-min-success']>1))return 'black-op-min-success must be between 0.9 and 1';
  if(o['growth-horizon-seconds']!==undefined&&(!Number.isFinite(o['growth-horizon-seconds'])||o['growth-horizon-seconds']<30||o['growth-horizon-seconds']>900))return 'growth-horizon-seconds must be between 30 and 900';

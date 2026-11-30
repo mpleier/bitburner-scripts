@@ -8,12 +8,16 @@ export function farmingDamage(name,difficulty){
 export function chooseBladeburnerFarm(names,chances,metrics,context,rate,hospitalCost,damageQuote=farmingDamage){
  const safe=context?.threshold,floor=context?.floor;
  if(!Number.isFinite(safe)||safe<=0||safe>1||!Number.isFinite(floor)||floor<.9||floor>safe)return null;
+ // Contracts have no rank loss: a failure costs only time, stamina and a little HP (priced below). Holding them to the
+ // 90% floor left a new BN6 division alternating Training and Field Analysis while Retirement sat at 67% and Bounty
+ // Hunter at 55%. Operations, which lose rank on failure, keep the 90% floor.
+ const contractFloor=Number.isFinite(context.contractFloor)&&context.contractFloor>=.3&&context.contractFloor<=floor?context.contractFloor:floor;
  let baseline=Number.isFinite(context.baselineRate)&&context.baselineRate>0?context.baselineRate:0;
  for(const name of names){if(chances[name]?.[0]>=safe){const r=rate(chances[name],metrics[name]);if(Number.isFinite(r)&&r>baseline)baseline=r;}}
  let best=null;
  for(const name of names){
-  const m=metrics[name],c=chances[name],p=c?.[0];
-  if(name==='Raid'||!Array.isArray(c)||!Number.isFinite(p)||p<floor||p>=safe||!Number.isFinite(c[1])||c[1]<p||c[1]>1||!m||!Number.isSafeInteger(m.level)||m.level<1||!(Number.isFinite(m.count)&&m.count>=1))continue;
+  const m=metrics[name],c=chances[name],p=c?.[0],minimum=m&&m.loss===0?contractFloor:floor;
+  if(name==='Raid'||!Array.isArray(c)||!Number.isFinite(p)||p<minimum||p>=safe||!Number.isFinite(c[1])||c[1]<p||c[1]>1||!m||!Number.isSafeInteger(m.level)||m.level<1||!(Number.isFinite(m.count)&&m.count>=1))continue;
   const hp=context.hp;if(![hp?.current,hp?.max,context.money,context.reserve,context.hrcTime,m.difficulty].every(Number.isFinite)||hp.max<=0||hp.current<hp.max*.9||hp.current>hp.max||context.money<context.reserve||context.hrcTime<=0)continue;
   const damage=damageQuote(name,m.difficulty),bill=damage===null?null:hospitalCost(context.money,hp,damage);
   if(bill===null||bill>Math.max(0,context.money-context.reserve)||bill>0&&!(Number.isFinite(context.cashRate)&&context.cashRate>0))continue;
@@ -24,7 +28,7 @@ export function chooseBladeburnerFarm(names,chances,metrics,context,rate,hospita
   const cash=(1-p)*(bill>0?bill/context.cashRate*1000:0);
   const score=net*1000/(m.time/timing.duty+healing+cash);
   if(!(Number.isFinite(score)&&score>baseline*1.15&&score>0&&(!best||score>best.score)))continue;
-  best={name,level:m.level,score,baseline,threshold:floor,damage,bill,healingMs:healing,cashRecoveryMs:cash,cashRate:bill>0?context.cashRate:null};
+  best={name,level:m.level,score,baseline,threshold:minimum,damage,bill,healingMs:healing,cashRecoveryMs:cash,cashRate:bill>0?context.cashRate:null};
  }
  return best;
 }

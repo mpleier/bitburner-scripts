@@ -41,7 +41,7 @@ export async function main(ns) {
   let attemptGuard=async()=>true;const solverScopes=new Map();
   const checkpointVersions=new Map(),checkpointOwnership=new Map();
   const nilProgress = new Map();
-  const mazeRequests=new Map();let lastMazeSurvey=0;
+  const mazeRequests=new Map(),ramSchedule=new Map();let lastMazeSurvey=0;
   // Every ns call is logged by default; keep only what this script prints.
   ns.disableLog("ALL");
 
@@ -78,10 +78,11 @@ export async function main(ns) {
     // look pending and block reward coverage (and therefore StormSeed).
     const lastCacheAt=Number.isFinite(cacheRewards?.at)&&cacheRewards.host===host?cacheRewards.at:0;
     let phishing=null;try{phishing=JSON.parse(ns.read('tasks/dnet-phishing-'+encodeURIComponent(host)+'.json'));}catch{}
+    let ramResult=null;try{ramResult=JSON.parse(ns.read('tasks/dnet-ram-result.json'));}catch{}
     const priorityHandoff=!!readLootYield(ns.read('tasks/dnet-loot-resize.json'));
     const workReasons=[...new Set([...(priorityHandoff?['priority RAM handoff']:[]),...ns.ps(host).filter(p=>[cacheFile,stasisFile,migrateFile,ramRecoveryFile,navigatorFile].includes(p.filename)).map(p=>p.filename===cacheFile?'cache collection':p.filename===stasisFile?'anchor/stasis':p.filename===ramRecoveryFile?'RAM recovery':p.filename===navigatorFile?'maze navigation':'migration'),...([...mazeRequests.values()].some(r=>r.owned&&r.scope?.[3]!==ramRecoveryModel&&Date.now()-r.at<90000)?['cracking']:[]),...(stormHoldId?['maintenance hold']:[])])];
     const report = { charismaBlocked:[...charismaBlocked.values()].filter(t=>Date.now()-t.at<=120000).slice(0,16),workReasons,phishing,rooted:typeof ns.hasRootAccess==="function"&&ns.hasRootAccess(host),depth:info.depth,modelId:info.modelId,passwordLength:info.passwordLength,passwordFormat:info.passwordFormat,data:info.data,isStationary:info.isStationary,hasSession:info.hasSession,maxRam:ns.getServerMaxRam(host),cacheRewards, lastCacheAt, stormHoldId, solverProgress:hashText(solverProgressFingerprint({feedback:[...nilProgress],candidates:[...attemptedInputs].map(([host,state])=>[host,state.signature,state.cursor])})), version: 1, host, pid: ns.pid, at: Date.now(), busy:busy||priorityHandoff||[...mazeRequests.values()].some(r=>r.owned&&Date.now()-r.at<90000),
-      mazeRequests:[...mazeRequests.values()].slice(0,8),blockedRam: info.blockedRam, caches: files.filter(file => file.endsWith('.cache')).length,
+      mazeRequests:[...mazeRequests.values()].slice(0,8),blockedRam: info.blockedRam,ramRecovery:{schedule:[...ramSchedule.values()].slice(-8),result:ramResult}, caches: files.filter(file => file.endsWith('.cache')).length,
       contractFiles: files.filter(file => file.endsWith('.cct')).sort(),
       contracts: files.filter(file => file.endsWith('.cct')).length, seed: files.includes('STORM_SEED.exe'),
       neighbours: ns.dnet.probe().filter(name => name !== host) };
@@ -536,7 +537,8 @@ export async function main(ns) {
               const scope=[context.nodeReset,context.augReset,host,ramRecoveryModel,info.modelId],lease=await readMazeLease(ns,scope);
               mazeRequests.delete(host);mazeRequests.set(host,{maze:host,scope,at:Date.now(),progressAt:0,owned:!!lease});
               if(Date.now()-lastMazeSurvey>=15000){await survey(!!lease);lastMazeSurvey=Date.now();}
-              if(lease)await scheduleRamRecovery(ns,host,{...info,hasSession:true},scope,mazeLeaseIdentity(lease));
+              const note=(reason,extra={})=>{ramSchedule.delete(host);ramSchedule.set(host,{at:Date.now(),target:host,blockedRam:info.blockedRam,reason,...extra});};
+              if(lease)await scheduleRamRecovery(ns,host,{...info,hasSession:true},scope,mazeLeaseIdentity(lease),note);else note('no-lease');
             }
           }catch(error){ns.print(host+': RAM worker deferred: '+String(error));}
         }

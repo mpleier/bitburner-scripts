@@ -7,15 +7,19 @@ export function chooseRamRecoveryThreads(blocked,available,expected){
  return cap;
 }
 /** One bounded recovery worker per source; callers supply a validated home grant. */
-export async function scheduleRamRecovery(ns,host,details,scope,token){
+export async function scheduleRamRecovery(ns,host,details,scope,token,note=()=>{}){
  const self=ns.getHostname();
- if(!(details.blockedRam>0)||details.hasSession===false||!ns.fileExists(ramRecoveryFile,self)||ns.ps(self).some(p=>p.filename===ramRecoveryFile))return 0;
+ if(!(details.blockedRam>0))return note('nothing-blocked'),0;
+ if(details.hasSession===false)return note('no-session'),0;
+ if(!ns.fileExists(ramRecoveryFile,self))return note('worker-missing'),0;
+ if(ns.ps(self).some(p=>p.filename===ramRecoveryFile))return note('already-running'),0;
  const ram=ns.getScriptRam(ramRecoveryFile,self);
- if(!await yieldDarknetLoot(ns,ram,'recovery'))return 0;
+ if(!await yieldDarknetLoot(ns,ram,'recovery'))return note('waiting-for-loot-to-yield'),0;
  const free=ns.getServerMaxRam(self)-ns.getServerUsedRam(self);
  const threads=chooseRamRecoveryThreads(details.blockedRam,free/ram,n=>ns.formulas.dnet.getExpectedRamBlockRemoved(details,n,ns.getPlayer()));
- if(!threads)return 0;
+ if(!threads)return note('no-free-ram',{free,ram}),0;
  const pid=ns.exec(ramRecoveryFile,self,threads,host,ns.pid,JSON.stringify(scope),token);
+ note(pid?'started':'exec-failed',{threads});
  if(pid)await clearLootYield(ns,'recovery');
  return pid;
 }

@@ -23,7 +23,7 @@ test('a profitable division gets affordable growth rungs instead of only a $9b e
   assert.match(source, /const claimed=kind=>\[\.\.\.growthPlans\.values\(\)\]\.some\(p=>p\.market&&p\.market\.division===division&&p\.market\.city===city&&p\.market\.kind===kind\);/);
   // Storage only grows once it is more than half full; a 2.6%-full warehouse was bought before this guard.
   assert.match(source, /const pressure=warehouse&&Number\(warehouse\.size\)>0\?Number\(warehouse\.sizeUsed\|\|0\)\/Number\(warehouse\.size\):0;/);
-  assert.match(source, /const warehouseCost=pressure>0\.5\?Number\(safe\('Quote rung warehouse'/);
+  assert.match(source, /const warehouseCost=pressure>0\.5&&!\(info\.makesProducts&&marketRows\.get\(division\+'\/'\+city\)\?\.backlog\)\?Number\(safe\('Quote rung warehouse'/);
   // Registration failures must not abort the corporation cycle.
   assert.match(source, /safe\('Register affordable growth rungs',registerAffordableRungs\);/);
 });

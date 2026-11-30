@@ -130,10 +130,10 @@ test('automatic upkeep research requires useful offices and retains research res
  assert.equal(usefulUpkeepResearch('AutoBrew',[{numEmployees:3,avgEnergy:75}],100,10),false);
 });
 test('product replacement waits for observed development and improvement instead of a fixed timer',()=>{
- const input={product:{designInvestment:1e9},investment:2e9,at:100,developmentMs:120000,research:100,now:180101};
+ const input={product:{designInvestment:1e9},investment:2e9,at:100,developmentMs:120000,research:100,now:180101,baselineEmployees:9,employees:15};
  assert.equal(productReplacementReady(input),true);assert.equal(productReplacementReady({...input,now:100000}),false);
- assert.equal(productReplacementReady({...input,investment:1e9}),false);
- assert.equal(productReplacementReady({...input,investment:1e9,baselineResearch:50}),true);
+ assert.equal(productReplacementReady({...input,employees:9}),false,'twice the design money alone is ~0.3% better');
+ assert.equal(productReplacementReady({...input,employees:9,research:4e6,baselineResearch:100}),true);
 });
 test('advert benefit uses actual advertising growth and decreases near saturation',()=>{
  assert.ok(corporationAdvertBenefit({awareness:0,popularity:0},{advertisingFactor:.2})>0);

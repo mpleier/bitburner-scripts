@@ -16,7 +16,7 @@ test('small material offices research without losing production roles or exceedi
 });
 test('old age does not justify a same-strength replacement, real improvements still do',()=>{
  const p={product:{designInvestment:10e6},investment:10e6,at:1,now:1e8,developmentMs:1000,baselineResearch:100,research:100,baselineEmployees:9,employees:9};
- assert.equal(productReplacementReady(p),false);assert.equal(productReplacementReady({...p,investment:12e6}),true);assert.equal(productReplacementReady({...p,research:125}),true);assert.equal(productReplacementReady({...p,employees:12}),true);
+ assert.equal(productReplacementReady(p),false);assert.equal(productReplacementReady({...p,investment:12e6}),false,'1.2x design money is <0.1% better');assert.equal(productReplacementReady({...p,research:125}),false,'1.25x research is <0.2% better');assert.equal(productReplacementReady({...p,employees:12}),true);assert.equal(productReplacementReady({...p,research:1e6}),true,'science grows meaningfully');
  assert.equal(productReplacementReady({...p,product:{}}),false);
 });
 test('investment timeout cannot override missing milestones except imminent operating insolvency',()=>{

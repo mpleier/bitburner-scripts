@@ -242,11 +242,11 @@ test('node purchases and upgrades share one 5% wallet allowance', async () => {
   assert.equal(money, 97);
 });
 
-test('at product capacity the manager replaces only the weakest completed managed product', async () => {
+test('at product capacity a replacement needs evidence of a stronger product, not just more design money', async () => {
+  // Design money enters product stats as ^0.1; without research or staff evidence no product is retired.
   const { calls } = await cycle({ productData:{designInvestment:10e6}, products: ['Apex Dining 1', 'Apex Dining 2', 'Apex Dining 3'] });
-  assert.deepEqual(calls.retired, ['Apex Dining 1']);
-  assert.equal(calls.products.length, 1);
-  assert.equal(calls.products[0].name, 'Apex Dining 4');
+  assert.deepEqual(calls.retired, []);
+  assert.equal(calls.products.length, 0);
 });
 
 test('full divisions with custom product names are left intact', async () => {
@@ -303,11 +303,10 @@ test('existing product divisions receive managed development while custom names 
   assert.equal(calls.products.filter(product => product.name === 'Other Products Auto 1').length, 1);
 });
 
-test('existing product divisions retire only their weakest managed product', async () => {
+test('existing product divisions keep their products without stronger-replacement evidence', async () => {
   const { calls } = await cycle({ productData:{designInvestment:10e6}, extraDivision: { name: 'Other Products', industry: 'Tobacco', makesProducts: true,
     products: ['Custom Brand', 'Other Products Auto 5', 'Other Products Auto 7'] } });
-  assert.deepEqual(calls.retired, ['Other Products Auto 5']);
-  assert.ok(calls.products.some(product => product.name === 'Other Products Auto 8'));
+  assert.deepEqual(calls.retired, [], 'no stronger-product evidence: nothing retired, custom brand untouched');
 });
 
 test('existing material industries sell their industry-specific output', async () => {

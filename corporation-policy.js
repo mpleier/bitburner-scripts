@@ -241,13 +241,35 @@ export function usefulUpkeepResearch(name,offices,points,cost){
  return offices.some(o=>o.numEmployees>=9&&Number(name==='AutoBrew'?o.avgEnergy:o.avgMorale)<Number(name==='AutoBrew'?o.maxEnergy??100:o.maxMorale??100)-1);
 }
 /** Replace weak mature products after observed development time, preserving inventory sell-through and research improvements. */
-export function productReplacementReady({product,investment,at=0,now=Date.now(),developmentMs=0,baselineResearch=0,research=0,baselineEmployees=0,employees=0,cycleSeconds=10}){
+/**
+ * Expected stat ratio of a new product over the one it retires, from the source multipliers
+ * (src/Corporation/Product.ts): designMult = 1 + designInvestment^0.1/100, sciMult = 1 + RP^scienceFactor/800,
+ * and stats linear in the developing office's production (employee count as the proxy). Unknown evidence is 1.
+ */
+export function productStrengthRatio({product,investment,baselineResearch=0,research=0,baselineEmployees=0,employees=0,scienceFactor=0.5}={}){
+ const design=x=>1+Math.pow(x,.1)/100;
+ const oldInvestment=Number(product?.designInvestment)||0;
+ const designRatio=oldInvestment>0&&investment>0?design(investment)/design(oldInvestment):1;
+ const sciRatio=baselineResearch>0&&research>0?corporationProductScience({points:research,scienceFactor})/corporationProductScience({points:baselineResearch,scienceFactor}):1;
+ const staffRatio=baselineEmployees>0&&employees>0?employees/baselineEmployees:1;
+ return designRatio*sciRatio*staffRatio;
+}
+/** Retire a product only for a meaningfully stronger replacement. The old rule compared raw inputs (1.2x design
+ *  money, 1.25x research), which BN6 Tobacco met every hour: 8 products in 2.5 h, each rated ~58, because design
+ *  money enters as ^0.1 and research as ^0.64/800, so those thresholds meant <1% better products. */
+export function productReplacementReady({product,investment,at=0,now=Date.now(),developmentMs=0,baselineResearch=0,research=0,baselineEmployees=0,employees=0,cycleSeconds=10,scienceFactor=0.5,minimumGain=1.1}){
  const elapsed=now-at,settling=Math.max(cycleSeconds*1000*10,developmentMs*1.5);
- if(elapsed<settling||!(investment>0))return false;
- const oldInvestment=Number(product.designInvestment)||0;
- const stronger=oldInvestment>0&&investment>=oldInvestment*1.2||baselineResearch>0&&research>=baselineResearch*1.25||baselineEmployees>0&&employees>=baselineEmployees*1.2;
+ if(elapsed<settling||!(investment>0)||!product)return false;
  // Missing historical evidence cannot justify retiring a revenue-producing product.
- return stronger;
+ return productStrengthRatio({product,investment,baselineResearch,research,baselineEmployees,employees,scienceFactor})>=minimumGain;
+}
+/** Hold cash for a gated goal only when current profit closes the gap within the horizon. Holding indefinitely
+ *  froze BN6 growth: a $9b city expansion, ~25 h of profit away, blocked every cheaper office, warehouse and product. */
+export function corporationSavingWorthwhile({gap,revenue,expenses,horizonSeconds=3600}={}){
+ if(!Number.isFinite(gap))return false;
+ if(gap<=0)return true;
+ const profit=(Number(revenue)||0)-(Number(expenses)||0);
+ return profit>0&&gap/profit<=horizonSeconds;
 }
 
 /** Product stats scale with science: sciMult = 1 + researchPoints^scienceFactor / 800

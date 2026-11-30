@@ -8,7 +8,7 @@ import {registerAutomation,automationHeartbeat,maintenanceRequested} from './run
 import {achievementActionAllowed} from './achievement-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
-import { corporationBoostBootstrap,secondaryDivisionReady,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
+import { corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
 import { researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
@@ -223,10 +223,11 @@ export async function main(ns) {
   });
   // While the next office increment is the gate to city expansion, preserve cash
   // instead of spending it on optional boosts, adverts, products or upgrades.
+  const savingWorthwhile = gap => { const info=corp(); return corporationSavingWorthwhile({gap,revenue:info?.revenue,expenses:info?.expenses}); };
   const criticalOfficeFunding = () => {
     if (growthGoal && /^(Expand |Unlock Warehouse API)/.test(growthGoal.label)) {
       const free = Math.max(0, funds() - reserve);
-      if (growthGoal.cost > free)
+      if (growthGoal.cost > free && savingWorthwhile(growthGoal.cost-free))
         return {kind:'expansion',label:growthGoal.label,cost:growthGoal.cost,gap:growthGoal.cost-free};
     }
     for (const division of divisions()) {
@@ -237,7 +238,7 @@ export async function main(ns) {
       const add = Math.min(3, 9 - Number(office.size));
       const cost = Number(safe(`Quote office funding ${division}/${city}`, () => c.getOfficeSizeUpgradeCost(division, city, add)));
       const free = Math.max(0, funds() - reserve);
-      if (Number.isFinite(cost) && cost > 0 && cost > free)
+      if (Number.isFinite(cost) && cost > 0 && cost > free && savingWorthwhile(cost - free))
         return {division, city, size: Number(office.size), cost, gap: cost - free};
     }
     return null;
@@ -305,7 +306,6 @@ export async function main(ns) {
       if(!(Number(info.lastCycleRevenue)>Number(info.lastCycleExpenses)))continue;
       // Product divisions already own an office-growth path that respects a confirmed sales backlog;
       // adding rungs here would grow the office while stock cannot be sold.
-      if(info.makesProducts)continue;
       for(const city of info.cities||[]){
         if(safe('Read rung warehouse',()=>c.hasWarehouse(division,city))!==true)continue;
         const office=safe('Read rung office',()=>c.getOffice(division,city));if(!office)continue;
@@ -313,7 +313,9 @@ export async function main(ns) {
         const claimed=kind=>[...growthPlans.values()].some(p=>p.market&&p.market.division===division&&p.market.city===city&&p.market.kind===kind);
         const officeCost=Number(safe('Quote rung office',()=>c.getOfficeSizeUpgradeCost(division,city,3)));
         const officeLabel='Grow office '+division+'/'+city;
-        if(Number.isFinite(officeCost)&&officeCost>0&&!claimed('development')){
+        // Storage still applies there: boost materials fill 60% of the warehouse, so a product division's own 70%
+        // storage trigger never fired and BN6 Tobacco's boosts stayed capped at a level-1 warehouse.
+        if(!info.makesProducts&&Number.isFinite(officeCost)&&officeCost>0&&!claimed('development')){
           if(officeCost<=spendable){capitalPurchase(officeLabel,officeCost,()=>c.upgradeOfficeSize(division,city,3),1/officeCost,0,officeCost,{kind:'development',division,city});if(growthPlans.has(officeLabel))registered++;}
           quotes.push('office '+division+'/'+city+' $'+Math.round(officeCost)+(officeCost<=spendable?'':' over spendable $'+Math.round(spendable)));
         }
@@ -321,7 +323,7 @@ export async function main(ns) {
         // 2.6% utilisation. Only grow storage once it is actually more than half full.
         const warehouse=safe('Read rung warehouse level',()=>c.getWarehouse(division,city));
         const pressure=warehouse&&Number(warehouse.size)>0?Number(warehouse.sizeUsed||0)/Number(warehouse.size):0;
-        const warehouseCost=pressure>0.5?Number(safe('Quote rung warehouse',()=>c.getUpgradeWarehouseCost(division,city,1))):0;
+        const warehouseCost=pressure>0.5&&!(info.makesProducts&&marketRows.get(division+'/'+city)?.backlog)?Number(safe('Quote rung warehouse',()=>c.getUpgradeWarehouseCost(division,city,1))):0;
         const warehouseLabel='Grow warehouse '+division+'/'+city;
         if(Number.isFinite(warehouseCost)&&warehouseCost>0&&!claimed('storage')){
           if(warehouseCost<=spendable){capitalPurchase(warehouseLabel,warehouseCost,()=>c.upgradeWarehouse(division,city),1/warehouseCost,0,0,{kind:'storage',division,city});if(growthPlans.has(warehouseLabel))registered++;}
@@ -333,7 +335,7 @@ export async function main(ns) {
     if(quotes.length&&line!==lastRungNote){lastRungNote=line;ns.print(line);}
   };
   const advertQueue=new Set(),advertisingCandidates=new Map();
-  const expansionFundingActive=()=>!!growthGoal&&/^(Expand |Unlock Warehouse API)/.test(growthGoal.label);
+  const expansionFundingActive=()=>!!growthGoal&&/^(Expand |Unlock Warehouse API)/.test(growthGoal.label)&&savingWorthwhile(growthGoal.cost-Math.max(0,funds()-reserve));
   const hireAdVert=division=>{if(expansionFundingActive())return;advertQueue.add(division);};
   const buyAdVert = (division) => {
     if (criticalOfficeFunding()) return;
@@ -1128,7 +1130,7 @@ export async function main(ns) {
     const prefix=division===restaurant?'Apex Dining':division+' Auto',retiring=products.length>=d.maxProducts?chooseRetirement(products,prefix):null;
     const baseline=corporationProductBaseline(history,metric,retiring?.name);
     const at=Number(baseline.startedAt)||0;
-    if(products.length>=d.maxProducts&&(!retiring||products.length<2||!productReplacementReady({product:retiring,investment,at,developmentMs:baseline.developmentMs||0,baselineResearch:baseline.observedOnly?0:baseline.research,baselineEmployees:baseline.observedOnly?0:baseline.employees,research:d.researchPoints,employees:Math.max(0,...offices.map(o=>o.numEmployees||0)),cycleSeconds})))return;
+    if(products.length>=d.maxProducts&&(!retiring||products.length<2||!productReplacementReady({product:retiring,investment,at,developmentMs:baseline.developmentMs||0,baselineResearch:baseline.observedOnly?0:baseline.research,baselineEmployees:baseline.observedOnly?0:baseline.employees,research:d.researchPoints,employees:Math.max(0,...offices.map(o=>o.numEmployees||0)),cycleSeconds,scienceFactor:corporationScienceFactor(safe('Replacement industry',()=>c.getIndustryData(d.industry)))})))return;
     const city=corporationDevelopmentCity(offices);if(!city)return;
     const developmentMs=corporationDevelopmentDelay(offices.find(o=>o.city===city),0,cycleSeconds);
     const escaped=prefix.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),pattern=new RegExp('^'+escaped+' (\\d+)$');

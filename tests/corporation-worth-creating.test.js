@@ -32,8 +32,8 @@ test('stock holdings count toward the corporation startup, and allowances only d
  const plan = spendingPlan({money: 31e9, reserve: 6e9, signals, stocks: 311e9, ownerPid: 1, reset: 1});
  assert.equal(plan.corporationStartupReserve, 150e9);
  assert.ok(plan.reasons.includes('Raise the corporation creation cost from stock holdings'));
- const cash = Object.values(plan.allowances).reduce((a, b) => a + b, 0);
- assert.ok(cash <= 25e9 + 1, String(cash));
+ const others = Object.entries(plan.allowances).filter(([k]) => k !== 'corporation').reduce((a, [, b]) => a + b, 0);
+ assert.equal(others, 0, 'cash below the startup goes to nobody else');
  assert.equal(spendingPlan({money: 31e9, reserve: 6e9, signals, ownerPid: 1, reset: 1}).corporationStartupReserve, 0);
 });
 
@@ -48,4 +48,13 @@ test('the liquidation check does not touch findScript before it is declared', ()
  const check = a.indexOf('const cashShort='), declared = a.indexOf('const findScript =');
  assert.ok(check > 0 && declared > check);
  assert.ok(!a.slice(check, a.indexOf("launchScriptHelper(ns,'stockmaster.js',['--liquidate'])", check)).includes('findScript('));
+});
+
+test('the corporation allowance is the whole startup even when cash dips just below it', async () => {
+ const {spendingPlan} = await import('../spending-policy.js');
+ const signals = {corporationStartup: true, activeCategories: {corporation: true}};
+ const plan = spendingPlan({money: 149.7e9, reserve: 0, signals, stocks: 20e9, ownerPid: 1, reset: 1});
+ assert.equal(plan.corporationStartupReserve, 150e9);
+ assert.ok(plan.allowances.corporation >= 150e9);
+ for (const [k, v] of Object.entries(plan.allowances)) if (k !== 'corporation') assert.equal(v, 0, k);
 });

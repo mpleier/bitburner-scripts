@@ -32,7 +32,9 @@ export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),
  // liquidates; allowances below only ever divide cash.
  const liquid=free+Math.max(0,Number(stocks)||0);
  const startup=signals.corporationStartup&&signals.activeCategories?.corporation!==false&&liquid>=150e9?Math.min(150e9,liquid-gangCapital.protectedGangCash):0;
- const startupCash=Math.min(startup,free);
+ // Other categories only ever get cash above the startup, and the corporation allowance is the whole startup: with
+ // min(startup, free) a dip below $150b from a server purchase left the allowance at $129b and creation stalled.
+ const startupCash=startup;
  if(gangCapital.protectedGangCash)reasons.push(gangCapital.reason);
  if(startup)reasons.push('Set aside the fully affordable corporation creation cost');
  else if(signals.corporationStartup&&signals.activeCategories?.corporation!==false&&money>=300000)reasons.push('Corporation startup is low priority until its full cost is affordable');
@@ -365,7 +367,7 @@ export function augmentationCashReserve(ns,waitGoalOnly=false) {
   if(!ns.ps('home').some(p=>p.pid===plan.ownerPid&&p.filename.replace(/^\//,'')==='autopilot.js'))return 0;
   const goal=plan.signals?.augmentationCashTarget;
   // A cached wait signal must never outlive its current receipt.
-  const startup=plan.signals?.corporationGrowthPriority===true&&plan.signals?.corporationStartup===true&&plan.signals?.activeCategories?.corporation!==false&&Number.isFinite(plan.corporationStartupReserve)&&plan.corporationStartupReserve>0?Math.min(150e9,plan.corporationStartupReserve):0;
+  const startup=plan.signals?.corporationGrowthPriority===true&&plan.signals?.corporationStartup===true&&plan.signals?.activeCategories?.corporation!==false&&Number.isFinite(plan.corporationStartupReserve)&&plan.corporationStartupReserve>0?Math.min(150e9,plan.corporationStartupReserve)*1.01:0; // 1% over the cost so trading commissions cannot leave creation just short
   if(goal?.source==='augmentation-wait')return startup;
   return Math.max(startup,typeof goal?.name==='string'&&goal.name&&Number.isFinite(goal.cost)&&goal.cost>0?goal.cost:0);
  }catch{return 0;}

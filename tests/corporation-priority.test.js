@@ -47,7 +47,7 @@ test('serialized stock cash guard respects fresh startup holds without blocking 
  const files={'tasks/spending-plan.json':JSON.stringify(p)};
  const ns={pid:7,args:[],read:f=>files[f]||'',write:(f,s)=>files[f]=s,getPlayer:()=>({money:200e9}),getResetInfo:()=>({lastNodeReset:1,lastAugReset:2}),ps:()=>[{pid:7,filename:'autopilot.js'}]};
  const guard=Function('return ('+augmentationCashReserve.toString()+')')();
- assert.equal(guard(ns),150e9);assert.equal(guard(ns,true),null);assert.equal(claimSpending(ns,'corporation',150e9),true);
+ assert.equal(guard(ns),150e9*1.01);assert.equal(guard(ns,true),null);assert.equal(claimSpending(ns,'corporation',150e9),true);
  for(const mutate of [p=>p.expiresAt=at-1,p=>p.reset=3,p=>p.epoch=at+60000,p=>p.signals.corporationGrowthPriority=false]){
   const bad=structuredClone(p);mutate(bad);files['tasks/spending-plan.json']=JSON.stringify(bad);assert.equal(guard(ns),0);
  }

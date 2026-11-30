@@ -110,7 +110,10 @@ export function upgradeHacknet(ns,maxSpend,maxPayoffTimeSeconds=3600,options={})
  for(let i=0;i<count;i++){
   const stats=ns.hacknet.getNodeStats(i),current=hacknetProduction(stats,servers,multiplier);
   add({kind:'level',index:i,cost:ns.hacknet.getLevelUpgradeCost(i,1)},hacknetProduction({...stats,level:stats.level+1},servers,multiplier)-current);
-  add({kind:'ram',index:i,cost:ns.hacknet.getRamUpgradeCost(i,1)},hacknetProduction({...stats,ram:stats.ram*2},servers,multiplier)-current);
+  // Keep the RAM utilisation when pricing a RAM doubling. With ramUsed held fixed, a full server (whose production is
+  // scaled by 1 - ramUsed/ram) looked like it would multiply its hash rate, but daemon refills the new RAM at once:
+  // BN6 spent $29b in under two hours doubling hacknet-server-0 to 1 TB while 4 servers made ~0.46 hashes/s.
+  add({kind:'ram',index:i,cost:ns.hacknet.getRamUpgradeCost(i,1)},hacknetProduction({...stats,ram:stats.ram*2,ramUsed:(stats.ramUsed||0)*2},servers,multiplier)-current);
   add({kind:'cores',index:i,cost:ns.hacknet.getCoreUpgradeCost(i,1)},hacknetProduction({...stats,cores:stats.cores+1},servers,multiplier)-current);
  }
  if(count<ns.hacknet.maxNumNodes())add({kind:'node',cost:ns.hacknet.getPurchaseNodeCost()},hacknetProduction({level:1,ram:1,cores:1,ramUsed:0},servers,multiplier));

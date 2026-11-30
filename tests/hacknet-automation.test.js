@@ -115,3 +115,15 @@ test('cash bottleneck caps Hacknet payoff limit at 3600 seconds outside BN9',()=
  assert.equal(hacknetPayoffLimit(7200,{...livePlan,signals:{bottleneck:'ram'}},reset,1500,true),7200);
 });
 
+
+test('a RAM doubling is priced at the same utilisation, not as freed RAM', async () => {
+ const {readFileSync} = await import('node:fs');
+ const {hacknetProduction} = await import('../hacknet-policy.js');
+ const s = readFileSync(new URL('../hacknet-upgrade-manager.js', import.meta.url), 'utf8');
+ assert.match(s, /hacknetProduction\(\{\.\.\.stats,ram:stats\.ram\*2,ramUsed:\(stats\.ramUsed\|\|0\)\*2\},servers,multiplier\)-current/);
+ // A full 512 GB server: holding ramUsed fixed made the doubling look like a 22x gain; at equal utilisation it is +7%.
+ const full = {level: 100, ram: 512, cores: 10, ramUsed: 500};
+ const now = hacknetProduction(full, true), old = hacknetProduction({...full, ram: 1024}, true), fixed = hacknetProduction({...full, ram: 1024, ramUsed: 1000}, true);
+ assert.ok(old / now > 20);
+ assert.ok(Math.abs(fixed / now - 1.07) < 1e-9);
+});

@@ -29,11 +29,13 @@ export function planGangEquipmentCollection(members,equipment,{cash=0,equipmentF
  * $5.2b, at 0% augmentation gain, against a $614b target that grew to $663b a cycle later, so it could not finish.
  * Two guards:
  *  - unspent: hold while cash is at least `spentFraction` of the last payout, so a reset never throws money away;
- *  - no-progress: hold when the remaining cost has not fallen below what it was `window` cycles ago.
+ *  - no-progress: hold when the remaining cost has not fallen below what it was `window` cycles ago;
+ *  - too-slow: hold when, at the average fall per cycle so far, finishing would take more than `maxCycles` more
+ *    resets. In BN6 on 2026-11-29 it fell $1,001b -> $979b in one ~1h cycle: about 43 more resets.
  * One observation (the lowest remaining cost seen) is kept per augmentation reset, at most 8, for the current node.
- * @returns {{reset:boolean, hold:'unspent'|'no-progress'|null, record:object, changed:boolean, payout:number, baseline:number|null}}
+ * @returns {{reset:boolean, hold:'unspent'|'no-progress'|'too-slow'|null, record:object, changed:boolean, payout:number, baseline:number|null, cyclesLeft:number|null}}
  */
-export function gangEquipmentCasinoReset({money, casinoEarnings, remainingCost, record, nodeReset, augReset, spentFraction = .1, window = 2} = {}) {
+export function gangEquipmentCasinoReset({money, casinoEarnings, remainingCost, record, nodeReset, augReset, spentFraction = .1, window = 2, maxCycles = 6} = {}) {
  const history = record?.schemaVersion === 1 && record.nodeReset === nodeReset && Array.isArray(record.history) ?
   record.history.filter(h => Number.isFinite(h?.augReset) && Number.isFinite(h?.remainingCost)).slice(-8) : [];
  const current = history.find(h => h.augReset === augReset);
@@ -43,12 +45,17 @@ export function gangEquipmentCasinoReset({money, casinoEarnings, remainingCost, 
  const next = {schemaVersion: 1, nodeReset, history: updated};
  const payout = Number.isFinite(casinoEarnings) && casinoEarnings > 0 ? casinoEarnings : 1e10;
  const fresh = !(record?.schemaVersion === 1 && record.nodeReset === nodeReset);
- const result = (reset, hold, baseline = null) => ({reset, hold, record: next, changed: changed || fresh, payout, baseline});
+ const result = (reset, hold, baseline = null, cyclesLeft = null) => ({reset, hold, record: next, changed: changed || fresh, payout, baseline, cyclesLeft});
  if (!(Number.isFinite(money) && money < payout * spentFraction)) return result(false, 'unspent');
  const prior = updated.filter(h => h.augReset < augReset);
  if (prior.length >= window) {
   const baseline = prior[prior.length - window].remainingCost;
   if (!(remainingCost < baseline)) return result(false, 'no-progress', baseline);
+ }
+ if (prior.length) {
+  const first = prior[0], fall = (first.remainingCost - remainingCost) / prior.length;
+  const cyclesLeft = fall > 0 ? remainingCost / fall : Infinity;
+  if (!(cyclesLeft <= maxCycles)) return result(false, 'too-slow', first.remainingCost, cyclesLeft);
  }
  return result(true, null);
 }

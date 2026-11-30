@@ -13,8 +13,8 @@ test('the logged 2026-11-29 reset is held: $5.2b of a $10b payout was still unsp
 
 test('once the cash is spent and the target shrinks, the loop may reset', () => {
  let record = null;
- for (const [augReset, cost] of [[1, 700e9], [2, 690e9]]) record = gangEquipmentCasinoReset({...base, money: 1e8, remainingCost: cost, augReset, record}).record;
- const r = gangEquipmentCasinoReset({...base, money: 1e8, remainingCost: 680e9, augReset: 3, record});
+ for (const [augReset, cost] of [[1, 100e9], [2, 70e9]]) record = gangEquipmentCasinoReset({...base, money: 1e8, remainingCost: cost, augReset, record}).record;
+ const r = gangEquipmentCasinoReset({...base, money: 1e8, remainingCost: 40e9, augReset: 3, record});
  assert.equal(r.reset, true); assert.equal(r.hold, null);
 });
 
@@ -52,4 +52,12 @@ test('autopilot asks the guard before the gang-equipment reset and logs a held r
  const guard = block.indexOf('gangEquipmentCasinoReset('), reset = block.indexOf('shouldReset=true');
  assert.ok(guard > 0 && reset > guard && block.slice(guard, reset).includes('if(loop.reset){'), 'shouldReset only inside if(loop.reset)');
  assert.match(block, /persist_log\(ns,'  Gang equipment casino loop held \('/);
+});
+
+test('the BN6 2026-11-29 pace ($1,001b -> $979b in one cycle) is too slow to keep resetting', () => {
+ const record = {schemaVersion: 1, nodeReset: 1, history: [{augReset: 1, remainingCost: 1001.438e9}]};
+ const r = gangEquipmentCasinoReset({...base, money: 1e8, remainingCost: 978.63e9, augReset: 2, record});
+ assert.equal(r.reset, false); assert.equal(r.hold, 'too-slow'); assert.ok(r.cyclesLeft > 40 && r.cyclesLeft < 45);
+ const fast = gangEquipmentCasinoReset({...base, money: 1e8, remainingCost: 100e9, augReset: 2, record});
+ assert.equal(fast.reset, true, 'a target within six cycles at this pace may still reset');
 });

@@ -1931,6 +1931,7 @@ export async function main(ns) {
                     if(installDelay>30*1000&&quickInstallDelay)installDelay=30*1000;
                 } else {
                     const held=loop.hold==='unspent'?`${formatMoney(player.money)} of the ${formatMoney(loop.payout)} casino payout is still unspent; a reset would discard it`:
+                        loop.hold==='too-slow'?`at the pace so far (${formatMoney(loop.baseline)} -> ${formatMoney(equipmentFunding.remainingCost)}) finishing needs ~${Number.isFinite(loop.cyclesLeft)?Math.ceil(loop.cyclesLeft):'unbounded'} more resets`:
                         `the remaining cost has not fallen in 2 cycles (${formatMoney(loop.baseline)} -> ${formatMoney(equipmentFunding.remainingCost)})`;
                     resetStatus=`Gang equipment reset held: ${held}.\n${resetStatus}`;
                     if(gangLoopHoldLogged!==loop.hold+':'+resetInfo.lastAugReset){gangLoopHoldLogged=loop.hold+':'+resetInfo.lastAugReset;

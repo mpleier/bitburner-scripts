@@ -52,3 +52,10 @@ test('contracts, which lose no rank, may be farmed down to the contract floor; o
  assert.equal(choose(m,{...c,Retirement:[.4,.5],'Bounty Hunter':[.45,.6]},{...context,contractFloor:.5}),null);
  assert.equal(choose({Investigation:m.Investigation},{Investigation:[.7,.9]},{...context,contractFloor:.5}),null,'operations lose rank: 90% floor');
 });
+test('dispatch accepts a contract ticket below 90% but never an operation one',()=>{
+ const live={name:'Retirement',type:'Contracts',at:1100,ownerPid:1,nodeReset:2,augReset:3,level:1,difficulty:200,hp:context.hp,money:context.money,reserve:context.reserve,chance:[.67,.8]};
+ const ticket={name:'Retirement',level:1,threshold:.5,damage:farmingDamage('Retirement',200),bill:0,at:1000,ownerPid:1,nodeReset:2,augReset:3,cashRate:null};
+ assert.equal(bladeburnerFarmStartAllowed(ticket,live,blackOpHospitalCost,farmingDamage),true);
+ assert.equal(bladeburnerFarmStartAllowed(ticket,{...live,chance:[.45,.6]},blackOpHospitalCost,farmingDamage),false);
+ assert.equal(bladeburnerFarmStartAllowed({...ticket,name:'Investigation'},{...live,name:'Investigation',type:'Operations',difficulty:400},blackOpHospitalCost,farmingDamage),false);
+});

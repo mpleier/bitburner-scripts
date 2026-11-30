@@ -34,7 +34,7 @@ export function chooseBladeburnerFarm(names,chances,metrics,context,rate,hospita
 }
 /** Revalidate the lower probability, fixed level, health and cash reserve at dispatch. */
 export function bladeburnerFarmStartAllowed(ticket,live,hospitalCost,damageQuote){
- if(!ticket||!live||!['Contracts','Operations'].includes(live.type)||live.name!==ticket.name||live.name==='Raid'||live.ownerPid!==ticket.ownerPid||live.nodeReset!==ticket.nodeReset||live.augReset!==ticket.augReset||!Number.isFinite(ticket.at)||ticket.at>live.at||live.at-ticket.at>15000||!Number.isFinite(ticket.threshold)||ticket.threshold<.9||ticket.threshold>1||live.level!==ticket.level||!Array.isArray(live.chance)||!(live.chance[0]>=ticket.threshold)||!(live.hp?.current>=live.hp.max*.9))return false;
+ if(!ticket||!live||!['Contracts','Operations'].includes(live.type)||live.name!==ticket.name||live.name==='Raid'||live.ownerPid!==ticket.ownerPid||live.nodeReset!==ticket.nodeReset||live.augReset!==ticket.augReset||!Number.isFinite(ticket.at)||ticket.at>live.at||live.at-ticket.at>15000||!Number.isFinite(ticket.threshold)||ticket.threshold<(live.type==='Contracts'?.3:.9)||ticket.threshold>1||live.level!==ticket.level||!Array.isArray(live.chance)||!(live.chance[0]>=ticket.threshold)||!(live.hp?.current>=live.hp.max*.9))return false;
  const damage=damageQuote(live.name,live.difficulty),bill=damage===null?null:hospitalCost(live.money,live.hp,damage);
  return Number.isFinite(damage)&&damage<=ticket.damage&&Number.isFinite(bill)&&Number.isFinite(live.reserve)&&live.reserve>=0&&Number.isFinite(ticket.bill)&&bill<=ticket.bill&&bill<=Math.max(0,live.money-live.reserve)&&(!bill||Number.isFinite(ticket.cashRate)&&ticket.cashRate>0);
 }

@@ -11,8 +11,11 @@ const argsSchema = [
     ['save-sleep-time', 10], // Time to sleep in milliseconds before and after saving. If you are having trouble with your automatic saves not "taking effect" try increasing this.
     ['click-sleep-time', 5], // Time to sleep in milliseconds before and after clicking any button (or setting text). Increase if clicks don't appear to be "taking effect".
     ['find-sleep-time', 0], // Time to sleep in milliseconds before (but not after) trying to find any element on screen. Increase if you are frequently getting errors detecting elements that should be on screen.
-    ['save-every-wins', 5], // Save at most once per this many winning hands instead of on every new peak.
-    ['reload-loss-bets', 30], // Reload after losing this many maximum bets from the last saved bankroll.
+    // Tolerating a 30-bet drawdown meant progress came only from rare upswings: BN6 runs took 36-60 minutes for 10b and hit
+    // autopilot's 30-minute cap. A random-walk model fitted to those runs puts 3 bets / 2 wins at ~20-29 minutes for
+    // reload costs of 8-15 s, against ~57+ for 30/5; 1-2 bets reload too often when the save is large.
+    ['save-every-wins', 2], // Save at most once per this many winning hands instead of on every new peak.
+    ['reload-loss-bets', 3], // Reload after losing this many maximum bets from the last saved bankroll.
     ['use-basic-strategy', false], // Set to true to use the basic strategy (Stay on 17+)
     ['enable-logging', false], // Set to true to pop up a tail window and generate logs.
     ['kill-all-scripts', false], // Set to true to kill all running scripts before running.

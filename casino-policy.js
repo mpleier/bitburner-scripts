@@ -84,9 +84,12 @@ export function stopCasinoCompetitors(ns,casinoPid) {
   // casino runs, so without this the fleet spends the whole casino phase with no supervisor — no crash recovery and
   // a dashboard that goes stale for ten-plus minutes after every install. The supervisor defers its own manager work
   // while casino holds protection (globalProtection includes casino.js), so sparing it cannot fight the UI.
+  // darknet-manager is spared too: it never takes the player while casino.js runs (darknet-charisma waits for it), and
+  // stopping it zeroed darknet income for the whole casino phase — BN6 earned $0 from the darknet in the first 16
+  // minutes after an install, against ~$5M/s before it, while a 10b casino run took 30-60 minutes.
   const bare=process=>String(process.filename).replace(/^\//,'');
   const processes=ns.ps('home').filter(process=>process.pid!==casinoPid&&process.pid!==ns.pid&&
-    !/(^|\/)(?:remote-api-agent|autopilot|reliability-manager)\.js$/.test(process.filename)&&!bare(process).startsWith('remote-control/'));
+    !/(^|\/)(?:remote-api-agent|autopilot|reliability-manager|darknet-manager)\.js$/.test(process.filename)&&!bare(process).startsWith('remote-control/'));
   return processes.map(process=>({pid:process.pid,stopped:ns.kill(process.pid)}));
 }
 

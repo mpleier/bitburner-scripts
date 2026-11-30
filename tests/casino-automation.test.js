@@ -1,3 +1,4 @@
+import {readFileSync as readCasinoSource} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -171,4 +172,16 @@ test('casino startup handles unavailable UI without a runtime modal and records 
  assert.match(source,/xpath \? internalFind\(xpath\) : button/);
  assert.match(source,/catch\(error\)\{if\(error\?\.name==='CasinoUiUnavailable'\)/);
  assert.match(source,/failureReason\?\{reason:failureReason\}/);
+});
+test('the casino leaves darknet-manager running so darknet income continues', () => {
+ const killed = [];
+ const ns = {pid: 2, ps: () => [{pid: 3, filename: 'darknet-manager.js'}, {pid: 4, filename: 'gangs.js'}, {pid: 5, filename: '/darknet-manager.js'}], kill: pid => (killed.push(pid), true)};
+ assert.deepEqual(stopCasinoCompetitors(ns, 1), [{pid: 4, stopped: true}]);
+ const generated = new Function('ns', 'pid', 'return (' + stopCasinoCompetitors.toString() + ')(ns,pid)');
+ killed.length = 0; generated(ns, 1); assert.deepEqual(killed, [4]);
+});
+test('casino defaults reload after a short drawdown instead of riding out 30 lost bets', () => {
+ const s = readCasinoSource(new URL('../casino.js', import.meta.url), 'utf8');
+ assert.match(s, /\['save-every-wins', 2\]/);
+ assert.match(s, /\['reload-loss-bets', 3\]/);
 });

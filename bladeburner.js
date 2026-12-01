@@ -511,7 +511,13 @@ async function mainLoop(ns) {
         const candidates=bladeburnerActionCandidates(candidateActions,Object.fromEntries(candidateActions.map(a=>[a,getCount(a)])),actionChances,options['success-threshold']);
         const populationUncertain=candidates.uncertain.length>0;
         bestActionName=rankBladeburnerActions(candidates.reliable,actionChances,actionMetrics,nextBlackOp,bladeburnerRankRate)[0];
-        if(!options['disable-adaptive-farming']&&farmingContext){
+        // Field Analysis before farming when a higher-value action is only estimate-blocked: the native interval's
+        // low end is scaled by pop/popEst, so a 64% population overestimate showed every operation (Assassination
+        // included) at 61%-100% while the real chance was ~100%, and farming then ran Bounty Hunter instead (BN6.2,
+        // 2026-12-01; Bladeburner Action.getEstimatedSuccessChance).
+        // A zero low end (no population estimate, e.g. Raid in a city with no communities) is not estimate-blocked.
+        const estimateBlocked=candidates.uncertain.some(a=>actionChances[a]?.[0]>0);
+        if(!options['disable-adaptive-farming']&&farmingContext&&!estimateBlocked){
           const freshCash=blackOpCashHistory?.nodeReset===resetInfo.lastNodeReset&&blackOpCashHistory.augReset===resetInfo.lastAugReset&&Date.now()-blackOpCashHistory.at<60000?blackOpCashHistory.rate:null;
           adaptiveFarm=chooseBladeburnerFarm(candidateActions.filter(name=>name!==nextBlackOp&&name!==antiChaosOperation),nativeFarmingChances,nativeFarmingMetrics,{...farmingContext,baselineRate:bestActionName?bladeburnerRankRate(actionChances[bestActionName],actionMetrics[bestActionName]):0,threshold:options['success-threshold'],floor:Math.min(options['success-threshold'],options['farming-min-success']),contractFloor:options['contract-farming-min-success'],cashRate:freshCash},bladeburnerRankRate,blackOpHospitalCost);
           if(adaptiveFarm){bestActionName=adaptiveFarm.name;actionMetrics[bestActionName]=nativeFarmingMetrics[bestActionName];actionChances[bestActionName]=nativeFarmingChances[bestActionName];(contractNames.includes(bestActionName)?contractChances:operationChances)[bestActionName]=actionChances[bestActionName];levelPlans[bestActionName]={level:adaptiveFarm.level,currentLevel:adaptiveFarm.level,autoLevel:actionMetrics[bestActionName].autoLevel,currentTeam:actionMetrics[bestActionName].team,chance:actionChances[bestActionName],metrics:actionMetrics[bestActionName],score:adaptiveFarm.score,...(actionMetrics[bestActionName].team!==undefined?{team:actionMetrics[bestActionName].team}:{})};}

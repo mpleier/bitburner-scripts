@@ -49,3 +49,16 @@ test('standalone workers keep minor fallback toasts quiet while retaining native
   }
  }
 });
+
+test('telemetry reads port 20 through ns.port.getHandle when the game has it (3.0.2 deprecates getPortHandle)', () => {
+ const reset = {lastAugReset: 1, lastNodeReset: 1}, files = new Map(), used = [];
+ const handle = {peek: () => 'NULL PORT DATA', read() {}};
+ const ns = {read: f => files.get(f) || '', write: (f, s) => files.set(f, s), print() {}, toast() {},
+  port: {getHandle: n => { used.push(['port.getHandle', n]); return handle; }},
+  getPortHandle: n => { used.push(['getPortHandle', n]); return handle; }};
+ collectHgwTelemetry(ns, reset, 7, 1000);
+ assert.deepEqual(used, [['port.getHandle', 20]]);
+ const old = {...ns, port: undefined}; used.length = 0;
+ collectHgwTelemetry(old, reset, 7, 1000);
+ assert.deepEqual(used, [['getPortHandle', 20]], 'older games keep working');
+});

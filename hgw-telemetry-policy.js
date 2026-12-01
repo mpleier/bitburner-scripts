@@ -14,8 +14,10 @@ export function collectHgwTelemetry(ns,reset,ownerPid,now=Date.now()) {
  const same=saved?.augReset===reset.lastAugReset&&saved?.nodeReset===reset.lastNodeReset&&saved?.at<=now;
  let status=same?saved:{version:1,augReset:reset.lastAugReset,nodeReset:reset.lastNodeReset,counts:{},targets:{},recent:[],lastAlerts:{}};
  status.delaySamples=mergeHgwDelaySamples(status.delaySamples,status.recent,{now,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,ownerPid});
- if(typeof ns.getPortHandle!=='function'){ns.write(file,JSON.stringify({...status,at:now,ownerPid,blocked:true,reason:'Port telemetry API unavailable'}),'w');return;}
- const port=ns.getPortHandle(20),head=port.peek();let pending;
+ // Bitburner 3.0.2 deprecates ns.getPortHandle in favour of ns.port.getHandle; keep the old call for older games.
+ const getHandle=typeof ns.port?.getHandle==='function'?n=>ns.port.getHandle(n):typeof ns.getPortHandle==='function'?n=>ns.getPortHandle(n):null;
+ if(!getHandle){ns.write(file,JSON.stringify({...status,at:now,ownerPid,blocked:true,reason:'Port telemetry API unavailable'}),'w');return;}
+ const port=getHandle(20),head=port.peek();let pending;
  if(head!=='NULL PORT DATA') {
   try{pending=JSON.parse(head);}catch{}
   if(pending?.channel!==channel) {

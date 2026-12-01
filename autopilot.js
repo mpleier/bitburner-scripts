@@ -75,6 +75,10 @@ const argsSchema = [ // The set of all command line arguments
     ['enable-bladeburner', null], // (Deprecated) Bladeburner is now always enabled if it's available. Use '--disable-bladeburner' to explicitly turn off
     ['disable-bladeburner', false], // This will instruct daemon.js not to run the bladeburner.js, even if bladeburner is available.
     ['disable-corporation', false], // Prevent autopilot and its daemon from starting corporation-manager.js.
+    // TEMPORARY, for developing the corporation scripts (added 2026-11-30): create and run a corporation even where
+    // CorporationValuation < 0.5 says it cannot repay its $150b (e.g. BN6). Set back to false or remove once the
+    // corporation automation has been exercised; see TEMPORARY-SETTINGS.md.
+    ['corporation-dev-mode', true],
     ['disable-go', false], // Prevent automatic IPvGO launches.
     ['disable-infiltration', false], // Leave infiltration entry and minigames manual.
     ['wait-for-4s-threshold', 0.9], // Minimum fraction of the 4S price before considering a bounded funding wait; 0 removes only this proximity gate.
@@ -942,7 +946,7 @@ export async function main(ns) {
         lastScriptsCheck = Date.now();
         let spending;try{spending=JSON.parse(ns.read('tasks/spending-plan.json'));}catch{}
         if(!spending||spending.expiresAt<=Date.now()||spending.ownerPid!==ns.pid||spending.reset!==resetInfo.lastAugReset){
-            let corporationStartup=false;if(!options['disable-corporation']&&unlockedSFs[3]&&achievementActionAllowed(ns,'corporation'))try{corporationStartup=!await getNsDataThroughFile(ns,'ns.corporation.hasCorporation()','/Temp/budget-corporation.txt')&&corporationWorthCreating(bitNodeMults);}catch{}
+            let corporationStartup=false;if(!options['disable-corporation']&&unlockedSFs[3]&&achievementActionAllowed(ns,'corporation'))try{corporationStartup=!await getNsDataThroughFile(ns,'ns.corporation.hasCorporation()','/Temp/budget-corporation.txt')&&corporationWorthCreating(bitNodeMults,{devMode:options['corporation-dev-mode']===true});}catch{}
             const signals=adaptiveBudgetSignals(ns,corporationStartup);
             signals.corporationGrowthPriority=corporationStartup&&resetInfo.currentNode!==3&&!routePlan?.redPill?.active;
             let speed;try{speed=JSON.parse(ns.read('tasks/progression-speed.json'));}catch{}
@@ -996,8 +1000,10 @@ export async function main(ns) {
                     ? Number(spending.corporationStartupReserve) : NaN;
                 corporationReady = corporationControllerReady({hasCorporation, sourceFiles:unlockedSFs, node:resetInfo.currentNode,
                     money:player.money, stocks, reserve, planAllowance, allowed:achievementActionAllowed(ns, 'corporation'),
-                    disabled:!!options['disable-corporation'], nodeDisabled:resetInfo.bitNodeOptions?.disableCorporation===true, multipliers:bitNodeMults});
-                if (!hasCorporation && !corporationWorthCreating(bitNodeMults))
+                    disabled:!!options['disable-corporation'], nodeDisabled:resetInfo.bitNodeOptions?.disableCorporation===true, multipliers:bitNodeMults, devMode:options['corporation-dev-mode']===true});
+                if (options['corporation-dev-mode']===true && !corporationWorthCreating(bitNodeMults))
+                    log_once(ns, `WARNING: TEMPORARY corporation dev mode is on: running a corporation in BN${resetInfo.currentNode} for script development although valuation x${bitNodeMults?.CorporationValuation} cannot repay its $150b. Turn off --corporation-dev-mode when done.`);
+                if (!hasCorporation && !corporationWorthCreating(bitNodeMults, {devMode:options['corporation-dev-mode']===true}))
                     log_once(ns, `INFO: Not creating a corporation in BN${resetInfo.currentNode}: valuation x${bitNodeMults?.CorporationValuation} and dividend exponent ${formatNumber((bitNodeMults?.CorporationSoftcap ?? 0) - 0.15)} cannot repay its $150b.`);
                 if (!corporationReady && findScript('corporation-manager.js'))
                     await killScript(ns, 'corporation-manager.js', runningScripts);

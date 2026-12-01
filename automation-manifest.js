@@ -10,7 +10,9 @@ export const automaticManagerScripts=moduleManifest.filter(m=>m.launchOrder).sor
  *  investment rounds and share sales (scaled by CorporationValuation) or dividends (raised to the power
  *  CorporationSoftcap - 0.15). BN13 (0.001 and 0.4) gives a thousandth of the valuation and dividends^0.25: its
  *  corporation earned $29k/s profit and returned nothing usable for the $150b it cost. Unknown multipliers allow it. */
-export function corporationWorthCreating(multipliers) {
+export function corporationWorthCreating(multipliers, {devMode = false} = {}) {
+  // TEMPORARY development override (autopilot --corporation-dev-mode); see TEMPORARY-SETTINGS.md.
+  if (devMode === true) return true;
   const valuation = Number(multipliers?.CorporationValuation);
   if (!Number.isFinite(valuation)) return true;
   // Outside BN3 the Warehouse and Office APIs the managers need cost $100b of the $150b start, so the corporation
@@ -21,10 +23,10 @@ export function corporationWorthCreating(multipliers) {
 /** Single source of truth for "is the corporation controller worth its ~860 GB of home RAM?".
  * Autopilot gates the launch with this and the preview forecasts with it; when they disagreed the dashboard
  * advertised a controller that autopilot had already disabled. */
-export function corporationControllerReady({hasCorporation=false,sourceFiles={},node=1,money=0,stocks=0,reserve=0,planAllowance=NaN,allowed=true,disabled=false,nodeDisabled=false,multipliers=null}={}) {
+export function corporationControllerReady({hasCorporation=false,sourceFiles={},node=1,money=0,stocks=0,reserve=0,planAllowance=NaN,allowed=true,disabled=false,nodeDisabled=false,multipliers=null,devMode=false}={}) {
   if (disabled || nodeDisabled) return false;
   if (!(node === 3 || Number(sourceFiles[3]) > 0)) return false;
-  if (hasCorporation !== true && !corporationWorthCreating(multipliers)) return false;
+  if (hasCorporation !== true && !corporationWorthCreating(multipliers, {devMode})) return false;
   // A stock portfolio is liquidatable at bid, so it counts toward the $150b creation cost.
   const liquid = Number(money) + Math.max(0, Number(stocks) || 0);
   const funded = node === 3 || (Number.isFinite(planAllowance) ? planAllowance >= 150e9 : liquid >= 150e9 + Math.max(0, Number(reserve) || 0));

@@ -22,8 +22,8 @@ test('the controller is not launched to create one in BN13, but still manages an
 
 test('autopilot also drops the $150b startup reserve where a corporation is not worth creating', () => {
  const a = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8');
- assert.match(a, /corporationStartup=!await getNsDataThroughFile\(ns,'ns\.corporation\.hasCorporation\(\)','\/Temp\/budget-corporation\.txt'\)&&corporationWorthCreating\(bitNodeMults\);/);
- assert.match(a, /multipliers:bitNodeMults\}\);/);
+ assert.match(a, /corporationStartup=!await getNsDataThroughFile\(ns,'ns\.corporation\.hasCorporation\(\)','\/Temp\/budget-corporation\.txt'\)&&corporationWorthCreating\(bitNodeMults,\{devMode:options\['corporation-dev-mode'\]===true\}\);/);
+ assert.match(a, /multipliers:bitNodeMults, devMode:options\['corporation-dev-mode'\]===true\}\);/);
 });
 
 test('stock holdings count toward the corporation startup, and allowances only divide cash', async () => {

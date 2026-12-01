@@ -1,5 +1,0 @@
-# Paths woke (inclusive-language CI) skips: generated or recorded output that quotes native API names.
-# scripts/api-surface.json lists every native game API name, some of which woke flags.
-scripts/api-surface.json
-# Committed test-run log; its test titles are reworded at the source.
-qc-tests-final.log

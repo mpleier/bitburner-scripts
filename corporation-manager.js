@@ -9,7 +9,7 @@ import {achievementActionAllowed} from './achievement-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
 import { corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
-import { researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
+import { investmentQuietHold, researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
 /** Standalone corporation controller: recipe-based supply, research, products,
@@ -284,11 +284,16 @@ export async function main(ns) {
   const calibrationScope=JSON.stringify([resetInfo.lastNodeReset,resetInfo.lastAugReset,corp()?.name]),calibrationFile='tasks/corporation-upgrade-calibration.json';let calibrationState=null;
   try{calibrationState=JSON.parse(ns.read(calibrationFile));}catch{}
   try{const m=JSON.parse(ns.read('tasks/corporation-growth-market.json'));if(m.scope===JSON.stringify([resetInfo.lastNodeReset,corp()?.name])&&Number.isFinite(m.at)&&m.at<=Date.now()&&Date.now()-m.at<=120000)growthMarket=m;}catch{}
+  // Valuation quiet window before accepting an investment round (see investmentQuietHold).
+  let lastValuationSpendAt=0,fundingQuietUntil=0;
+  const fundingQuiet=()=>Date.now()<fundingQuietUntil;
+  const canSpendCapital=()=>canManage()&&!fundingQuiet();
+  const noteValuationSpend=decisions=>{if(decisions.some(d=>(d.state==='purchased'||d.state==='ordered')&&!/^Boost inventory /.test(d.label)))lastValuationSpendAt=Date.now();};
   const capitalPurchase = (label,cost,fn,score=1/Math.max(1,cost),priority=0,commit=0,market=null) => {
     if(recovering||!Number.isFinite(cost)||cost<=0)return false;
     const plan={label,cost,score,priority,commit,market,...(market?.exclusive?{exclusive:market.exclusive}:{}),run:()=>{if(!canManage()||funds()<=reserve+cost)return false;return attempt(label,fn);}};
     // Foundation unlocks/first core divisions must exist before this pass can assign work.
-    if(priority>=2){const result=executeCorporationGrowth([plan],growthBank,funds,()=>reserve,canManage);growthBank=result.remaining;growthDecisions.push(...result.decisions);return result.decisions.some(d=>d.state==='purchased');}
+    if(priority>=2){const result=executeCorporationGrowth([plan],growthBank,funds,()=>reserve,canSpendCapital);growthBank=result.remaining;growthDecisions.push(...result.decisions);noteValuationSpend(result.decisions);return result.decisions.some(d=>d.state==='purchased');}
     growthPlans.set(label,plan);return false;
   };
   // Cheap rungs on a profitable division: without these the only growth plan is a $9b city expansion,
@@ -1306,6 +1311,8 @@ export async function main(ns) {
         }
         financeDecision=investmentDecision(info,offer,financeHistory,investmentMinOwnership,{reserve,cycleSeconds,stageReady,stageCapital,stageDivision});
         financeDecision.stageDivision=stageDivision;
+        const quiet=investmentQuietHold({accept:financeDecision.accept,emergency:financeDecision.reason==='Operating capital needed',lastSpendAt:lastValuationSpendAt,cycleSeconds});
+        if(quiet.hold){fundingQuietUntil=quiet.until;financeDecision={...financeDecision,accept:false,quietUntil:quiet.until,reason:'Valuation quiet window: pausing capital spending so the 10-cycle average recovers before accepting'};}
         financeHistory=financeDecision.history;
         if(financeDecision.accept&&attempt(`Accept round ${offer.round} investment`,()=>c.acceptInvestmentOffer())){financeHistory=null;growthBank=corporationGrowthBudget({...info,funds:funds(),revenue:0,expenses:0},reserve,growthBank,cycleSeconds,options['development-speed']);}
       }
@@ -1501,7 +1508,7 @@ export async function main(ns) {
       const foundationWaits=growthDecisions.filter(d=>d.state==='budget-wait').map(d=>({label:d.label,cost:d.cost,priority:2,score:1/Math.max(1,d.cost)}));
       growthGoal=corporationFundingGoal([...foundationWaits,...rankedGrowth],{...info,funds:funds()},reserve,growthBank,{enabled:growthPriority});
       if(growthGoal&&quoteCorporateHashes(growthGoal))growthGoal={...growthGoal,protect:true,amount:Math.min(growthBank,Math.max(0,funds()-reserve),growthGoal.cost),hashFunded:true};
-      const growth=executeCorporationGrowth(rankedGrowth,growthBank,funds,()=>reserve,canManage,{hold:growthGoal});growthBank=growth.remaining;growthDecisions.push(...growth.decisions);
+      const growth=executeCorporationGrowth(rankedGrowth,growthBank,funds,()=>reserve,canSpendCapital,{hold:growthGoal});growthBank=growth.remaining;growthDecisions.push(...growth.decisions);noteValuationSpend(growth.decisions);
       manageHacknetServers();
 
       const spentOn = await spendHashes();

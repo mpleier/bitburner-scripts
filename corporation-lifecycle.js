@@ -51,6 +51,18 @@ export function investmentDecision(info,offer,previous,minOwnership=.5,{now=Date
   :(fallbackReady&&stageDivision&&stageFunded!==true?'Waiting for the offer to fund the missing stage division':!stageReady?'Waiting for supply chain or completed products':'Waiting for improving valuation');
  return {accept,holdIPO:true,capitalBlocked,stageFunded,stageCapital,reason,history};
 }
+/**
+ * Private valuation is a 10-cycle average of 10e9 + funds/3 + 315e3 x (asset growth per second)
+ * (src/Corporation/Corporation.ts determineCycleValuation). Capital spending (offices, warehouses, upgrades, products,
+ * adverts) cuts that cycle's asset growth to nothing or below, so an offer accepted mid-spending is priced from an
+ * average with holes in it. Before accepting, stop such spending until a full window of clean cycles has passed.
+ * Emergencies accept at once. @returns {{hold:boolean, until:number|null}}
+ */
+export function investmentQuietHold({accept=false,emergency=false,lastSpendAt=0,now=Date.now(),cycleSeconds=10,valuationLength=10}={}){
+ if(!accept||emergency||![lastSpendAt,now,cycleSeconds,valuationLength].every(Number.isFinite))return {hold:false,until:null};
+ const until=lastSpendAt+(valuationLength+1)*cycleSeconds*1000;
+ return now<until?{hold:true,until}:{hold:false,until:null};
+}
 /** Source share sales reprice by at most -0.5% per million shares. Lower-bound proceeds. */
 export function estimateShareProceeds(info,count){
  if(!(info.sharePrice>0)||!Number.isFinite(info.sharePrice)||!Number.isSafeInteger(count)||count<0)return 0;

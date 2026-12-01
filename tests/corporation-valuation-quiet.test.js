@@ -21,3 +21,12 @@ test('the manager pauses capital spending, not boosts accounting, during the qui
  assert.match(src, /!\/\^Boost inventory \/\.test\(d\.label\)/);
  assert.match(src, /const quiet=investmentQuietHold\(\{accept:financeDecision\.accept/);
 });
+
+import {investmentGrowthBank} from '../corporation-lifecycle.js';
+test('an accepted round adds its cash to the growth bank', () => {
+ assert.equal(investmentGrowthBank({bank: 1e9, raised: 57e9, free: 58e9}), 58e9);
+ assert.equal(investmentGrowthBank({bank: 1e9, raised: 57e9, free: 40e9}), 40e9, 'never more than free cash');
+ assert.equal(investmentGrowthBank({bank: NaN, raised: 5e9, free: 10e9}), 5e9);
+ const src = readFileSync(new URL('../corporation-manager.js', import.meta.url), 'utf8');
+ assert.match(src, /growthBank=investmentGrowthBank\(\{bank:growthBank,raised:funds\(\)-before,free:funds\(\)-reserve\}\)/);
+});

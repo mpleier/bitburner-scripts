@@ -63,6 +63,11 @@ export function investmentQuietHold({accept=false,emergency=false,lastSpendAt=0,
  const until=lastSpendAt+(valuationLength+1)*cycleSeconds*1000;
  return now<until?{hold:true,until}:{hold:false,until:null};
 }
+/** Growth budget after accepting an investment round: the previous bank plus everything the round raised. */
+export function investmentGrowthBank({bank=0,raised=0,free=0}={}){
+ const b=Number.isFinite(bank)&&bank>0?bank:0,r=Number.isFinite(raised)&&raised>0?raised:0,f=Number.isFinite(free)&&free>0?free:0;
+ return Math.min(f,b+r);
+}
 /** Source share sales reprice by at most -0.5% per million shares. Lower-bound proceeds. */
 export function estimateShareProceeds(info,count){
  if(!(info.sharePrice>0)||!Number.isFinite(info.sharePrice)||!Number.isSafeInteger(count)||count<0)return 0;

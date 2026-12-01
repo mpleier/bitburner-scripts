@@ -9,7 +9,7 @@ import {achievementActionAllowed} from './achievement-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
 import { divisionBoostGain,expansionGain,corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
-import { investmentQuietHold, researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
+import { investmentGrowthBank,investmentQuietHold, researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
 /** Standalone corporation controller: recipe-based supply, research, products,
@@ -1323,7 +1323,11 @@ export async function main(ns) {
         const quiet=investmentQuietHold({accept:financeDecision.accept,emergency:financeDecision.reason==='Operating capital needed',lastSpendAt:lastValuationSpendAt,cycleSeconds});
         if(quiet.hold){fundingQuietUntil=quiet.until;financeDecision={...financeDecision,accept:false,quietUntil:quiet.until,reason:'Valuation quiet window: pausing capital spending so the 10-cycle average recovers before accepting'};}
         financeHistory=financeDecision.history;
-        if(financeDecision.accept&&attempt(`Accept round ${offer.round} investment`,()=>c.acceptInvestmentOffer())){financeHistory=null;growthBank=corporationGrowthBudget({...info,funds:funds(),revenue:0,expenses:0},reserve,growthBank,cycleSeconds,options['development-speed']);}
+        if(financeDecision.accept){const before=funds();if(attempt(`Accept round ${offer.round} investment`,()=>c.acceptInvestmentOffer())){financeHistory=null;
+          // The round's cash is growth capital. Recomputing the bank from zero profit left it at 15% of free cash
+          // ($8b of BN6.2's $57b round 3), so a $9b city expansion stayed out of reach while office upgrades,
+          // which top the bank up from free cash, spent the rest.
+          growthBank=investmentGrowthBank({bank:growthBank,raised:funds()-before,free:funds()-reserve});}}
       }
       manageDividends(); // Let share-sale policy consider the dividend rate selected for this cycle.
       manageShares();

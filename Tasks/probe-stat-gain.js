@@ -3,7 +3,7 @@ export async function main(ns) {
   const out = {at: Date.now()};
   try {
     const p = ns.getPlayer(), f = ns.formulas.work;
-    out.player = {city: p.city, money: p.money, skills: p.skills, exp: p.exp, karma: ns.heart.break(), mults: {str: p.mults.strength_exp, def: p.mults.defense_exp, dex: p.mults.dexterity_exp, agi: p.mults.agility_exp, crime: p.mults.crime_success}};
+    out.player = {city: p.city, money: p.money, skills: p.skills, exp: p.exp, karma: p.karma, mults: {str: p.mults.strength_exp, def: p.mults.defense_exp, dex: p.mults.dexterity_exp, agi: p.mults.agility_exp, crime: p.mults.crime_success}};
     out.work = ns.singularity.getCurrentWork();
     const cycles = 5; // gains are per game cycle (200 ms)
     out.crimes = {};

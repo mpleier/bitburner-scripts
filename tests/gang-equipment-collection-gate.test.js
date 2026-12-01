@@ -6,14 +6,19 @@ import {gangEquipmentCollectionWanted, GANG_ACHIEVEMENTS} from '../gang-equipmen
 test('the live BN13 state turns all-equipment collection off', () => {
  // 2026-11-29: all four gang achievements owned, territory 1; $543b already spent for $0.7b of gang income.
  const r = gangEquipmentCollectionWanted({owned: ['NS2', ...GANG_ACHIEVEMENTS, 'TOR'], territory: 1});
- assert.deepEqual(r, {wanted: false, reason: 'all gang achievements owned and territory is 100%'});
+ assert.deepEqual(r, {wanted: false, reason: 'all gang achievements owned (territory 100.0%)'});
 });
 
-test('collection stays on while it can still pay off, or when inputs are unknown', () => {
+test('collection stays on only while a gang achievement is missing or unknown', () => {
  assert.match(gangEquipmentCollectionWanted({owned: ['GANG', 'FULL_GANG', 'GANG_TERRITORY'], territory: 1}).reason, /missing GANG_MEMBER_POWER/);
- assert.match(gangEquipmentCollectionWanted({owned: GANG_ACHIEVEMENTS, territory: .62}).reason, /territory 62\.0%/);
- for (const input of [{}, {owned: null, territory: 1}, {owned: GANG_ACHIEVEMENTS, territory: NaN}, {owned: GANG_ACHIEVEMENTS}])
+ for (const input of [{}, {owned: null, territory: 1}])
   assert.equal(gangEquipmentCollectionWanted(input).wanted, true);
+});
+
+test('territory below 100% no longer keeps collecting every item (BN6.2: $59b of $93b in one cycle)', () => {
+ assert.deepEqual(gangEquipmentCollectionWanted({owned: GANG_ACHIEVEMENTS, territory: .337}), {wanted: false, reason: 'all gang achievements owned (territory 33.7%)'});
+ assert.equal(gangEquipmentCollectionWanted({owned: GANG_ACHIEVEMENTS, territory: NaN}).wanted, false);
+ assert.equal(gangEquipmentCollectionWanted({owned: GANG_ACHIEVEMENTS}).wanted, false);
 });
 
 test('autopilot routes every all-equipment use through the gate', () => {

@@ -65,15 +65,17 @@ export const GANG_ACHIEVEMENTS = ['GANG', 'FULL_GANG', 'GANG_TERRITORY', 'GANG_M
 /**
  * Whether collecting every gang equipment item (gangs.js --prioritize-all-equipment, plus autopilot's casino refill
  * resets) can still pay off. By 2026-11-29 it had spent $543b of $1,025b casino winnings in BN13 for $0.7b of gang
- * income, with all four gang achievements owned and 100% territory. It is wanted while a gang achievement is
- * missing or territory is below 100%; when either input is unknown the previous behaviour (collect) is kept.
+ * income, with all four gang achievements owned and 100% territory. It is wanted only while a gang achievement is
+ * missing (or achievement status is unknown). Territory below 100% is no longer a reason: in BN6.2 on 2026-11-30 it
+ * spent $59b of $93b income in one augmentation cycle with power ~10k against rivals at <=88, where territory gained
+ * per clash grows only with log(power ratio)/log(50) (src/Gang/Gang.ts calculateTerritoryGain). Ordinary
+ * return-based equipment buying continues. `territory` is accepted for callers and reported, not gated on.
  * @returns {{wanted:boolean, reason:string}}
  */
 export function gangEquipmentCollectionWanted({owned = null, territory = null} = {}) {
  if (!Array.isArray(owned)) return {wanted: true, reason: 'achievement status unknown'};
  const missing = GANG_ACHIEVEMENTS.filter(id => !owned.includes(id));
  if (missing.length) return {wanted: true, reason: 'missing ' + missing.join(', ')};
- if (!Number.isFinite(territory)) return {wanted: true, reason: 'territory unknown'};
- if (territory < 1) return {wanted: true, reason: 'territory ' + (territory * 100).toFixed(1) + '%'};
- return {wanted: false, reason: 'all gang achievements owned and territory is 100%'};
+ const where = Number.isFinite(territory) ? ' (territory ' + (territory * 100).toFixed(1) + '%)' : '';
+ return {wanted: false, reason: 'all gang achievements owned' + where};
 }

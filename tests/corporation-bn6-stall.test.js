@@ -45,3 +45,17 @@ test('an unfundable round-2 stage division is abandoned after two hours, not hel
  const late = investmentDecision(info, offer, history, .1, {...opts, now: t0 + 121 * 60000});
  assert.equal(late.accept, true); assert.match(late.reason, /unfundable after bounded wait/);
 });
+
+test('rounds 3-4 stop waiting for completed products after a bounded wait', () => {
+ // Live BN6.2, 2026-12-01: Agri only, round 4 offering $101.6b for 20%, first seen 04:40, settled since 07:37.
+ const info = {public: false, funds: 1.67e9, revenue: 7.74e6, expenses: 2.88e6, numShares: 300e6, totalShares: 1e9};
+ const offer = {funds: 101.57e9, shares: 200e6, round: 4};
+ const t0 = 1e12, history = {round: 4, since: t0, peak: 105.9e9, growthAnchor: 105.9e9, lastGrowthAt: t0 + 3 * 3600e3};
+ const opts = {reserve: 1e8, cycleSeconds: 10, stageReady: false};
+ const early = investmentDecision(info, offer, {...history, lastGrowthAt: t0}, .1, {...opts, now: t0 + 60 * 60e3});
+ assert.equal(early.accept, false);
+ const late = investmentDecision(info, offer, history, .1, {...opts, now: t0 + 12 * 3600e3});
+ assert.equal(late.accept, true); assert.match(late.reason, /No completed products after bounded wait/);
+ const growing = investmentDecision(info, offer, {...history, lastGrowthAt: t0 + 12 * 3600e3 - 30e3}, .1, {...opts, now: t0 + 12 * 3600e3});
+ assert.equal(growing.accept, false, 'an offer still growing keeps waiting');
+});

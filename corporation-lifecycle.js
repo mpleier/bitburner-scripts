@@ -44,10 +44,14 @@ export function investmentDecision(info,offer,previous,minOwnership=.5,{now=Date
  // The stage division is this script's plan, not a game rule. BN6 round 2 offered $43b against an $88b Chemical
  // stage (its $70b start plus one city) and $0.4b of funds; waiting for an offer that covers it may never end.
  const stageAbandoned=fallbackReady&&stageDivision&&stageFunded!==true&&now-history.since>=stageWaitMs;
- const fallback=fallbackReady&&(!stageDivision||stageFunded===true)||stageAbandoned;
+ // Rounds 3-4 wait for completed products, but the product division may itself be waiting for this cash: BN6.2's
+ // Agri-only corporation held a $106b round 4 for 12 h because Tobacco needs a sixth Agri city it could not afford.
+ const productWaitAbandoned=!stageReady&&offer.round>=3&&settled&&now-history.since>=stageWaitMs;
+ const fallback=fallbackReady&&(!stageDivision||stageFunded===true)||stageAbandoned||productWaitAbandoned;
  const accept=emergency||stageReady&&(timeout||settled)||fallback;
  const reason=accept
-  ?(emergency?'Operating capital needed':stageAbandoned?'Stage division unfundable after bounded wait; accepting for growth':fallback?'Expansion capital blocked after bounded funding wait':timeout?'Bounded funding wait elapsed':'Offer growth has settled')
+  ?(emergency?'Operating capital needed':stageAbandoned?'Stage division unfundable after bounded wait; accepting for growth':
+   productWaitAbandoned?'No completed products after bounded wait; accepting to fund the product stage':fallback?'Expansion capital blocked after bounded funding wait':timeout?'Bounded funding wait elapsed':'Offer growth has settled')
   :(fallbackReady&&stageDivision&&stageFunded!==true?'Waiting for the offer to fund the missing stage division':!stageReady?'Waiting for supply chain or completed products':'Waiting for improving valuation');
  return {accept,holdIPO:true,capitalBlocked,stageFunded,stageCapital,reason,history};
 }

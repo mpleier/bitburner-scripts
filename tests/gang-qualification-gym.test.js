@@ -58,10 +58,10 @@ test('the final deficient combat stat is finished at the gym instead of crime',a
  assert.equal(r.outcome,true);
 });
 
-test('crime still trains every stat while more than one is deficient',async()=>{
+test('every deficient stat is trained at the gym, weakest first',async()=>{
  const r=await runCrime({skills:{strength:299,defense:290,dexterity:300,agility:300}});
- assert.deepEqual(r.calls.gym,[]);
- assert.deepEqual(r.calls.crimes,['Homicide']);
+ assert.deepEqual(r.calls.gym,['defense','strength']);
+ assert.deepEqual(r.calls.crimes,[]);
 });
 
 test('an unusable gym falls back to crime instead of stalling',async()=>{

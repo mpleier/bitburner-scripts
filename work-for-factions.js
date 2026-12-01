@@ -799,12 +799,13 @@ export async function crimeForKillsKarmaStats(ns, reqKills, reqKarma, reqStats, 
         automationHeartbeat(ns);
         if(isScriptPaused(ns,ns.getScriptName())||maintenanceRequested(ns)||activityBusy(ns))return;
         if (!forever && breakToMainLoop()) return ns.print('INFO: Interrupting crime to check on high-level priorities.');
-        // Once Karma and kills are settled, crime still has to split its gains across every deficient
-        // stat. Gym work trains a single stat at roughly twice crime's per-stat rate, so finish the
-        // last deficient stat there and fall back to crime if the gym cannot be used.
+        // Once Karma and kills are settled, crime only trains stats. Powerhouse Gym gives ~10 exp/s (x the exp
+        // multiplier) to one stat; Mug gives at most ~1 exp/s to each combat stat, and a quarter of that on failure
+        // (Work/ClassWork.tsx, Work/CrimeWork.ts). It used to be credited with half the gym's rate, so only the last
+        // stat went to the gym. Train every deficient stat there, weakest first; fall back to crime if the gym fails.
         if (trainLastStatAtGym && !gymUnavailable && reqStats && player.numPeopleKilled >= reqKills && -ns.heart.break() >= reqKarma) {
-            const deficient = combatStats.filter(stat => player.skills[stat] < reqStats);
-            if (deficient.length === 1) {
+            const deficient = combatStats.filter(stat => player.skills[stat] < reqStats).sort((a, b) => player.skills[a] - player.skills[b]);
+            if (deficient.length >= 1) {
                 if (await trainCombatStatAtGym(ns, deficient[0], reqStats)) {
                     player = await getPlayerInfo(ns);
                     continue;

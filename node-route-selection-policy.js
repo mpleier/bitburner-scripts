@@ -102,10 +102,21 @@ export const trainBladeburnerEntrySource = String.raw`function trainBladeburnerE
    return true;})();
  if(!allowed())return {state:'waiting'};
  const p=ns.getPlayer(),missing=['strength','defense','dexterity','agility'].filter(k=>p.skills[k]<100),work=ns.singularity.getCurrentWork();
- if(!missing.length){if(ownedCrime&&work?.type==='CRIME'&&work.crimeType===ownedCrime&&allowed())ns.singularity.stopAction();return {state:'ready'};}
+ const owns=w=>!!ownedCrime&&(ownedCrime.startsWith('gym:')?w?.type==='CLASS'&&w.location==='Powerhouse Gym'&&w.classType===ownedCrime.slice(4):w?.type==='CRIME'&&w.crimeType===ownedCrime);
+ if(!missing.length){if(owns(work)&&allowed())ns.singularity.stopAction();return {state:'ready'};}
  if(work?.type==='GRAFTING'||work?.type==='CREATE_PROGRAM')return {state:'protected-work'};
- if(work&&!(ownedCrime&&work.type==='CRIME'&&work.crimeType===ownedCrime)&&
+ if(work&&!owns(work)&&
   !ns.ps('home').some(p=>p.filename.replace(/^\//,'')==='work-for-factions.js'))return {state:'protected-work'};
+ // Gym first: Powerhouse Gym gives ~10 exp/s to one stat (x the exp multiplier) for about $2.4k/s, while Mug gives
+ // at most ~1 exp/s to each combat stat and only a quarter of that on failure. At BN6.3's start (stats 1) the gym
+ // was ~40x faster per stat than the Mug this loop chose (Work/ClassWork.tsx, Work/CrimeWork.ts).
+ if(p.money>=1e6){
+  const stat=missing.sort((a,b)=>p.skills[a]-p.skills[b]||a.localeCompare(b))[0],short={strength:'str',defense:'def',dexterity:'dex',agility:'agi'}[stat];
+  const token='gym:'+short;
+  if(work?.type==='CLASS'&&work.location==='Powerhouse Gym'&&work.classType===short&&ownedCrime===token)return {state:'training',crime:token,gym:true};
+  if(p.city!=='Sector-12'&&!(allowed()&&ns.singularity.travelToCity('Sector-12')))return {state:'waiting'};
+  if(allowed()&&ns.singularity.gymWorkout('Powerhouse Gym',short,false))return {state:'training',crime:token,gym:true,at:now};
+ }
  const choices=['Shoplift','Mug','Homicide'].map(name=>{
   const stats=ns.singularity.getCrimeStats(name),chance=ns.singularity.getCrimeChance(name);
   // A crime that gives no XP to a missing stat cannot finish entry by itself.
@@ -123,7 +134,8 @@ export const trainBladeburnerEntrySource = String.raw`function trainBladeburnerE
 export const stopBladeburnerEntrySource = String.raw`function stopBladeburnerEntry(ns,parent,crime) {
  if(!crime||!ns.isRunning(parent))return false;
  const work=ns.singularity.getCurrentWork();
- if(work?.type!=='CRIME'||work.crimeType!==crime)return false;
+ const gym=crime.startsWith('gym:')?crime.slice(4):null;
+ if(gym?(work?.type!=='CLASS'||work.location!=='Powerhouse Gym'||work.classType!==gym):(work?.type!=='CRIME'||work.crimeType!==crime))return false;
  return ns.singularity.stopAction();
 }`;
 

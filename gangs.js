@@ -13,7 +13,7 @@ import {assessGangTraineePulse,selectGangTraineePulses,releaseGangPreparationTra
 import {validateGangTraineePulse} from './gang-pulse-policy.js';
 import {gangManualTasks,gangTerritoryRecovery} from './gang-safety-policy.js';
 import {gangPulseObservation,gangPulseCalibration,gangObservedReadiness,gangWarfarePowerPerTick,gangWarfareReadyDelay} from './gang-policy.js';
-import {planGangHost,gangCreationHost,gangHostPreferences} from './faction-policy.js';
+import {planGangHost,gangCreationHost,gangHostPreferences,gangFallbackWait} from './faction-policy.js';
 import {registerAutomation,automationHeartbeat,maintenanceRequested} from './runtime-policy.js';
 import {autopilotSourceFiles} from './autopilot-policy.js';
 import { claimSpending } from './spending-policy.js';
@@ -93,6 +93,7 @@ let purchaseGoal=null,growthFocus='respect',territoryTrend=null,incomeEscape=nul
 const argsSchema = [
     ['manual-task-overrides', '{}'], // Optional JSON member-to-task map. Clear it to resume full automation.
     ['gang-type', 'combat'], // Choose combat or hacking when creating a gang. Does not change an existing gang.
+    ['gang-host-wait-minutes', 30], // Before creating with a fallback host, wait this long for the --gang-faction invitation.
     ['gang-faction', 'Speakers for the Dead'], // Default host: strongest territory advantage in the current rival layout.
     ['gang-skip', []], // Factions that must not be used as a gang host.
 
@@ -187,14 +188,20 @@ async function initialize(ns) {
             haveJoinedAGang = await getNsDataThroughFile(ns, 'ns.gang.inGang()');
             if (haveJoinedAGang) break;
             if (!loggedWaiting) {
-                log(ns, `Waiting for a ${planGangHost([],preferences).type} gang host. Creation uses available hosts; no waiting for harder invitations.`);
+                log(ns, `Waiting for a ${planGangHost([],preferences).type} gang host. A missing preferred host gets a bounded wait (--gang-host-wait-minutes) before an available host is used.`);
                 loggedWaiting = true;
             }
             if (bitNode == 2 || ns.heart.break() <= -54000) {
                 const policy=gangHostPreferences(ns);
                 const joined=await getNsDataThroughFile(ns,'ns.getPlayer().factions');
                 const plan=gangCreationHost(joined,policy);
-                if(plan.fallbackFrom&&!loggedFallback){log(ns,`INFO: Gang host ${plan.fallbackFrom} is not joined yet; creating with ${plan.host} instead of waiting for that invitation.`);loggedFallback=true;}
+                if(plan.fallbackFrom&&plan.host){
+                    let waitRecord;try{waitRecord=JSON.parse(ns.read('tasks/gang-host-wait.json'));}catch{}
+                    const hold=gangFallbackWait(waitRecord,{fallbackFrom:plan.fallbackFrom,nodeReset:resetInfo.lastNodeReset,waitMs:options['gang-host-wait-minutes']*60000});
+                    if(hold.record!==waitRecord)ns.write('tasks/gang-host-wait.json',JSON.stringify(hold.record),'w');
+                    if(hold.wait){ns.print(`Waiting up to ${Math.ceil(hold.remainingMs/60000)} more min for a ${plan.fallbackFrom} invitation before creating with ${plan.host}.`);await ns.sleep(5000);continue;}
+                }
+                if(plan.fallbackFrom&&!loggedFallback){log(ns,`INFO: Gang host ${plan.fallbackFrom} is not joined yet; creating with ${plan.host} instead of waiting longer for that invitation.`);loggedFallback=true;}
                 if(plan.error){ns.print('Gang creation deferred: '+plan.error);await ns.sleep(5000);continue;}
                 if(!plan.host){await ns.sleep(1000);continue;}
                 let metadata={};

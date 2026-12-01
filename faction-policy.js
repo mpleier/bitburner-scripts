@@ -179,6 +179,20 @@ export function gangCreationHost(joined=[], preferences={}, skip=[], metadata={}
 }
 
 
+/**
+ * Bounded wait before creating a gang with a fallback host. A gang's faction is fixed for the whole BitNode, and the
+ * fallback is usually Slum Snakes (7 augmentations, weakest rival removed) because Speakers for the Dead also needs
+ * 300 combat, 100 hacking and 30 kills (src/Faction/FactionInfo.tsx), which an augmentation reset can briefly undo.
+ * BN6.1 created its gang with Slum Snakes. Combat stats rebuild in minutes, so wait up to `waitMs` (per BitNode) for the
+ * preferred host's invitation, then fall back. @returns {{wait:boolean, record:object, remainingMs:number}}
+ */
+export function gangFallbackWait(record,{fallbackFrom=null,nodeReset=null,now=Date.now(),waitMs=30*60000}={}){
+ if(!fallbackFrom||!Number.isFinite(nodeReset))return {wait:false,record,remainingMs:0};
+ const valid=record?.nodeReset===nodeReset&&record?.host===fallbackFrom&&Number.isFinite(record.startedAt)&&record.startedAt<=now;
+ const next=valid?record:{nodeReset,host:fallbackFrom,startedAt:now};
+ const remainingMs=Math.max(0,next.startedAt+Math.max(0,waitMs)-now);
+ return {wait:remainingMs>0,record:next,remainingMs};
+}
 /** Config is shared even before gangs.js starts; live flags override it while its owner is running. */
 export function gangHostPreferences(ns) {
  let config={};

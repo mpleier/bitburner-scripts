@@ -32,3 +32,16 @@ test('distant research targets lose their heavy staffing weight', () => {
  const fast = corporationResearchGoal(costs, false, {rate: 1e3});
  assert.equal(fast.distant, false); assert.equal(fast.researchWeight, .35);
 });
+
+import {investmentDecision} from '../corporation-lifecycle.js';
+test('an unfundable round-2 stage division is abandoned after two hours, not held forever', () => {
+ // Live BN6.2, 2026-12-01: $43.3b for 35%, $0.38b funds, $0.6m/s profit, Chemical stage needs ~$88b.
+ const info = {public: false, funds: 380e6, revenue: 1.34e6, expenses: .75e6, numShares: 900e6, totalShares: 1e9};
+ const offer = {funds: 43.34e9, shares: 350e6, round: 2};
+ const opts = {reserve: 57e6, cycleSeconds: 10, stageReady: false, stageCapital: 88e9, stageDivision: 'Chemical'};
+ const t0 = 1e12, history = {round: 2, since: t0, peak: offer.funds, growthAnchor: offer.funds, lastGrowthAt: t0};
+ const early = investmentDecision(info, offer, history, .1, {...opts, now: t0 + 40 * 60000});
+ assert.equal(early.accept, false); assert.match(early.reason, /missing stage division/);
+ const late = investmentDecision(info, offer, history, .1, {...opts, now: t0 + 121 * 60000});
+ assert.equal(late.accept, true); assert.match(late.reason, /unfundable after bounded wait/);
+});

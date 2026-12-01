@@ -22,7 +22,7 @@ export function acceptVentureOffer(info,offer,minOwnership=0.5) {
   (info.numShares-offer.shares)/info.totalShares>=minOwnership;
 }
 /** Allow valuation's ten-cycle average to settle; do not wait indefinitely for peaks. */
-export function investmentDecision(info,offer,previous,minOwnership=.5,{now=Date.now(),cycleSeconds=10,reserve=0,stageReady=true,stageCapital=null,stageDivision=null}={}){
+export function investmentDecision(info,offer,previous,minOwnership=.5,{now=Date.now(),cycleSeconds=10,reserve=0,stageReady=true,stageCapital=null,stageDivision=null,stageWaitMs=2*3600000}={}){
  if(!info.public&&(!offer||!Number.isInteger(offer.round)))return {accept:false,holdIPO:true,reason:'Investment offer unavailable',history:previous};
  const remaining=!info.public&&offer?.round>=1&&offer.round<=4&&offer.shares>0&&offer.funds>0;
  const floorBlocked=remaining&&(info.numShares-offer.shares)/info.totalShares<minOwnership;
@@ -41,10 +41,13 @@ export function investmentDecision(info,offer,previous,minOwnership=.5,{now=Date
  // A missing stage division must actually be funded by the sale; Agri-only expansion keeps its prior rule.
  const stageFunded=stageDivision&&Number.isFinite(stageCapital)&&stageCapital>0?(Number(offer.funds)||0)+Math.max(0,(Number(info.funds)||0)-Math.max(0,Number(reserve)||0))>=stageCapital:null;
  const fallbackReady=!stageReady&&capitalBlocked&&timeout&&settled;
- const fallback=fallbackReady&&(!stageDivision||stageFunded===true);
+ // The stage division is this script's plan, not a game rule. BN6 round 2 offered $43b against an $88b Chemical
+ // stage (its $70b start plus one city) and $0.4b of funds; waiting for an offer that covers it may never end.
+ const stageAbandoned=fallbackReady&&stageDivision&&stageFunded!==true&&now-history.since>=stageWaitMs;
+ const fallback=fallbackReady&&(!stageDivision||stageFunded===true)||stageAbandoned;
  const accept=emergency||stageReady&&(timeout||settled)||fallback;
  const reason=accept
-  ?(emergency?'Operating capital needed':fallback?'Expansion capital blocked after bounded funding wait':timeout?'Bounded funding wait elapsed':'Offer growth has settled')
+  ?(emergency?'Operating capital needed':stageAbandoned?'Stage division unfundable after bounded wait; accepting for growth':fallback?'Expansion capital blocked after bounded funding wait':timeout?'Bounded funding wait elapsed':'Offer growth has settled')
   :(fallbackReady&&stageDivision&&stageFunded!==true?'Waiting for the offer to fund the missing stage division':!stageReady?'Waiting for supply chain or completed products':'Waiting for improving valuation');
  return {accept,holdIPO:true,capitalBlocked,stageFunded,stageCapital,reason,history};
 }

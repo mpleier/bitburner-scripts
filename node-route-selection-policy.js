@@ -111,7 +111,12 @@ export const trainBladeburnerEntrySource = String.raw`function trainBladeburnerE
  // at most ~1 exp/s to each combat stat and only a quarter of that on failure. At BN6.3's start (stats 1) the gym
  // was ~40x faster per stat than the Mug this loop chose (Work/ClassWork.tsx, Work/CrimeWork.ts).
  if(p.money>=1e6){
-  const stat=missing.sort((a,b)=>p.skills[a]-p.skills[b]||a.localeCompare(b))[0],short={strength:'str',defense:'def',dexterity:'dex',agility:'agi'}[stat];
+  const shorts={strength:'str',defense:'def',dexterity:'dex',agility:'agi'};
+  const lowest=missing.sort((a,b)=>p.skills[a]-p.skills[b]||a.localeCompare(b))[0];
+  // Keep the stat being trained until it leads the weakest by 5 levels: switching on every tie restarted the
+  // workout every few seconds as the four stats rose together.
+  const current=ownedCrime.startsWith('gym:')?missing.find(k=>shorts[k]===ownedCrime.slice(4)):null;
+  const stat=current&&p.skills[current]<p.skills[lowest]+5?current:lowest,short=shorts[stat];
   const token='gym:'+short;
   if(work?.type==='CLASS'&&work.location==='Powerhouse Gym'&&work.classType===short&&ownedCrime===token)return {state:'training',crime:token,gym:true};
   if(p.city!=='Sector-12'&&!(allowed()&&ns.singularity.travelToCity('Sector-12')))return {state:'waiting'};

@@ -54,7 +54,7 @@ node control.cjs --status <commandId> --wait 30
 Receipt states are `completed`, `failed` (with `error`) and `uncertain` (outcome unknown — never
 replayed). Requests expire after five minutes; results are also written to `results/<id>.json`.
 
-Methods are whitelisted by `remote-api-command-policy.js` in this repository. Queries cover player,
+Methods are allowlisted by `remote-api-command-policy.js` in this repository. Queries cover player,
 servers, gang, corporation, sleeves, bladeburner, singularity and cloud; writes are limited to
 `start`/`stop` of manifest entrypoints. Arbitrary code, purchases, resets and deletions are rejected
 by design.

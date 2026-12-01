@@ -23,9 +23,9 @@ Run `automation-dashboard.js` to display manager health, waiting reasons, pendin
 
 ## Contract validation and quarantine
 
-Autopilot launches `contract-validation.js`, which discovers native contract types and validates each supported solver against three disposable native dummy contracts. Only its own dummy files are removed. Real contracts require a passing verdict for the current solver version. Unsupported types remain visible. A failed real answer is quarantined by host, filename, type, input, and solver version in `tasks/contract-quarantine.json`, preventing repeated loss of attempts. Solver changes invalidate old verdicts and quarantine entries.
+Autopilot launches `contract-validation.js`, which discovers native contract types and validates each supported solver against three disposable native disposable contracts. Only its own disposable files are removed. Real contracts require a passing verdict for the current solver version. Unsupported types remain visible. A failed real answer is quarantined by host, filename, type, input, and solver version in `tasks/contract-quarantine.json`, preventing repeated loss of attempts. Solver changes invalidate old verdicts and quarantine entries.
 
-On October 14, 2026, all 30 native types passed 90 dummy attempts. This does not establish correctness for every possible real input.
+On October 14, 2026, all 30 native types passed 90 disposable-contract attempts. This does not establish correctness for every possible real input.
 
 ## Adaptive funding and backup retention
 

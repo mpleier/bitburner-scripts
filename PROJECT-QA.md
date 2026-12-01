@@ -21,7 +21,7 @@
 
 Tests exercise selected policies and integration paths with mock game APIs. Live checks confirmed current processes, reported progress and connectivity. They do not prove every future BitNode challenge, UI layout, endgame threshold, rare contract input or game-version-specific API path. Long achievement campaigns and actual BitNode departure were not forced during this review.
 
-Files are synced immediately. The recovery supervisor activated updated managers after protected infiltration finished, preserving threads and arguments. All 30 native contract types passed three dummy samples each (90 native attempts). Backup rotation remained active with no reported error. No destructive cleanup or remote-worker restart was executed as part of testing the maintenance utilities.
+Files are synced immediately. The recovery supervisor activated updated managers after protected infiltration finished, preserving threads and arguments. All 30 native contract types passed three disposable samples each (90 native attempts). Backup rotation remained active with no reported error. No destructive cleanup or remote-worker restart was executed as part of testing the maintenance utilities.
 
 ## Corporation source comparison
 

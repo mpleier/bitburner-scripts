@@ -21,11 +21,11 @@ export async function main(ns){
     let passed=0,error=null,solverFailed=false;
     for(let sample=0;sample<3;sample++){
      let file;
-     try{file=ns.codingcontract.createDummyContract(type,'home');if(!file)throw Error('Dummy contract creation unavailable');created.add(file);
+     try{file=ns.codingcontract.createDummyContract(type,'home');if(!file)throw Error('Disposable contract creation unavailable');created.add(file); // wokeignore:rule=dummy (native API name)
       const data=ns.codingcontract.getData(file,'home');let answer;
       try{answer=findAnswer({type,dataJson:JSON.stringify(data,jsonReplacer)});}catch(e){solverFailed=true;throw e;}
       if(answer===null||answer===undefined){solverFailed=true;throw Error('Solver returned no answer');}
-      if(!ns.codingcontract.attempt(answer,file,'home')){solverFailed=true;throw Error('Solver failed a dummy sample');}passed++;
+      if(!ns.codingcontract.attempt(answer,file,'home')){solverFailed=true;throw Error('Solver failed a disposable sample');}passed++;
      }catch(e){error=String(e);break;}finally{if(file){ns.rm(file,'home');created.delete(file);}}
      automationHeartbeat(ns);await ns.sleep(25);
     }

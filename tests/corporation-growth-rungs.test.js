@@ -10,7 +10,7 @@ test('a profitable division gets affordable growth rungs instead of only a $9b e
   assert.match(source, /if\(!\(Number\(info\.lastCycleRevenue\)>Number\(info\.lastCycleExpenses\)\)\)continue;/);
   // Office and warehouse improvements are real growth plans, so the bank and reserve apply to them.
   assert.match(source, /const officeLabel='Grow office '\+division\+'\/'\+city;/);
-  assert.match(source, /capitalPurchase\(officeLabel,officeCost,\(\)=>c\.upgradeOfficeSize\(division,city,3\),1\/officeCost,0,officeCost,\{kind:'development',division,city\}\)/);
+  assert.match(source, /capitalPurchase\(officeLabel,officeCost,\(\)=>c\.upgradeOfficeSize\(division,city,3\),officeGain\/officeCost,0,officeCost,\{kind:'development',division,city\}\)/);
   assert.match(source, /const warehouseLabel='Grow warehouse '\+division\+'\/'\+city;/);
   assert.match(source, /capitalPurchase\(warehouseLabel,warehouseCost,\(\)=>c\.upgradeWarehouse\(division,city\),1\/warehouseCost,0,0,\{kind:'storage',division,city\}\)/);
   // The count is only claimed when the plan actually landed in the growth queue.
@@ -45,4 +45,12 @@ test('corporation decisions do not gate on the player wallet', () => {
   assert.doesNotMatch(source, /wallet < playerReserve \+ 1e9/);
   // Creating the corporation still costs the player money: that gate must survive.
   assert.match(source, /if\(ns\.getPlayer\(\)\.money<cost\+hold\)/);
+});
+
+test('office rungs score the relative output gain, so smaller offices are not starved', () => {
+  assert.match(source, /const officeGain=Math\.pow\(\(Number\(office\.size\)\+3\)\/Math\.max\(1,Number\(office\.size\)\),\.4\)-1;/);
+  // Live BN6.2 readings: output follows office production^0.4 (Sector-12 18 people 84 plants/s, Volhaven 4 people 50).
+  const gain = size => Math.pow((size + 3) / size, .4) - 1;
+  const value = (size, plants, cost) => gain(size) * plants / cost;
+  assert.ok(value(4, 50, 4.36e9) > 3 * value(18, 84, 6.15e9));
 });

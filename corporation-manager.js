@@ -316,7 +316,11 @@ export async function main(ns) {
         // Storage still applies there: boost materials fill 60% of the warehouse, so a product division's own 70%
         // storage trigger never fired and BN6 Tobacco's boosts stayed capped at a level-1 warehouse.
         if(!info.makesProducts&&Number.isFinite(officeCost)&&officeCost>0&&!claimed('development')){
-          if(officeCost<=spendable){capitalPurchase(officeLabel,officeCost,()=>c.upgradeOfficeSize(division,city,3),1/officeCost,0,officeCost,{kind:'development',division,city});if(growthPlans.has(officeLabel))registered++;}
+          // Score the relative output gain, as runOffice does: material output scales with office production^0.4.
+          // A flat 1/cost let the scorer's city-profit base pick the largest office every time: BN6.2 grew
+          // Sector-12 and Aevum to 18 (+6% output per $6.2b) while Volhaven at 4 (+25% per $4.4b) waited.
+          const officeGain=Math.pow((Number(office.size)+3)/Math.max(1,Number(office.size)),.4)-1;
+          if(officeCost<=spendable){capitalPurchase(officeLabel,officeCost,()=>c.upgradeOfficeSize(division,city,3),officeGain/officeCost,0,officeCost,{kind:'development',division,city});if(growthPlans.has(officeLabel))registered++;}
           quotes.push('office '+division+'/'+city+' $'+Math.round(officeCost)+(officeCost<=spendable?'':' over spendable $'+Math.round(spendable)));
         }
         // Buying storage a division cannot fill wastes capital: level 2 of an Agri warehouse was purchased at

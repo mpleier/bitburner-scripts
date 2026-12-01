@@ -433,7 +433,9 @@ export function corporationGrowthBudget(info,reserve,bank,cycleSeconds=10,develo
  if(![cash,revenue,expenses,reserve,cycleSeconds].every(Number.isFinite)||cash<0||reserve<0||cycleSeconds<=0||bank!==null&&(!Number.isFinite(bank)||bank<0))return 0;
  const free=Math.max(0,cash-reserve),profit=Math.max(0,revenue-expenses)*cycleSeconds;
  const retained=bank===null?free:bank;
- return Math.min(free,Math.max(retained+profit*(developmentSpeed?.75:.25),developmentSpeed?free*.15:0));
+ // Development speed retains all profit for growth. At 75% the unbudgeted quarter piled up out of reach: BN6.2
+ // had $380m of funds but $100m of growth budget, against $1.2b+ upgrades. The reserve still protects operations.
+ return Math.min(free,Math.max(retained+profit*(developmentSpeed?1:.25),developmentSpeed?free*.15:0));
 }
 /** Tea and party requests, not a recurring fixed expense allowance. */
 export function corporationOfficeUpkeepNeed(office,teaCostPerEmployee=500000) {

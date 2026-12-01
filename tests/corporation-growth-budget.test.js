@@ -36,3 +36,9 @@ test('HQ increments need native affordability and estimated payback or observed 
  assert.equal(corporationDevelopmentExpansion({...base,cost:2e9,remainingMs:600000}).ready,false);
  assert.equal(corporationDevelopmentExpansion({...base,cost:Infinity,remainingMs:600000}).ready,false);
 });
+
+test('development speed banks all profit for growth', () => {
+ // $1m/s profit over a 10 s cycle adds $10m to a $100m bank.
+ assert.equal(corporationGrowthBudget({funds: 2e9, revenue: 2e6, expenses: 1e6}, 1e8, 100e6, 10, true), 285e6, 'the 15% floor of free cash still applies');
+ assert.equal(corporationGrowthBudget({funds: 400e6, revenue: 2e6, expenses: 1e6}, 50e6, 100e6, 10, true), 110e6);
+});

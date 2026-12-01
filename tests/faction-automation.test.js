@@ -81,6 +81,15 @@ test('serialized faction work cannot replace a graft that starts before executio
 });
 
 
+test('a refused faction command is reported as a deferral, not a failed game call',async()=>{
+ const source=await readFile(new URL('../work-for-factions.js',import.meta.url),'utf8');
+ const make=type=>({pid:1,getScriptName:()=> 'work-for-factions.js',read:()=>'',isRunning:()=>true,singularity:{getCurrentWork:()=>type?{type}:null,travelToCity:()=>false}});
+ const context={augmentationBatchFunded,factionControlAllowed,getNsDataThroughFile:async(ns,expression,file,args)=>{ns.args=args;return vm.runInNewContext(expression,{ns});}};
+ load(source,context,';globalThis.command=factionWorkCommand;globalThis.blocked=()=>lastControlBlocked;');
+ assert.equal(await context.command(make('GRAFTING'),'ns.singularity.travelToCity(ns.args[0])',['Ishima'],true),false);assert.equal(context.blocked(),true);
+ assert.equal(await context.command(make(null),'ns.singularity.travelToCity(ns.args[0])',['Ishima'],true),false);assert.equal(context.blocked(),false,'a real game failure stays an error');
+});
+
 test('blocked augmentation never gives cheaper later purchases a chance to inflate it',()=>{
  for(const first of [1001,NaN,Infinity,-1]){
   const calls=[],quotes=[],api={player:()=>({money:1000}),price:a=>{quotes.push(a);return a==='Priority'?first:1;},buy:(_f,a)=>{calls.push(a);return true;}};

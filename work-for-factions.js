@@ -769,7 +769,9 @@ async function goToCity(ns, cityName) {
         log(ns, `Travelled from ${player.city} to ${cityName}`, false, 'info');
         return true;
     }
-    if (player.money < 200000)
+    if (lastControlBlocked)
+        ns.print(`Travel from ${player.city} to ${cityName} ${controlBlockedNote()}.`);
+    else if (player.money < 200000)
         log(ns, `WARN: Insufficient funds to travel from ${player.city} to ${cityName}`, false, 'warning');
     else
         log(ns, `ERROR: Failed to travel from ${player.city} to ${cityName} for some reason...`, false, 'error');
@@ -1367,7 +1369,8 @@ export async function workForSingleFaction(ns, factionName, forceUnlockDonations
                 focusObserved = focusObserved || focusForWork();
                 if (focusForWork() && !options['no-tail-windows']) tail(ns); // Keep a tail window open if we're stealing focus
             } else {
-                log(ns, `ERROR: Something went wrong, failed to start "${bestFactionJob}" work for faction "${factionName}" (Is gang faction, or not joined?)`, false, 'error');
+                if (lastControlBlocked) ns.print(`"${bestFactionJob}" work for faction "${factionName}" ${controlBlockedNote()}.`);
+                else log(ns, `ERROR: Something went wrong, failed to start "${bestFactionJob}" work for faction "${factionName}" (Is gang faction, or not joined?)`, false, 'error');
                 break;
             }
         }
@@ -1645,6 +1648,8 @@ async function workForMegacorpFactionInvite(ns, factionName, waitForInvite) {
             const afterJob = player.jobs[companyName];
             if (appliedJob && afterJob !== beforeJob)
                 log(ns, `Promoted at "${companyName}" from "${beforeJob || 'unemployed'}" to "${afterJob}"`, false, 'success');
+            else if (!appliedJob && lastControlBlocked)
+                ns.print(`Application to "${companyName}" for '${best.field}' ${controlBlockedNote()}.`);
             else if (!appliedJob)
                 log(ns, `Application to "${companyName}" for '${best.field}' failed.`, false, 'error');
         }
@@ -1732,7 +1737,8 @@ async function workForMegacorpFactionInvite(ns, factionName, waitForInvite) {
                 focusObserved = focusObserved || focusForWork();
                 if (focusForWork() && !options['no-tail-windows']) tail(ns); // Keep a tail window open if we're stealing focus
             } else {
-                log(ns, `Something went wrong, failed to start working for company "${companyName}".`, false, 'error');
+                if (lastControlBlocked) ns.print(`Work for company "${companyName}" ${controlBlockedNote()}.`);
+                else log(ns, `Something went wrong, failed to start working for company "${companyName}".`, false, 'error');
                 break;
             }
         }
@@ -1765,9 +1771,15 @@ async function workForMegacorpFactionInvite(ns, factionName, waitForInvite) {
 }
 
 
+/** True when the last factionWorkCommand was refused because another automation holds the player (activity lock,
+ *  maintenance, grafting or program creation), not because the game call failed. Callers log that as a deferral. */
+let lastControlBlocked=false;
+const controlBlockedNote=()=>'deferred: another automation currently holds the player (activity lock, maintenance, grafting or program creation)';
 async function factionWorkCommand(ns,expression,args=[],focus=true) {
  const index=args.length;
- return await getNsDataThroughFile(ns,`(${factionControlAllowed.toString()})({isRunning:p=>ns.isRunning(p),read:f=>ns.read(f),currentWork:()=>ns.singularity.getCurrentWork()},ns.args[${index}],ns.args[${index+1}],${focus}) ? (${expression}) : false`,null,[...args,ns.pid,ns.getScriptName().split('/').pop()]);
+ const result=await getNsDataThroughFile(ns,`(${factionControlAllowed.toString()})({isRunning:p=>ns.isRunning(p),read:f=>ns.read(f),currentWork:()=>ns.singularity.getCurrentWork()},ns.args[${index}],ns.args[${index+1}],${focus}) ? (${expression}) : 'blocked'`,null,[...args,ns.pid,ns.getScriptName().split('/').pop()]);
+ lastControlBlocked=result==='blocked';
+ return lastControlBlocked?false:result;
 }
 async function factionWorkStatus(ns,state,reason) {
  const now=Date.now(),key=state+reason;if(now-lastWorkStatusAt<5000&&key===lastWorkStatusKey)return;

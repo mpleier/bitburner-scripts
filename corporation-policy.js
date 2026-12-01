@@ -263,6 +263,30 @@ export function productReplacementReady({product,investment,at=0,now=Date.now(),
  // Missing historical evidence cannot justify retiring a revenue-producing product.
  return productStrengthRatio({product,investment,baselineResearch,research,baselineEmployees,employees,scienceFactor})>=minimumGain;
 }
+/**
+ * A division's production multiplier is the sum over its cities of cityMult^0.73, where cityMult is the product of
+ * (1 + 0.002 x stored)^factor over Real Estate, Hardware, Robots and AI Cores (src/Corporation/Division.ts
+ * calculateProductionFactors), and every city's output is multiplied by that division-wide sum.
+ * Returns the relative change in the division's output from changing one city's boost stock.
+ */
+export function boostCityTerm(stored={},factors={}){
+ let mult=1;
+ for(const name of ['Real Estate','Hardware','Robots','AI Cores']){
+  const q=Math.max(0,Number(stored[name])||0),f=Number(factors[name])||0;
+  mult*=Math.pow(.002*q+1,f);
+ }
+ return Math.pow(mult,.73);
+}
+export function divisionBoostGain({before={},after={},factors={},divisionMult=1}={}){
+ const total=Math.max(1,Number(divisionMult)||1);
+ const gain=boostCityTerm(after,factors)-boostCityTerm(before,factors);
+ return Number.isFinite(gain)&&gain>0?gain/total:0;
+}
+/** A new city adds a whole term to that sum. Valued as an average city's term over the division total: 1/cities. */
+export function expansionGain(cities){
+ const n=Math.floor(Number(cities));
+ return n>=1?1/n:0;
+}
 /** Hold cash for a gated goal only when current profit closes the gap within the horizon. Holding indefinitely
  *  froze BN6 growth: a $9b city expansion, ~25 h of profit away, blocked every cheaper office, warehouse and product. */
 export function corporationSavingWorthwhile({gap,revenue,expenses,horizonSeconds=3600}={}){
@@ -408,7 +432,10 @@ export function scoreCorporationGrowth(plans,market){
  const reference=rows.reduce((sum,r)=>sum+r.profitPerSecond,0);
  return plans.flatMap(plan=>{
   const context=plan.market||{},kind=context.kind||'other';
-  const scoped=rows.filter(r=>(!context.division||r.division===context.division)&&(!context.city||r.city===context.city));
+  // Division-scoped plans (boosts, expansions) act through the division-wide production multiplier, so they
+  // are valued against every city's profit even though the purchase happens in one city.
+  const cityScoped=context.city&&context.scope!=='division';
+  const scoped=rows.filter(r=>(!context.division||r.division===context.division)&&(!cityScoped||r.city===context.city));
   const measured=scoped.reduce((sum,r)=>sum+r.profitPerSecond,0);
   const base=measured>0?measured:reference>0?reference/Math.max(1,rows.length):1;
   let factor=1;
@@ -423,7 +450,7 @@ export function scoreCorporationGrowth(plans,market){
    },0)/total;
   }
   if(factor===0&&['production','storage'].includes(kind)&&!(plan.priority>0))return [];
-  return [{...plan,score:plan.score*base*factor,growthBasis:measured>0?(context.city?'Estimated city contribution with estimated marginal benefit':'Observed division profit with estimated marginal benefit'):'Comparable heuristic with observed bottleneck',profitPerSecond:measured,bottleneckFactor:factor}];
+  return [{...plan,score:plan.score*base*factor,growthBasis:measured>0?(cityScoped?'Estimated city contribution with estimated marginal benefit':'Observed division profit with estimated marginal benefit'):'Comparable heuristic with observed bottleneck',profitPerSecond:measured,bottleneckFactor:factor}];
  });
 }
 

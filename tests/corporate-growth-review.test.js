@@ -35,7 +35,7 @@ test('three weak sales cycles defer production but retain sales improvements and
 test('executed expansion requires full package funds and repairs existing sites first',()=>{
  const body=source.slice(source.indexOf('  const expand = '),source.indexOf('  const createDivision = '));
  let cash=6e9,warehouses=new Set(['A']),cities=['A'],plans=[];
- const ctx={constants:{},reserve:1e8,hasUnlock:()=>true,funds:()=>cash,safe:(_s,fn)=>fn(),capitalPurchase:(...args)=>plans.push(args),c:{getDivision:()=>({cities}),hasWarehouse:(_d,city)=>warehouses.has(city),expandCity:(_d,city)=>cities.push(city),purchaseWarehouse:(_d,city)=>warehouses.add(city)}};
+ const ctx={constants:{},reserve:1e8,hasUnlock:()=>true,funds:()=>cash,expansionGain:n=>1/n,cityBoostValue:()=>0,safe:(_s,fn)=>fn(),capitalPurchase:(...args)=>plans.push(args),c:{getDivision:()=>({cities}),hasWarehouse:(_d,city)=>warehouses.has(city),expandCity:(_d,city)=>cities.push(city),purchaseWarehouse:(_d,city)=>warehouses.add(city)}};
  vm.createContext(ctx);vm.runInContext(body+';globalThis.expandSite=expand;',ctx);
  ctx.expandSite('D','B');assert.equal(plans.length,1);assert.equal(plans[0][2](),false);assert.deepEqual(cities,['A']);plans=[];
  cash=20e9;warehouses.clear();ctx.expandSite('D','B');assert.equal(plans.length,0);

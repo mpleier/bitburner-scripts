@@ -8,7 +8,7 @@ import {registerAutomation,automationHeartbeat,maintenanceRequested} from './run
 import {achievementActionAllowed} from './achievement-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
-import { corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
+import { divisionBoostGain,expansionGain,corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
 import { investmentQuietHold, researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
@@ -244,13 +244,20 @@ export async function main(ns) {
     return null;
   };
 
+  // Average market value of the boost stock an existing city holds: a new city needs about as much to pull its weight.
+  const cityBoostValue=(division,list)=>{
+    let total=0,count=0;
+    for(const city of list||[]){let value=0;for(const name of ['Real Estate','Hardware','Robots','AI Cores']){const m=safe('Read boost value',()=>c.getMaterial(division,city,name));value+=(Number(m?.stored)||0)*(Number(m?.marketPrice)||0);}total+=value;count++;}
+    return count?total/count:0;
+  };
   const expand = (division, city) => {
     const d = safe(`Read division ${division}`, () => c.getDivision(division));
     if (!d || d.cities.includes(city) || !hasUnlock('Warehouse API')) return;
     // Finish existing sites before committing another office-only expansion.
     if(d.cities.some(location=>safe('Expansion prerequisite warehouse',()=>c.hasWarehouse(division,location))!==true))return;
-    // An understaffed office is a stronger growth lever than another empty city.
-    if(typeof officesUnderstaffed==='function'&&officesUnderstaffed())return;
+    // No understaffed-office gate: a new city adds a whole term to the division-wide production multiplier, so it
+    // competes on score. In BN6.2 a sixth Agri city (+~20% output everywhere for ~$12b) waited behind 3-4 person
+    // offices whose next +3 added ~4% of division output for $4.4b.
     const officeCost=Number(constants.officeInitialCost)||4e9,warehouseCost=Number(constants.warehouseInitialCost)||5e9;
     const packageCost=officeCost+warehouseCost+20e6;
     capitalPurchase(`Expand ${division} to ${city}`,packageCost,()=>{
@@ -260,7 +267,7 @@ export async function main(ns) {
       c.expandCity(division,city);
       if(!c.hasWarehouse(division,city))c.purchaseWarehouse(division,city);
       return true;
-    },1/packageCost,1);
+    },expansionGain(d.cities.length)/(packageCost+cityBoostValue(division,d.cities)),d.cities.length<=1?1:0,0,{kind:'production',division,city,scope:'division'});
   };
   const createDivision = (industry, division) => {
     if (hasDivision(division)) return true;
@@ -919,12 +926,14 @@ export async function main(ns) {
     const spend = Math.max(0, Math.min(boostBudget, total, funds() - reserve));
     const scale = total > spend ? spend / total : 1;
     const committed=total*scale;
-    const benefit=Math.expm1(Math.min(20,.73*plan.reduce((sum,p)=>sum+p.factor*Math.log((1+.002*(p.stored+p.need*scale))/(1+.002*p.stored)),0)));
+    // Value the stock through the division-wide multiplier: these boosts raise output in every city.
+    const factorsByName=Object.fromEntries(materials.map(b=>[b.name,b.factor]));
+    const benefit=divisionBoostGain({before:Object.fromEntries(plan.map(p=>[p.name,p.stored])),after:Object.fromEntries(plan.map(p=>[p.name,p.stored+p.need*scale])),factors:factorsByName,divisionMult:divisionInfo?.productionMult});
     boostBudget-=committed;
     capitalPurchase('Boost inventory '+division+'/'+city,committed,()=>{
       for(const p of plan)if(!attempt('Set boost order',()=>c.buyMaterial(division,city,p.name,p.need*scale/cycleSeconds))){clearBoostRates(division,city);return false;}
       reserve+=committed;return true;
-    },benefit/Math.max(1,committed),0,committed,{kind:'production',division,city});
+    },benefit/Math.max(1,committed),0,committed,{kind:'production',division,city,scope:'division'});
 
   };
 

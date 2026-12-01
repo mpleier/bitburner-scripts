@@ -362,8 +362,11 @@ async function mainLoop(ns) {
         // Try to narrow down the cities we wish to work in to the ones with no chaos penalties
         let acceptableCities = cityNames.filter(city => chaosByCity[city] <= options['chaos-recovery-threshold']);
         // Pick the city (within chaos thresholds) with the highest population to maximize success chance.
-        // If no city is within thresholds, the largest population city will be picked regardless of chaos
-        [goToCity, population] = getMaxKeyValue(populationByCity, acceptableCities.length > 0 ? acceptableCities : cityNames);
+        // If no city is within thresholds, stay among the least chaotic ones: picking by population alone moved BN6.2
+        // from Aevum (chaos 79) to Chongqing (chaos 12.6m, 2% Assassination) for a 1% larger population.
+        const leastChaos = Math.min(...cityNames.map(city => chaosByCity[city]).filter(Number.isFinite));
+        const calmest = cityNames.filter(city => chaosByCity[city] <= Math.max(leastChaos * 2, options['chaos-recovery-threshold']));
+        [goToCity, population] = getMaxKeyValue(populationByCity, acceptableCities.length > 0 ? acceptableCities : calmest.length > 0 ? calmest : cityNames);
         travelReason = `Highest population (${formatNumberShort(population)}) city, with chaos ${chaosByCity[goToCity].toFixed(1)}` +
             (acceptableCities.length == 0 ? ` (all cities above chaos threshold of ${options['chaos-recovery-threshold']})` : '');
     }

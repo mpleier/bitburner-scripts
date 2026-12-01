@@ -113,6 +113,36 @@ function evaluateGoMove(board,x,y,a,neighbors) {
  return {captured,liberties:liberties.size,size:ownSize,saved:liberties.size>=2?saved:0};
 }
 
+/**
+ * Rescue a large friendly group in atari that no legal move can save, with a single-point cheat: repairOfflineNode on
+ * an adjacent offline node ('#') or removeRouter on an adjacent enemy router ('O'). Either turns that point into a
+ * liberty. The game also offers these cheats (src/Go/effects/netscriptGoImplementation.ts); go.js only used
+ * playTwoMoves. Prefers the point touching the most of the group's stones, then a repair (no enemy router lost is
+ * needed). @returns {{type:'repairOfflineNode'|'removeRouter', coords:[number,number], value:number, msg:string}|null}
+ */
+export function goRescueCheat(board,analysis,outcomes,{minStones=4}={}){
+ const a=analysis?.board===board&&analysis.signature===board.join('/')?analysis:analyzeGoBoard(board),size=a.size,neighbors=goNeighborTable(size);
+ let best=null;
+ for(const group of a.groups){
+  if(group.color!=='X'||group.liberties.size!==1||group.stones.length<minStones)continue;
+  const [lib]=group.liberties,lx=Math.floor(lib/size),ly=lib%size,outcome=outcomes?.get?.(lx+','+ly);
+  if(outcome&&outcome.liberties>=2)continue; // a normal move saves it
+  const touches=new Map();
+  for(const [x,y] of group.stones)for(let n=(x*size+y)*4;n<(x*size+y)*4+4;n++){
+   const k=neighbors[n];if(k<0)continue;const cell=board[Math.floor(k/size)][k%size];
+   if(cell==='#'||cell==='O')touches.set(k,(touches.get(k)||0)+1);
+  }
+  for(const [k,count] of touches){
+   const x=Math.floor(k/size),y=k%size,type=board[x][y]==='#'?'repairOfflineNode':'removeRouter';
+   const rank=[group.stones.length,count,type==='repairOfflineNode'?1:0];
+   const better=!best||(()=>{for(let i=0;i<rank.length;i++)if(rank[i]!==best.rank[i])return rank[i]>best.rank[i];return false;})();
+   if(better)
+    best={type,coords:[x,y],value:group.stones.length,rank,msg:`Rescue cheat (${type}) for a ${group.stones.length}-stone group in atari`};
+  }
+ }
+ if(!best)return null;
+ const {rank,...move}=best;return move;
+}
 export function goTacticalMove(board,valid,outcomes,random=Math.random) {
  let bestScore=0,best=[];
  for(let x=0;x<board.length;x++)for(let y=0;y<board.length;y++) {

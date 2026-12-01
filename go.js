@@ -17,7 +17,7 @@ import {achievementActionAllowed} from './achievement-policy.js';
 
 import {goProgressionContext,planGoOpponents} from './go-opponent-policy.js';
 import { isScriptPaused } from './automation-control.js';
-import { analyzeGoBoard,goSettledPass,recordGoPerformance,chooseGoEngine,restoreGoEngines,goEngineConfigurations,goProfileBuckets,recordGoInterruptedTime,goBoardObservation,goHistoryMatches,goActionIntervention,goPolicyRevisions, goOpponents, goOptionsError, goCheatsEnabled, validGoPair, shuffleGoMoves, liveGoGoals, attemptGoFailure,goCheatChanceAllowed,validGoBoard,goMoveOutcome,goMoveOutcomes,goTacticalMove,goKomi } from './go-policy.js';
+import { goRescueCheat,analyzeGoBoard,goSettledPass,recordGoPerformance,chooseGoEngine,restoreGoEngines,goEngineConfigurations,goProfileBuckets,recordGoInterruptedTime,goBoardObservation,goHistoryMatches,goActionIntervention,goPolicyRevisions, goOpponents, goOptionsError, goCheatsEnabled, validGoPair, shuffleGoMoves, liveGoGoals, attemptGoFailure,goCheatChanceAllowed,validGoBoard,goMoveOutcome,goMoveOutcomes,goTacticalMove,goKomi } from './go-policy.js';
 import {
     getConfiguration, instanceCount, log, getErrorInfo, getActiveSourceFiles, getNsDataThroughFile, formatTime
 } from './helpers.js'
@@ -192,6 +192,12 @@ export async function main(ns) {
     /** @param {NS} ns @returns {Promise<number>} */
     async function go_cheat_getCheatSuccessChance(ns) {
         return await getNsDataThroughFile(ns, `ns.go.cheat.getCheatSuccessChance()`);
+    }
+    /** Single-point cheat (removeRouter / repairOfflineNode), guarded like playTwoMoves. @param {NS} ns */
+    async function go_cheat_single(ns, method, x, y) {
+        ensurePlaying();assertGoObservation();
+        const result=await measureGoAction('cheat',()=>getNsDataThroughFile(ns, `await (() => {if(!ns.isRunning(ns.args[3])||ns.read("remote-control/paused/go.js.txt").trim()==="true"||(${maintenanceRequested.toString()})(ns)||!(${achievementActionAllowed.toString()})(ns,"go"))return null;const expected=JSON.parse(ns.args[4]||'null');if(expected&&(!(${goHistoryMatches.toString()})(expected,ns.go.getOpponent(),ns.go.getMoveHistory())||ns.go.getCurrentPlayer()!=="Black"))return null;const [method,x,y]=ns.args;if(method!=="removeRouter"&&method!=="repairOfflineNode")return null;return ns.go.cheat[method](x,y);})()`, null, [method,x,y,ns.pid,JSON.stringify(boardIdentity)]));
+        if(!result)assertGoObservation();return result;
     }
     /** @param {NS} ns @param {number} x1 @param {number} y1 @param {number} x2 @param {number} y2
      * @returns {Promise<{type: "move" | "pass" | "gameOver";x: number;y: number;}>} */
@@ -369,6 +375,7 @@ export async function main(ns) {
                     if(searchMode==='play')results=await movePiece(ns,searched.move);}
             }
             if (!results)results=await movePiece(ns,tactical);
+            if (!results && turn >= 3 && cheats) results=await moveCheatRescue(ns,goRescueCheat(board,boardAnalysis,moveOutcomes));
             if (!results && turn < 3)
                 results = await movePiece(ns, getOpeningMove(ns))
 
@@ -1544,6 +1551,22 @@ export async function main(ns) {
             ns.printf("%s  Chance: %.2f%%  Result: %s", attack.msg, chance * 100, results.type);
             let END = performance.now()
             if (logtime) ns.printf("Time: Me: %s  Them: %s", formatTime(ns, mid - START, true), formatTime(ns, END - mid, true))
+            START = performance.now()
+            return results
+        }
+        catch(err) {if(err===stopPlaying||err===boardChanged)throw err;return false;}
+    }
+    /** Rescue a large group in atari with a single-point cheat, under the same success-chance gate as snake eyes. */
+    async function moveCheatRescue(ns, rescue) {
+        if (!rescue?.coords || !cheats) return false
+        const chance = await go_cheat_getCheatSuccessChance(ns);
+        const minChance=goOptions?.['cheat-value-aware']===false?cheatChanceThreshold:
+            Math.min(cheatChanceThreshold,Math.max(0.7,0.95-Math.max(0,(Number(rescue.value)||0)-5)*0.02));
+        if (!goCheatChanceAllowed(chance,minChance)) return false
+        try {
+            const results = await go_cheat_single(ns, rescue.type, ...rescue.coords)
+            if(!results){ensurePlaying();return false;}
+            ns.printf("%s  Chance: %.2f%%  Result: %s", rescue.msg, chance * 100, results.type);
             START = performance.now()
             return results
         }

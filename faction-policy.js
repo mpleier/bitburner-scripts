@@ -186,7 +186,7 @@ export function gangCreationHost(joined=[], preferences={}, skip=[], metadata={}
  * BN6.1 created its gang with Slum Snakes. Combat stats rebuild in minutes, so wait up to `waitMs` (per BitNode) for the
  * preferred host's invitation, then fall back. @returns {{wait:boolean, record:object, remainingMs:number}}
  */
-export function gangFallbackWait(record,{fallbackFrom=null,nodeReset=null,now=Date.now(),waitMs=30*60000}={}){
+export function gangFallbackWait(record,{fallbackFrom=null,nodeReset=null,now=Date.now(),waitMs=60*60000}={}){
  if(!fallbackFrom||!Number.isFinite(nodeReset))return {wait:false,record,remainingMs:0};
  const valid=record?.nodeReset===nodeReset&&record?.host===fallbackFrom&&Number.isFinite(record.startedAt)&&record.startedAt<=now;
  const next=valid?record:{nodeReset,host:fallbackFrom,startedAt:now};

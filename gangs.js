@@ -93,7 +93,9 @@ let purchaseGoal=null,growthFocus='respect',territoryTrend=null,incomeEscape=nul
 const argsSchema = [
     ['manual-task-overrides', '{}'], // Optional JSON member-to-task map. Clear it to resume full automation.
     ['gang-type', 'combat'], // Choose combat or hacking when creating a gang. Does not change an existing gang.
-    ['gang-host-wait-minutes', 30], // Before creating with a fallback host, wait this long for the --gang-faction invitation.
+    ['gang-host-wait-minutes', 60], // Before creating with a fallback host, wait this long for the --gang-faction invitation.
+    // 60, not 30: BN6.3 reached the karma target 30 min after an augmentation install had dropped Speakers for the Dead;
+    // re-earning 300 str/def/agi at the gym needed ~20-30 min. The host is fixed for the whole BitNode.
     ['gang-faction', 'Speakers for the Dead'], // Default host: strongest territory advantage in the current rival layout.
     ['gang-skip', []], // Factions that must not be used as a gang host.
 

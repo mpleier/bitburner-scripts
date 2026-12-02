@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gangFallbackWait, gangCreationHost} from '../faction-policy.js';
 
-test('a fallback host waits up to 30 minutes per BitNode for the preferred invitation', () => {
- const t0 = 1e12, opts = {fallbackFrom: 'Speakers for the Dead', nodeReset: 5};
+test('a fallback host waits up to the configured time per BitNode for the preferred invitation', () => {
+ const t0 = 1e12, opts = {fallbackFrom: 'Speakers for the Dead', nodeReset: 5, waitMs: 30 * 60000};
  const first = gangFallbackWait(null, {...opts, now: t0});
  assert.equal(first.wait, true); assert.deepEqual(first.record, {nodeReset: 5, host: 'Speakers for the Dead', startedAt: t0});
  assert.equal(gangFallbackWait(first.record, {...opts, now: t0 + 29 * 60000}).wait, true);
@@ -20,5 +20,5 @@ test('the BN6.3 position (only Slum Snakes joined) is a fallback that now waits'
  const src = readFileSync(new URL('../gangs.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
  const wait = src.indexOf('gangFallbackWait(waitRecord'), create = src.indexOf('ns.gang.createGang(p.host)');
  assert.ok(wait > 0 && create > wait, 'the wait is checked before createGang');
- assert.match(src, /\['gang-host-wait-minutes', 30\]/);
+ assert.match(src, /\['gang-host-wait-minutes', 60\]/);
 });

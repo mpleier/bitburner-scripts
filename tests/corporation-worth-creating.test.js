@@ -66,7 +66,9 @@ test('product and chemical divisions wait for an established, profitable Agricul
  // BN6: one Agriculture city, a loss, $1.5b funds.
  assert.equal(secondaryDivisionReady({...ready, agriCities: 1}), false);
  assert.equal(secondaryDivisionReady({...ready, revenue: 13e3, expenses: 23e3}), false);
- assert.equal(secondaryDivisionReady({...ready, funds: 30e9}), false);
+ // Start cost plus the first city's ~$9b office and warehouse.
+ assert.equal(secondaryDivisionReady({...ready, funds: 30e9}), true);
+ assert.equal(secondaryDivisionReady({...ready, funds: 28e9}), false);
  assert.equal(secondaryDivisionReady({...ready, cost: NaN}), false);
  const m = readFileSync(new URL('../corporation-manager.js', import.meta.url), 'utf8');
  assert.match(m, /!hasDivision\(tobacco\)&&secondaryReady\('Tobacco'\)\)createDivision\('Tobacco',tobacco\)/);

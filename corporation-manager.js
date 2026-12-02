@@ -8,7 +8,7 @@ import {registerAutomation,automationHeartbeat,maintenanceRequested} from './run
 import {achievementActionAllowed} from './achievement-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
-import { divisionBoostGain,expansionGain,corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
+import { divisionBoostGain,expansionGain,corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,secondaryDivisionSavings,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
 import { investmentGrowthBank,investmentQuietHold, researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
@@ -224,7 +224,23 @@ export async function main(ns) {
   // While the next office increment is the gate to city expansion, preserve cash
   // instead of spending it on optional boosts, adverts, products or upgrades.
   const savingWorthwhile = gap => { const info=corp(); return corporationSavingWorthwhile({gap,revenue:info?.revenue,expenses:info?.expenses}); };
+  // The first product division, saved for once Agriculture is complete (see secondaryDivisionSavings).
+  const secondarySetup=()=>(Number(constants.officeInitialCost)||4e9)+(Number(constants.warehouseInitialCost)||5e9);
+  let secondaryCache={at:0,goal:null};
+  const secondaryFundingGoal=()=>{
+    if(Date.now()-secondaryCache.at<1000)return secondaryCache.goal;
+    let goal=null;
+    if(hasDivision(agri)&&!hasDivision(tobacco)){
+      const a=safe('Read Agriculture cities',()=>c.getDivision(agri))?.cities?.length??0,now=corp();
+      const s=secondaryDivisionSavings({agriCities:a,revenue:now?.revenue,expenses:now?.expenses,funds:funds(),reserve,setup:secondarySetup(),cost:safe('Get Tobacco data',()=>c.getIndustryData('Tobacco'))?.startingCost});
+      if(s)goal={kind:'expansion',label:'Create Tobacco division',...s};
+    }
+    secondaryCache={at:Date.now(),goal};
+    return goal;
+  };
   const criticalOfficeFunding = () => {
+    const secondary=secondaryFundingGoal();
+    if(secondary)return secondary;
     if (growthGoal && /^(Expand |Unlock Warehouse API)/.test(growthGoal.label)) {
       const free = Math.max(0, funds() - reserve);
       if (growthGoal.cost > free && savingWorthwhile(growthGoal.cost-free))
@@ -351,7 +367,7 @@ export async function main(ns) {
     if(quotes.length&&line!==lastRungNote){lastRungNote=line;ns.print(line);}
   };
   const advertQueue=new Set(),advertisingCandidates=new Map();
-  const expansionFundingActive=()=>!!growthGoal&&/^(Expand |Unlock Warehouse API)/.test(growthGoal.label)&&savingWorthwhile(growthGoal.cost-Math.max(0,funds()-reserve));
+  const expansionFundingActive=()=>!!secondaryFundingGoal()||!!growthGoal&&/^(Expand |Unlock Warehouse API)/.test(growthGoal.label)&&savingWorthwhile(growthGoal.cost-Math.max(0,funds()-reserve));
   const hireAdVert=division=>{if(expansionFundingActive())return;advertQueue.add(division);};
   const buyAdVert = (division) => {
     if (criticalOfficeFunding()) return;
@@ -1371,7 +1387,7 @@ export async function main(ns) {
       // Plants from Agriculture can supply Tobacco without a Chemical division.
       // Launch the primary product industry as soon as its protected setup is funded.
       const secondaryReady=industry=>{const a=safe('Read Agriculture cities',()=>c.getDivision(agri))?.cities?.length??0,now=corp();
-        return secondaryDivisionReady({agriCities:a,revenue:now?.revenue,expenses:now?.expenses,funds:funds(),reserve,cost:safe(`Get ${industry} data`,()=>c.getIndustryData(industry))?.startingCost});};
+        return secondaryDivisionReady({agriCities:a,revenue:now?.revenue,expenses:now?.expenses,funds:funds(),reserve,setup:secondarySetup(),cost:safe(`Get ${industry} data`,()=>c.getIndustryData(industry))?.startingCost});};
       if(hasDivision(agri)&&!hasDivision(tobacco)&&secondaryReady('Tobacco'))createDivision('Tobacco',tobacco);
       if(hasDivision(agri)&&!hasDivision(chem)&&secondaryReady('Chemical'))createDivision('Chemical',chem);
       if (hasDivision(chem)) {
@@ -1520,6 +1536,9 @@ export async function main(ns) {
       const rankedGrowth=[...pricedGrowth,...groupPlans];
       const foundationWaits=growthDecisions.filter(d=>d.state==='budget-wait').map(d=>({label:d.label,cost:d.cost,priority:2,score:1/Math.max(1,d.cost)}));
       growthGoal=corporationFundingGoal([...foundationWaits,...rankedGrowth],{...info,funds:funds()},reserve,growthBank,{enabled:growthPriority});
+      // Hold the free cash for the product division ahead of any ranked plan while it is being saved for.
+      const secondaryGoal=secondaryFundingGoal();
+      if(secondaryGoal)growthGoal={label:secondaryGoal.label,cost:secondaryGoal.cost,cashGap:secondaryGoal.gap,protect:true,amount:Math.min(growthBank,secondaryGoal.amount,secondaryGoal.cost)};
       if(growthGoal&&quoteCorporateHashes(growthGoal))growthGoal={...growthGoal,protect:true,amount:Math.min(growthBank,Math.max(0,funds()-reserve),growthGoal.cost),hashFunded:true};
       const growth=executeCorporationGrowth(rankedGrowth,growthBank,funds,()=>reserve,canSpendCapital,{hold:growthGoal});growthBank=growth.remaining;growthDecisions.push(...growth.decisions);noteValuationSpend(growth.decisions);
       manageHacknetServers();

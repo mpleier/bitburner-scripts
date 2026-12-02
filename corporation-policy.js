@@ -365,11 +365,22 @@ export function corporationResearchGoal({laboratory=false,ta1=false,ta2=false,po
 /** Core launches may use retained unallocated cash, but keep setup money and the operating reserve. */
 /** A product or chemical division only pays once Agriculture is established. Created early it ran in one city with
  *  no money for a product: BN6's Tobacco cost $16.7k per cycle and earned nothing, turning a profitable Agriculture
- *  into a $10k/s loss. Require Agriculture in every city, a positive corporate profit and the start cost plus a
- *  $20b setup (offices, warehouses and the first product) in free funds. */
-export function secondaryDivisionReady({agriCities=0,revenue=0,expenses=0,funds=0,reserve=0,cost=NaN,cities=6,setup=20e9}={}){
- if(![agriCities,revenue,expenses,funds,reserve,cost].every(Number.isFinite)||cost<=0)return false;
+ *  into a $10k/s loss. Require Agriculture in every city, a positive corporate profit and the start cost plus the
+ *  first city's office and warehouse (~$9b) in free funds. A $20b cushion kept BN6.3 Agri-only: $40b at ~$2m/s. */
+export function secondaryDivisionReady({agriCities=0,revenue=0,expenses=0,funds=0,reserve=0,cost=NaN,cities=6,setup=9e9}={}){
+ if(![agriCities,revenue,expenses,funds,reserve,cost,setup].every(Number.isFinite)||cost<=0)return false;
  return agriCities>=cities&&revenue>expenses&&funds-reserve>=cost+setup;
+}
+/** Once Agriculture is complete and profitable, the product division is a protected savings goal: nothing ranked it,
+ *  so BN6.3 profit went into $1.5b Agri offices forever and the product code never ran. One-time step to a new income
+ *  source, so the horizon is longer than the general one-hour rule. Returns null when not saving (not eligible,
+ *  already affordable, or too far away). */
+export function secondaryDivisionSavings({agriCities=0,revenue=0,expenses=0,funds=0,reserve=0,cost=NaN,cities=6,setup=9e9,horizonSeconds=6*3600}={}){
+ if(![agriCities,revenue,expenses,funds,reserve,cost,setup].every(Number.isFinite)||cost<=0)return null;
+ if(agriCities<cities||!(revenue>expenses))return null;
+ const need=cost+setup,free=Math.max(0,funds-reserve),gap=need-free;
+ if(gap<=0||!corporationSavingWorthwhile({gap,revenue,expenses,horizonSeconds}))return null;
+ return {cost:need,gap,amount:free};
 }
 export function corporationCoreFunding(funds,reserve,cost,bank,setup=5e9){
  if(![funds,reserve,cost,bank,setup].every(Number.isFinite)||funds<0||reserve<0||cost<=0||setup<0)return {ready:false,budget:0};

@@ -26,5 +26,7 @@ test('without an offline node it removes an adjacent enemy router; small or sava
 test('go.js calls the rescue cheat behind the cheat-chance gate', () => {
  const src = readFileSync(new URL('../go.js', import.meta.url), 'utf8');
  assert.match(src, /results=await moveCheatRescue\(ns,goRescueCheat\(board,boardAnalysis,moveOutcomes\)\)/);
- assert.match(src, /if\(method!=="removeRouter"&&method!=="repairOfflineNode"\)return null;return ns\.go\.cheat\[method\]\(x,y\)/);
+ // Static calls: a computed ns.go.cheat[method] escapes the game's RAM analysis and the worker is killed.
+ assert.match(src, /method==="removeRouter"\?ns\.go\.cheat\.removeRouter\(x,y\):method==="repairOfflineNode"\?ns\.go\.cheat\.repairOfflineNode\(x,y\):null/);
+ assert.doesNotMatch(src, /ns\.go\.cheat\[/);
 });

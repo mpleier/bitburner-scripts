@@ -193,10 +193,12 @@ export async function main(ns) {
     async function go_cheat_getCheatSuccessChance(ns) {
         return await getNsDataThroughFile(ns, `ns.go.cheat.getCheatSuccessChance()`);
     }
-    /** Single-point cheat (removeRouter / repairOfflineNode), guarded like playTwoMoves. @param {NS} ns */
+    /** Single-point cheat (removeRouter / repairOfflineNode), guarded like playTwoMoves. Both calls are written out:
+     *  a computed cheat[method] lookup hid them from the static RAM check, so the game killed the worker for exceeding its RAM
+     *  ("Temporary query ... ended without a result"). @param {NS} ns */
     async function go_cheat_single(ns, method, x, y) {
         ensurePlaying();assertGoObservation();
-        const result=await measureGoAction('cheat',()=>getNsDataThroughFile(ns, `await (() => {if(!ns.isRunning(ns.args[3])||ns.read("remote-control/paused/go.js.txt").trim()==="true"||(${maintenanceRequested.toString()})(ns)||!(${achievementActionAllowed.toString()})(ns,"go"))return null;const expected=JSON.parse(ns.args[4]||'null');if(expected&&(!(${goHistoryMatches.toString()})(expected,ns.go.getOpponent(),ns.go.getMoveHistory())||ns.go.getCurrentPlayer()!=="Black"))return null;const [method,x,y]=ns.args;if(method!=="removeRouter"&&method!=="repairOfflineNode")return null;return ns.go.cheat[method](x,y);})()`, null, [method,x,y,ns.pid,JSON.stringify(boardIdentity)]));
+        const result=await measureGoAction('cheat',()=>getNsDataThroughFile(ns, `await (() => {if(!ns.isRunning(ns.args[3])||ns.read("remote-control/paused/go.js.txt").trim()==="true"||(${maintenanceRequested.toString()})(ns)||!(${achievementActionAllowed.toString()})(ns,"go"))return null;const expected=JSON.parse(ns.args[4]||'null');if(expected&&(!(${goHistoryMatches.toString()})(expected,ns.go.getOpponent(),ns.go.getMoveHistory())||ns.go.getCurrentPlayer()!=="Black"))return null;const [method,x,y]=ns.args;return method==="removeRouter"?ns.go.cheat.removeRouter(x,y):method==="repairOfflineNode"?ns.go.cheat.repairOfflineNode(x,y):null;})()`, null, [method,x,y,ns.pid,JSON.stringify(boardIdentity)]));
         if(!result)assertGoObservation();return result;
     }
     /** @param {NS} ns @param {number} x1 @param {number} y1 @param {number} x2 @param {number} y2

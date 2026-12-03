@@ -41,3 +41,18 @@ export function stanekLayoutDimensions(actualWidth,actualHeight,forcedWidth,forc
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>actualWidth||height>actualHeight)return null;
  return {width,height};
 }
+/** What the Stanek layout should serve. Combat while the route is Bladeburner or a combat gang is still being earned
+ *  (its host needs 300 combat); crime success as well while karma is short of the -54k gang requirement. */
+export function stanekLayoutFocus({route=null,sf2=false,inGang=false,karma=0,gangType='combat'}={}){
+ const earningGang=!!sf2&&!inGang&&gangType==='combat';
+ if(earningGang&&Number(karma)>-54000)return 'combat-crime';
+ if(route==='bladeburner'||earningGang)return 'combat';
+ return 'hacking';
+}
+/** Re-lay a populated grid only when nothing charged would be lost (charges clear on every augmentation install) and the
+ *  optimized layout is clearly better for the current focus. */
+export function stanekRelayoutWorthwhile(active,{currentScore,candidateScore,margin=1.25}={}){
+ if(!Array.isArray(active)||!active.length)return false;
+ if(active.some(f=>Number(f?.id)<100&&Number(f?.numCharge)>0))return false;
+ return Number.isFinite(candidateScore)&&candidateScore>0&&(!Number.isFinite(currentScore)||candidateScore>=currentScore*margin);
+}

@@ -53,7 +53,8 @@ export async function main(ns) {
     let initialFragments;
     try { initialFragments = await getActiveFragments(ns); }
     catch (error) { return ns.tprint("Stanek charging unavailable: install Stanek's Gift - Genesis first. "+String(error)); }
-    if (initialFragments.length == 0) {
+    // An empty grid, or an uncharged one right after an augmentation install: the helper places or re-lays it.
+    if (initialFragments.length == 0 || initialFragments.every(f => f.id >= 100 || !(f.numCharge > 0))) {
         // Try to run our helper script to set up the grid
         const pid = ns.run(getFilePath('stanek.js.create.js'));
         if (pid) { chargeChildren.add(pid); try { await waitForProcessToComplete(ns, pid); } finally { chargeChildren.delete(pid); } }

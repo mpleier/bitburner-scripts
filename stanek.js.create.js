@@ -1,7 +1,8 @@
 import { optimizeLayout, layoutScore } from './stanek-optimizer.js';
 import { isScriptPaused } from './automation-control.js';
 import { maintenanceRequested } from './runtime-policy.js';
-import { selectStanekLayout, stanekLayoutDimensions } from './stanek-policy.js';
+import { selectStanekLayout, stanekLayoutDimensions, stanekLayoutFocus, stanekRelayoutWorthwhile } from './stanek-policy.js';
+import { gangHostPreferences, planGangHost } from './faction-policy.js';
 import { log, getConfiguration, getNsDataThroughFile } from './helpers.js'
 
 const argsSchema = [
@@ -20,12 +21,12 @@ export async function main(ns) {
     if (!options || isScriptPaused(ns,ns.getScriptName()) || isScriptPaused(ns,"stanek.js") || maintenanceRequested(ns)) return;
     try {
 
-    // Check if stanek was previously placed
-    if (!options['clear']) {
-        const fragments = await getNsDataThroughFile(ns, 'ns.stanek.activeFragments()');
-        if (fragments.length > 0)
-            return log(ns, `WARNING: Nothing to do, you've already populated Stanek's Gift. Exiting...`, false);
-    }
+    // A populated grid is kept unless it is uncharged (right after an augmentation install) and a layout for the
+    // node's current focus scores clearly better; see the check below.
+    const placed = options['clear'] ? [] : await getNsDataThroughFile(ns, 'ns.stanek.activeFragments()');
+    if (placed.length > 0 && placed.some(f => f.id < 100 && f.numCharge > 0))
+        return log(ns, `WARNING: Nothing to do, you've already populated and charged Stanek's Gift. Exiting...`, false);
+    const focus = await stanekFocus(ns);
 
     // Find the saved layout that best matches
     const actualWidth = await getNsDataThroughFile(ns, 'ns.stanek.giftWidth()');
@@ -34,24 +35,33 @@ export async function main(ns) {
     if (!dimensions) return log(ns,'Invalid forced Stanek dimensions; preserving the current grid.',true,'warning');
     const {width,height} = dimensions;
     const bitnodeN = ns.getResetInfo().currentNode;
-    let bestLayout = selectStanekLayout(layouts, width, height, bitnodeN);
+    let bestLayout = focus === 'hacking' ? selectStanekLayout(layouts, width, height, bitnodeN) : null; // Saved layouts are hacking layouts
     const definitions=await getNsDataThroughFile(ns,'ns.stanek.fragmentDefinitions()');
     let candidate;try{candidate=JSON.parse(ns.read('tasks/stanek-layout.json'));}catch{}
-    if(candidate?.version!==1||candidate.width!==width||candidate.height!==height||candidate.node!==bitnodeN||!Array.isArray(candidate.fragments)||!candidate.fragments.length||!Number.isFinite(layoutScore(candidate.fragments,definitions,width,height,bitnodeN))) {
-        candidate=await optimizeLayout(definitions,width,height,bitnodeN,()=>ns.sleep(0));
+    if(candidate?.version!==1||candidate.width!==width||candidate.height!==height||candidate.node!==bitnodeN||(candidate.focus??'hacking')!==focus||!Array.isArray(candidate.fragments)||!candidate.fragments.length||!Number.isFinite(layoutScore(candidate.fragments,definitions,width,height,bitnodeN))) {
+        candidate=await optimizeLayout(definitions,width,height,bitnodeN,()=>ns.sleep(0),40,focus);
         await ns.write('tasks/stanek-layout.json',JSON.stringify(candidate),'w');
     }
-    const savedScore=bestLayout?layoutScore(bestLayout.fragments,definitions,width,height,bitnodeN):-Infinity;
+    const savedScore=bestLayout?layoutScore(bestLayout.fragments,definitions,width,height,bitnodeN,focus):-Infinity;
     if(!Number.isFinite(savedScore))bestLayout=null;
-    const optimizedScore=layoutScore(candidate.fragments,definitions,width,height,bitnodeN);
+    const optimizedScore=layoutScore(candidate.fragments,definitions,width,height,bitnodeN,focus);
     if(candidate.fragments.length&&Number.isFinite(optimizedScore)&&optimizedScore>savedScore)bestLayout=candidate;
     if (!bestLayout) return log(ns, `No saved Stanek layout fits ${width}x${height}; preserving the existing grid.`, true, 'warning');
+    let clear=options['clear'];
+    if(placed.length>0){
+        const currentScore=layoutScore(placed.map(f=>({id:f.id,x:f.x,y:f.y,rotation:f.rotation})),definitions,width,height,bitnodeN,focus);
+        const nextScore=layoutScore(bestLayout.fragments,definitions,width,height,bitnodeN,focus);
+        if(!stanekRelayoutWorthwhile(placed,{currentScore,candidateScore:nextScore}))
+            return log(ns, `INFO: Keeping the current Stanek layout (${focus} score ${Number(currentScore).toFixed(1)} vs ${nextScore.toFixed(1)}).`, false);
+        log(ns, `INFO: Re-laying uncharged Stanek grid for ${focus} (score ${Number(currentScore).toFixed(1)} -> ${nextScore.toFixed(1)}).`, false, 'info');
+        clear=true;
+    }
     log(ns, `Best layout found for current Stanek grid dimentions (height: ${height} width: ${width}) ` +
         `has height: ${bestLayout.height} width: ${bestLayout.width} fragments: ${bestLayout.fragments.length}`);
 
     if(isScriptPaused(ns,ns.getScriptName()) || isScriptPaused(ns,'stanek.js') || maintenanceRequested(ns))return;
     // Clear any prior layout if enabled
-    if (options['clear']) {
+    if (clear) {
         await getNsDataThroughFile(ns, 'ns.stanek.clearGift() || true', '/Temp/stanek-clearGift.txt');
         log(ns, 'Cleared any existing stanek layout.');
     }
@@ -284,3 +294,13 @@ const alternativeLayouts = [
         ]
     }
 ]
+
+/** The node's current Stanek focus from the route plan and gang state (see stanekLayoutFocus). @param {NS} ns */
+async function stanekFocus(ns) {
+    let route=null;
+    try{const p=JSON.parse(ns.read('tasks/node-route-plan.json'));if(p.nodeReset===ns.getResetInfo().lastNodeReset)route=p.selected??null;}catch{}
+    let state={sf2:false,inGang:false,karma:0};
+    try{state=await getNsDataThroughFile(ns,'(()=>{const r=ns.getResetInfo(),sf2=r.currentNode===2||r.ownedSF.has(2);return {sf2,inGang:sf2&&ns.gang.inGang(),karma:ns.getPlayer().karma};})()','/Temp/stanek-focus-state.txt');}catch{}
+    const prefs=gangHostPreferences(ns),gangType=prefs.error?'combat':planGangHost([],prefs).type;
+    return stanekLayoutFocus({route,...state,gangType});
+}

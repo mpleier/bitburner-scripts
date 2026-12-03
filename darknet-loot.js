@@ -1,4 +1,4 @@
-import {phishingReportFile,recordPhishingAttempt} from './darknet-throughput-policy.js';
+import {phishingReportFile,recordPhishingAttempt,PHISH_GATE_PORT,PHISH_CACHE_PORT,phishingCacheGateWait} from './darknet-throughput-policy.js';
 import {cacheContextFile,cacheRewardReset} from './darknet-reward-policy.js';
 /**
  * Phishing helper for a darknet server: runs phishing attacks for money and charisma. Kept apart from the scout so
@@ -20,17 +20,23 @@ export async function main(ns) {
     try{await ns.write(phishingReportFile(self),JSON.stringify(metrics),'w');lastReport=Date.now();}catch(error){ns.print('Phishing report deferred: '+String(error));}
   };
   const record=(result,started)=>{try{metrics=recordPhishingAttempt(metrics,result,{host:self,pid:ns.pid,threads,reset:cacheRewardReset(ns.read(cacheContextFile)),started,at:Date.now()});}catch{/* No current reset context: do not publish mixed-reset counts. */}};
+  let attemptMs=5000;
   while (true) {
+    // Leave the next phishing cache to a harder host (more Karma when opened); see phishingCacheGateWait.
+    let gate=null,lastCacheAt=NaN;try{gate=JSON.parse(ns.peek(PHISH_GATE_PORT));lastCacheAt=Number(ns.peek(PHISH_CACHE_PORT));}catch{/* No gate: phish freely. */}
+    const hold=phishingCacheGateWait({self,gate,lastCacheAt,now:Date.now(),attemptMs});
+    if(hold>0){await ns.sleep(hold);continue;}
     try {
       // Caches are opened by darknet-cache.js, which the scout starts whenever this host holds a .cache. Keeping
       // openCache here cost 2 GB of this file's static RAM per thread — a third of a 16 GB host's spare RAM —
       // and a second copy of a job the thin opener already does.
       // Most attempts fail (code 455); only report the ones that pay out.
       const started=Date.now();let result;
-      try{result=await ns.dnet.phishingAttack();record(result,started);}
+      try{result=await ns.dnet.phishingAttack();record(result,started);attemptMs=Math.max(200,Date.now()-started);}
       catch(error){record(null,started);await publish();throw error;}
       await publish();
       if (result?.success) ns.print(`Phishing succeeded: ${result.message ?? "reward received"}`);
+      if (result?.success&&/cache file/i.test(String(result.message))) { ns.clearPort(PHISH_CACHE_PORT); ns.writePort(PHISH_CACHE_PORT, String(Date.now())); }
     } catch (error) {
       ns.print(`Loot helper recovered: ${String(error)}`);
       await ns.sleep(5_000);

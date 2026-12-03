@@ -111,3 +111,26 @@ export async function clearLootYield(ns,reason){
 export function solverProgressFingerprint(state){
  return JSON.stringify(state,(key,value)=>['checkpointAt','mazeProgressAt','labReports','labPath'].includes(key)?undefined:typeof value==='bigint'?{$dnet:'bigint',v:String(value)}:value instanceof Set?{$dnet:'set',v:[...value]}:value instanceof Map?{$dnet:'map',v:[...value]}:value);
 }
+/** Phishing caches (src/DarkNet/effects/phishing.ts) are limited to one per 3 minutes network-wide, land on whichever
+ *  host's attempt first succeeds after the cooldown, and cost Karma by that host's difficulty + 1 when opened
+ *  (effects/cacheFiles.ts). BN14 caches averaged ~7 Karma while difficulty-17/18 hosts were phishing. Ports are
+ *  global and free: the manager publishes the hardest phishing hosts on PHISH_GATE_PORT; a worker that finds a phishing
+ *  cache records the time on PHISH_CACHE_PORT. */
+export const PHISH_GATE_PORT=41,PHISH_CACHE_PORT=42,PHISH_CACHE_COOLDOWN_MS=180000;
+/** The `count` hardest hosts with a fresh, live phishing report. */
+export function phishingCacheHosts(reports,{now=Date.now(),count=3,maxAgeMs=90000}={}){
+ return (Array.isArray(reports)?reports:[]).filter(r=>r?.live&&typeof r.host==='string'&&Number.isFinite(r.difficulty)&&Number.isFinite(r.at)&&r.at<=now&&now-r.at<=maxAgeMs&&
+  r.phishing?.version===1&&r.phishing.host===r.host&&Number.isFinite(r.phishing.at)&&now-r.phishing.at<=maxAgeMs)
+  .sort((a,b)=>b.difficulty-a.difficulty||(Number(b.phishing.threads)||0)-(Number(a.phishing.threads)||0)||a.host.localeCompare(b.host))
+  .slice(0,count).map(r=>r.host);
+}
+/** How long a non-selected host should hold off so a selected (harder) host takes the next phishing cache. Holds only
+ *  while an attempt started now would finish inside [cooldown end, cooldown end + grace); a newer cache moves the
+ *  cooldown, and an unknown last cache or a stale gate never holds. */
+export function phishingCacheGateWait({self,gate,lastCacheAt,now=Date.now(),attemptMs=5000,cooldownMs=PHISH_CACHE_COOLDOWN_MS,graceMs=30000,gateMaxAgeMs=120000}={}){
+ if(!gate||gate.version!==1||!Array.isArray(gate.hosts)||!gate.hosts.length||!Number.isFinite(gate.at)||gate.at>now||now-gate.at>gateMaxAgeMs)return 0;
+ if(gate.hosts.includes(self)||!Number.isFinite(lastCacheAt)||lastCacheAt>now)return 0;
+ const due=lastCacheAt+cooldownMs,attempt=Number.isFinite(attemptMs)&&attemptMs>0?attemptMs:5000;
+ if(now+attempt<due||now>=due+graceMs)return 0;
+ return Math.max(100,Math.min(5000,due+graceMs-now));
+}

@@ -134,3 +134,10 @@ export function phishingCacheGateWait({self,gate,lastCacheAt,now=Date.now(),atte
  if(now+attempt<due||now>=due+graceMs)return 0;
  return Math.max(100,Math.min(5000,due+graceMs-now));
 }
+/** Port operations through ns.port (v3.0.2); the top-level ns.peek/clearPort/writePort are deprecated and warn on
+ *  access, so they are touched only when ns.port is missing. */
+export function portOps(ns){
+ const p=ns.port;
+ if(p&&typeof p.peek==='function')return {peek:n=>p.peek(n),clear:n=>p.clear(n),write:(n,v)=>p.write(n,v)};
+ return {peek:n=>ns.peek(n),clear:n=>ns.clearPort(n),write:(n,v)=>ns.writePort(n,v)};
+}

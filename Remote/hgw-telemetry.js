@@ -8,9 +8,11 @@
 
 /** Synchronous port operations make this bounded read/merge/write atomic between JS tasks. */
 export function reportHgwEvent(ns,meta,event,silent) {
- if(meta?.port!==20||typeof ns.getPortHandle!=='function')return false;
+ // ns.port.getHandle (v3.0.2); ns.getPortHandle is deprecated and warns even on a typeof check.
+ const getHandle=typeof ns.port?.getHandle==='function'?n=>ns.port.getHandle(n):typeof ns.getPortHandle==='function'?n=>ns.getPortHandle(n):null;
+ if(meta?.port!==20||!getHandle)return false;
  try {
-  const port=ns.getPortHandle(20),head=port.peek();let data;
+  const port=getHandle(20),head=port.peek();let data;
   if(head!=='NULL PORT DATA'){
    try{data=JSON.parse(head);}catch{return false;}
    if(data?.channel!=='hgw-v1')return false; // Do not consume another user's messages.

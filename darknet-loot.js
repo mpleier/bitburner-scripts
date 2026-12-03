@@ -1,4 +1,4 @@
-import {phishingReportFile,recordPhishingAttempt,PHISH_GATE_PORT,PHISH_CACHE_PORT,phishingCacheGateWait} from './darknet-throughput-policy.js';
+import {phishingReportFile,recordPhishingAttempt,PHISH_GATE_PORT,PHISH_CACHE_PORT,phishingCacheGateWait,portOps} from './darknet-throughput-policy.js';
 import {cacheContextFile,cacheRewardReset} from './darknet-reward-policy.js';
 /**
  * Phishing helper for a darknet server: runs phishing attacks for money and charisma. Kept apart from the scout so
@@ -23,7 +23,7 @@ export async function main(ns) {
   let attemptMs=5000;
   while (true) {
     // Leave the next phishing cache to a harder host (more Karma when opened); see phishingCacheGateWait.
-    let gate=null,lastCacheAt=NaN;try{gate=JSON.parse(ns.peek(PHISH_GATE_PORT));lastCacheAt=Number(ns.peek(PHISH_CACHE_PORT));}catch{/* No gate: phish freely. */}
+    let gate=null,lastCacheAt=NaN;try{const ports=portOps(ns);gate=JSON.parse(ports.peek(PHISH_GATE_PORT));lastCacheAt=Number(ports.peek(PHISH_CACHE_PORT));}catch{/* No gate: phish freely. */}
     const hold=phishingCacheGateWait({self,gate,lastCacheAt,now:Date.now(),attemptMs});
     if(hold>0){await ns.sleep(hold);continue;}
     try {
@@ -36,7 +36,7 @@ export async function main(ns) {
       catch(error){record(null,started);await publish();throw error;}
       await publish();
       if (result?.success) ns.print(`Phishing succeeded: ${result.message ?? "reward received"}`);
-      if (result?.success&&/cache file/i.test(String(result.message))) { ns.clearPort(PHISH_CACHE_PORT); ns.writePort(PHISH_CACHE_PORT, String(Date.now())); }
+      if (result?.success&&/cache file/i.test(String(result.message))) { try{const ports=portOps(ns);ports.clear(PHISH_CACHE_PORT);ports.write(PHISH_CACHE_PORT, String(Date.now()));}catch{/* Advisory. */} }
     } catch (error) {
       ns.print(`Loot helper recovered: ${String(error)}`);
       await ns.sleep(5_000);

@@ -1,6 +1,6 @@
 import {coordinateCharismaGoal,charismaTrainingFile} from './darknet-charisma-policy.js';
 import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery} from './darknet-ram-policy.js';
-import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT} from './darknet-throughput-policy.js';
+import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT,portOps} from './darknet-throughput-policy.js';
 import {createDarknetCredentials} from './darknet-credentials.js';
 import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords} from './darknet-crack-policy.js';
 import {statedPasswordFromLogs} from './darknet-feedback.js';
@@ -319,7 +319,7 @@ export async function main(ns) {
         // Surveys carry phishing; difficulty is on the per-host heartbeats.
         try{const difficulty=new Map(snapshot.heartbeats.map(h=>[h.host,h.difficulty]));const now=Date.now();
           const hosts=phishingCacheHosts(reports.map(r=>({...r,difficulty:Number.isFinite(r.difficulty)?r.difficulty:difficulty.get(r.host)})),{now});
-          ns.clearPort(PHISH_GATE_PORT);if(hosts.length)ns.writePort(PHISH_GATE_PORT,JSON.stringify({version:1,at:now,hosts}));}catch{/* Gate is advisory. */}
+          const ports=portOps(ns);ports.clear(PHISH_GATE_PORT);if(hosts.length)ports.write(PHISH_GATE_PORT,JSON.stringify({version:1,at:now,hosts}));}catch{/* Gate is advisory. */}
         const reset=ns.getResetInfo(),values=await coordinateDarknetDevelopment(ns,reports,reset,snapshot.navigators);
         // Anchors/migration are housekeeping: they wait while the labyrinth still needs the world daemon unlocked.
         if(!labyrinthPending)await coordinateDarknetAnchors(ns,reports,passwords,reset,values);

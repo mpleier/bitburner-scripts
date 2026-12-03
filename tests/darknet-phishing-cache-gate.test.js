@@ -27,11 +27,19 @@ test('other hosts hold only while their attempt would land in the cache window',
 test('loot gates on the ports and records phishing caches; the manager publishes the gate', () => {
  assert.equal(PHISH_GATE_PORT,41);assert.equal(PHISH_CACHE_PORT,42);
  const loot=readFileSync(new URL('../darknet-loot.js',import.meta.url),'utf8');
- assert.match(loot,/lastCacheAt=Number\(ns\.peek\(PHISH_CACHE_PORT\)\);\}catch/);assert.match(loot,/phishingCacheGateWait\(\{self,gate,lastCacheAt,now:Date\.now\(\),attemptMs\}\)/);
- assert.match(loot,/cache file\/i\.test\(String\(result\.message\)\)\) \{ ns\.clearPort\(PHISH_CACHE_PORT\); ns\.writePort\(PHISH_CACHE_PORT/);
+ assert.match(loot,/lastCacheAt=Number\(ports\.peek\(PHISH_CACHE_PORT\)\);\}catch/);assert.match(loot,/phishingCacheGateWait\(\{self,gate,lastCacheAt,now:Date\.now\(\),attemptMs\}\)/);
+ assert.match(loot,/cache file\/i\.test\(String\(result\.message\)\)\) \{ try\{const ports=portOps\(ns\);ports\.clear\(PHISH_CACHE_PORT\);ports\.write\(PHISH_CACHE_PORT/);
  // Surveys carry phishing but not difficulty (BN14: the gate stayed empty); the manager joins heartbeat difficulty.
  const manager=readFileSync(new URL('../darknet-manager.js',import.meta.url),'utf8');
  assert.match(manager,/const difficulty=new Map\(snapshot\.heartbeats\.map\(h=>\[h\.host,h\.difficulty\]\)\)/);
  assert.match(manager,/difficulty:Number\.isFinite\(r\.difficulty\)\?r\.difficulty:difficulty\.get\(r\.host\)/);
- assert.match(manager,/ns\.writePort\(PHISH_GATE_PORT,JSON\.stringify\(\{version:1,at:now,hosts\}\)\)/);
+ assert.match(manager,/ports\.write\(PHISH_GATE_PORT,JSON\.stringify\(\{version:1,at:now,hosts\}\)\)/);
+});
+test('port operations prefer ns.port and never touch the deprecated top-level calls when it exists', async () => {
+ const {portOps}=await import('../darknet-throughput-policy.js');
+ const calls=[];const ns={port:{peek:n=>{calls.push('peek'+n);return 'x';},clear:n=>calls.push('clear'+n),write:(n,v)=>calls.push('write'+n+v)}};
+ for(const k of ['peek','clearPort','writePort'])Object.defineProperty(ns,k,{get(){throw Error('deprecated '+k);}});
+ const p=portOps(ns);assert.equal(p.peek(41),'x');p.clear(42);p.write(42,'1');
+ assert.deepEqual(calls,['peek41','clear42','write421']);
+ const old={peek:()=>'y',clearPort:()=>{},writePort:()=>{}};assert.equal(portOps(old).peek(1),'y');
 });

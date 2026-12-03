@@ -482,3 +482,25 @@ export function bladeburnerBlackOpTraining(dev,{reset,skills,simulacrum=false,no
  stats.sort((a,b)=>skills[a]-skills[b]);
  return {stat:stats[0],target:skills[stats[1]]+margin,blackOp:typeof dev.target==='string'?dev.target:null};
 }
+/** Hold optional augmentation installs while a joined gang host waits for Karma. Karma survives an install, but faction
+ *  membership, kills, stats and hash upgrades do not (src/PersonObjects/Player/PlayerObjectGeneralMethods.ts), so an
+ *  install drops the host: BN14's Speakers for the Dead needs 300 in every combat stat again. A created gang persists
+ *  through installs and its reputation opens the gang faction's augmentations, so the install waits for it, but only
+ *  while measured Karma progress finishes within maxEtaMs. */
+export function gangCreationResetHold({sf2=false,node=0,inGang=false,host=null,karma=0,karmaRate=null,maxEtaMs=12*3600000}={}){
+ if(!sf2||node===2||inGang||typeof host!=='string'||!host)return {hold:false};
+ const remaining=54000+Number(karma);
+ if(!Number.isFinite(remaining))return {hold:false};
+ if(remaining<=0)return {hold:true,etaMs:0,reason:`Gang host ${host} joined and Karma is ready; optional augmentation installs wait for gang creation.`};
+ const etaMs=Number(karmaRate)>0?remaining/Number(karmaRate)*1000:Infinity;
+ if(!(etaMs<=maxEtaMs))return {hold:false,etaMs};
+ return {hold:true,etaMs,reason:`Gang host ${host} joined; optional augmentation installs wait ~${(etaMs/3600000).toFixed(1)} h for the gang (an install drops the host faction).`};
+}
+/** Karma per second (positive while Karma falls) over a sliding window of samples. */
+export function observeKarmaRate(samples,{karma,now=Date.now(),windowMs=15*60000,minSpanMs=5*60000}={}){
+ const kept=(Array.isArray(samples)?samples:[]).filter(s=>Number.isFinite(s?.at)&&Number.isFinite(s?.karma)&&s.at<=now&&now-s.at<=windowMs);
+ if(Number.isFinite(karma))kept.push({at:now,karma});
+ const first=kept[0],last=kept[kept.length-1];
+ const rate=first&&last&&last.at-first.at>=minSpanMs?(first.karma-last.karma)/((last.at-first.at)/1000):null;
+ return {samples:kept.slice(-60),rate};
+}

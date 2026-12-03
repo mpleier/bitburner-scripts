@@ -32,6 +32,7 @@ import { casinoWindfallState, recordCasinoWindfall } from './casino-augmentation
 import { readSleeveMemoryPriority } from './sleeve-memory-priority-policy.js';
 import { ensureStanekFirst } from './stanek-first-policy.js';
 import { isScriptPaused } from './automation-control.js';
+import { gangCreationResetHold, observeKarmaRate, planGangHost, gangHostPreferences } from './faction-policy.js';
 import { planBitNodePriority,rankOptionalBitNodes,recordBitNodeRun,bitNodeHistoryFile,restrictedBitNodeRun } from './bitnode-priority.js';
 import { activityBusy, ramReserveFile, activityGuard } from './activity-coordination.js';
 import { beginTransition, endTransition, bitNodeVictory, bitNodeDeparture, runCompletionHook } from './progression-coordination.js';
@@ -129,6 +130,7 @@ export async function main(ns) {
     const trackedLaunches=new Set(moduleManifest.filter(m=>m.supervised||m.priority).map(m=>m.script));
     let options; // The options used at construction time
     let playerInGang = false, rushGang = false; // Tells us whether we're should be trying to work towards getting into a gang
+    let karmaSamples = []; // Measured Karma progress for the gang-creation install hold
     let playerInBladeburner = false; // Whether we've joined bladeburner
     let wdHack = (/**@returns{null|number}*/() => null)(); // If the WD server is available (i.e. TRP is installed), caches the required hack level
     let casinoSeedWorkerPid=0,casinoSeedPending=false,lastSeedSleeves=0;
@@ -1981,6 +1983,17 @@ export async function main(ns) {
             reservedPurchase=0;installCountdown=0;installWindowStarted=0;installCountdownResets=0;
             await ns.write('tasks/augmentation-reset-plan.json',JSON.stringify({pending:false,ownerPid:ns.pid,expiresAt:Date.now()+30000}),'w');
             return setStatus(ns,'Red Pill milestone: '+pill.reason+'; optional augmentation resets are held.');
+        }
+
+        // A joined gang host is lost on install; wait for the gang when Karma is measurably close.
+        const karmaObservation=observeKarmaRate(karmaSamples,{karma:Number(player?.karma),now:Date.now()});karmaSamples=karmaObservation.samples;
+        let gangHost=null;if(!playerInGang&&unlockedSFs[2])try{gangHost=planGangHost(player?.factions||[],gangHostPreferences(ns)).host;}catch{}
+        const gangHold=gangCreationResetHold({sf2:!!unlockedSFs[2],node:resetInfo.currentNode,inGang:playerInGang,host:gangHost,karma:Number(player?.karma),karmaRate:karmaObservation.rate});
+        // The Red Pill advances the BitNode itself, so it is the one install that does not wait for the gang.
+        if(gangHold.hold&&!priorityAugmentationReady(['The Red Pill'],facman)) {
+            reservedPurchase=0;installCountdown=0;installWindowStarted=0;installCountdownResets=0;
+            await ns.write('tasks/augmentation-reset-plan.json',JSON.stringify({pending:false,ownerPid:ns.pid,expiresAt:Date.now()+30000}),'w');
+            return setStatus(ns,gangHold.reason);
         }
 
         // Apply after every count/quick-install heuristic, retaining verified progression milestones.

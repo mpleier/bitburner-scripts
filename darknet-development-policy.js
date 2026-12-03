@@ -1,4 +1,3 @@
-import {phishingCacheHosts,PHISH_GATE_PORT} from './darknet-throughput-policy.js';
 export const anchorValueFile='tasks/dnet-anchor-values.json',mazeLeaseFile='tasks/dnet-maze-leases.json';
 /** Exact cache cash and newly observed neighbours only; phishing text is not priced. */
 export function observeAnchorValue(previous,report,reset,now){
@@ -65,8 +64,6 @@ export async function coordinateDarknetDevelopment(ns,reports,reset,navigators=[
   const attempts=phishingHosts.reduce((sum,p)=>sum+p.attempts,0),successes=phishingHosts.reduce((sum,p)=>sum+p.successes,0),duration=phishingHosts.reduce((sum,p)=>sum+p.durationMs,0);
   ns.print('Phishing observed: '+successes+'/'+attempts+' successful attempts across '+phishingHosts.length+' hosts; '+(attempts?duration/attempts/1000:0).toFixed(1)+' seconds per attempt. Cash amount unavailable.');coordinateDarknetDevelopment.phishingLogAt=now;
  }
- // Hardest phishing hosts take the next network-wide phishing cache (darknet-loot.js holds the others back).
- try{const hosts=phishingCacheHosts(reports,{now});ns.clearPort(PHISH_GATE_PORT);if(hosts.length)ns.writePort(PHISH_GATE_PORT,JSON.stringify({version:1,at:now,hosts}));}catch{/* Gate is advisory. */}
  try{await ns.write('tasks/dnet-phishing-summary.json',JSON.stringify({version:1,at:now,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,hosts:phishingHosts}),'w');}catch{/* Metrics never block exploration. */}
  const warn=error=>{if(now-(coordinateDarknetDevelopment.warningAt??-Infinity)>=60000){ns.print('Dark Net development persistence deferred: '+String(error));coordinateDarknetDevelopment.warningAt=now;}};
  try{await ns.write(anchorValueFile,JSON.stringify({version:1,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,at:now,hosts}),'w');}catch(error){warn(error);}

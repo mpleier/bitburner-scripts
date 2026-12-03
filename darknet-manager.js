@@ -1,6 +1,6 @@
 import {coordinateCharismaGoal,charismaTrainingFile} from './darknet-charisma-policy.js';
 import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery} from './darknet-ram-policy.js';
-import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails} from './darknet-throughput-policy.js';
+import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT} from './darknet-throughput-policy.js';
 import {createDarknetCredentials} from './darknet-credentials.js';
 import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords} from './darknet-crack-policy.js';
 import {statedPasswordFromLogs} from './darknet-feedback.js';
@@ -315,6 +315,11 @@ export async function main(ns) {
       for(const n of snapshot.navigators){const moves=Number.isSafeInteger(n.moves)?n.moves:0,position=Array.isArray(n.coords)?n.coords.join(','):'unknown';const t=n.timing,a=t?.actions?.move,radar=t?.actions?.radar;const speed=a?.count>0&&Number.isFinite(a.ms)?'; '+(a.ms/a.count/1000).toFixed(2)+'s/move, '+(n.threads||1)+' threads, '+((radar?.ms||0)/1000).toFixed(1)+'s radar, '+((t.coordinationMs||0)/1000).toFixed(1)+'s coordination':'';note('navigator:'+n.target,'Maze '+n.target+' on '+n.host+': '+n.phase+'; '+moves+' moves; position '+position+speed+'.');}
       if(!maintenanceRequested(ns)){
         const reports=snapshot.surveys;
+        // Hardest phishing hosts take the next network-wide phishing cache (darknet-loot.js holds the others back).
+        // Surveys carry phishing; difficulty is on the per-host heartbeats.
+        try{const difficulty=new Map(snapshot.heartbeats.map(h=>[h.host,h.difficulty]));const now=Date.now();
+          const hosts=phishingCacheHosts(reports.map(r=>({...r,difficulty:Number.isFinite(r.difficulty)?r.difficulty:difficulty.get(r.host)})),{now});
+          ns.clearPort(PHISH_GATE_PORT);if(hosts.length)ns.writePort(PHISH_GATE_PORT,JSON.stringify({version:1,at:now,hosts}));}catch{/* Gate is advisory. */}
         const reset=ns.getResetInfo(),values=await coordinateDarknetDevelopment(ns,reports,reset,snapshot.navigators);
         // Anchors/migration are housekeeping: they wait while the labyrinth still needs the world daemon unlocked.
         if(!labyrinthPending)await coordinateDarknetAnchors(ns,reports,passwords,reset,values);

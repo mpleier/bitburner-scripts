@@ -29,6 +29,9 @@ test('loot gates on the ports and records phishing caches; the manager publishes
  const loot=readFileSync(new URL('../darknet-loot.js',import.meta.url),'utf8');
  assert.match(loot,/lastCacheAt=Number\(ns\.peek\(PHISH_CACHE_PORT\)\);\}catch/);assert.match(loot,/phishingCacheGateWait\(\{self,gate,lastCacheAt,now:Date\.now\(\),attemptMs\}\)/);
  assert.match(loot,/cache file\/i\.test\(String\(result\.message\)\)\) \{ ns\.clearPort\(PHISH_CACHE_PORT\); ns\.writePort\(PHISH_CACHE_PORT/);
- const dev=readFileSync(new URL('../darknet-development-policy.js',import.meta.url),'utf8');
- assert.match(dev,/const hosts=phishingCacheHosts\(reports,\{now\}\);ns\.clearPort\(PHISH_GATE_PORT\)/);
+ // Surveys carry phishing but not difficulty (BN14: the gate stayed empty); the manager joins heartbeat difficulty.
+ const manager=readFileSync(new URL('../darknet-manager.js',import.meta.url),'utf8');
+ assert.match(manager,/const difficulty=new Map\(snapshot\.heartbeats\.map\(h=>\[h\.host,h\.difficulty\]\)\)/);
+ assert.match(manager,/difficulty:Number\.isFinite\(r\.difficulty\)\?r\.difficulty:difficulty\.get\(r\.host\)/);
+ assert.match(manager,/ns\.writePort\(PHISH_GATE_PORT,JSON\.stringify\(\{version:1,at:now,hosts\}\)\)/);
 });

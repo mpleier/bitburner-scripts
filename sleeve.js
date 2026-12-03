@@ -7,7 +7,7 @@ import {blackOpMetadata} from './bladeburner-action-data.js';
 import {observeSleeveXp,incomingSleeveXp} from './sleeve-xp-policy.js';
 import {sampleSleeveReputation,observeSleeveReputation,sleeveWorkOutput,planSleeveWorkAugPurchase} from './sleeve-work-policy.js';
 import {hashSpendingDecision,spendHashesWithPolicy} from './hash-spending-policy.js';
-import { allocateSleeveAugBudget,sleeveCombatCrime,planSleeveAugPurchase,sleeveAugRecoveryPlan,sleeveCombatWorkers, sleeveRecoveryObservation, sleeveDevelopmentActive } from './sleeve-development-policy.js';
+import { allocateSleeveAugBudget,sleeveCombatCrime,planSleeveAugPurchase,sleeveAugRecoveryPlan,sleeveCombatWorkers, sleeveRecoveryObservation, sleeveDevelopmentActive, sleeveShockRecoveryWorthwhile } from './sleeve-development-policy.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
 import {registerAutomation,automationHeartbeat} from './runtime-policy.js';
 import {achievementActionAllowed} from './achievement-policy.js';
@@ -22,6 +22,7 @@ const argsSchema = [
     ['disable-adaptive-startup', false], // Restore strict synchronization/recovery-first behavior.
     ['min-shock-recovery', 0], // Recovery threshold outside adaptive opening milestones; custom values restore strict ordering.
     ['shock-recovery', 0.05], // Set to a number between 0 and 1 to devote that ratio of time to periodic shock recovery (until shock is at 0)
+    ['shock-recovery-horizon-hours', 24], // Recover outright while it beats shock-scaled work over this horizon (0 disables)
     ['shock-recovery-first', true], // While gang karma is far away and shocked sleeves are ineffective at crime, recover every sleeve before farming karma.
     ['karma-train-first', true], // After shock recovery, train combat before attempting low-chance Karma crimes.
     ['crime', null], // If specified, sleeves will perform only this crime regardless of stats
@@ -566,6 +567,12 @@ async function pickSleeveTask(ns, playerInfo, playerWorkInfo, i, sleeve, canTrai
     }
     if (options.crime) return await crimeTask(ns, options.crime, i, sleeve, 'explicit crime override');
     if(bladeburnerSupportSleeves.has(i))return ['Bladeburner Support main sleeve','ns.sleeve.setToBladeburnerAction(ns.args[0],ns.args[1],ns.args[2])',[i,'Support main sleeve',''],'supporting the pending Black Op team requirement'];
+    // Karma is not reduced by shock, so gang Homicide is exempt; everything below is training, study or rep work.
+    if(Number(options['shock-recovery-horizon-hours'])>0&&sleeve.shock>0){
+        const karmaPending=!playerInGang&&!options['disable-gang-homicide-priority']&&(2 in ownedSourceFiles)&&ns.heart.break()>-54000;
+        if(!karmaPending&&sleeveShockRecoveryWorthwhile({shock:sleeve.shock,intelligence:sleeve.skills?.intelligence,horizonSeconds:Number(options['shock-recovery-horizon-hours'])*3600}))
+            return shockRecoveryTask(sleeve, i, `shock ${sleeve.shock.toFixed(1)}% costs more shock-scaled work over ${options['shock-recovery-horizon-hours']}h than recovering now`);
+    }
 
     // A planned WD milestone must outrank optional generic conditioning.
     if(worldDaemonPriority&&reputationAssignments[i]?.priority===0)return sleeveReputationTask(reputationAssignments[i],i);

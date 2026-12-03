@@ -492,6 +492,9 @@ export function gangCreationResetHold({sf2=false,node=0,inGang=false,host=null,k
  const remaining=54000+Number(karma);
  if(!Number.isFinite(remaining))return {hold:false};
  if(remaining<=0)return {hold:true,etaMs:0,reason:`Gang host ${host} joined and Karma is ready; optional augmentation installs wait for gang creation.`};
+ // Unmeasured is not "far": right after an autopilot restart a BN14 casino-windfall install counted down before the
+ // first five minutes of samples existed. A measured rate of zero still releases the hold.
+ if(karmaRate===null||karmaRate===undefined)return {hold:true,etaMs:null,reason:`Gang host ${host} joined; measuring Karma progress before allowing optional augmentation installs.`};
  const etaMs=Number(karmaRate)>0?remaining/Number(karmaRate)*1000:Infinity;
  if(!(etaMs<=maxEtaMs))return {hold:false,etaMs};
  return {hold:true,etaMs,reason:`Gang host ${host} joined; optional augmentation installs wait ~${(etaMs/3600000).toFixed(1)} h for the gang (an install drops the host faction).`};

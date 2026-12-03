@@ -4,7 +4,7 @@ import {observeFactionMembership,acknowledgeFactionMembership,augmentationFundin
 import {ensureFactionJoinPlan} from './faction-joining.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
 import {gangProviderPreferred} from './faction-policy.js';
-import { factionJoinAllowed,rankFactionInvites,factionControlAllowed,planGangHost,gangHostPreferences,gangStartPhase,measuredWorkType,overgrindTarget,unaffordableFactionInvite } from './faction-policy.js';
+import { factionJoinAllowed,rankFactionInvites,factionControlAllowed,planGangHost,gangHostPreferences,gangStartPhase,measuredWorkType,overgrindTarget,unaffordableFactionInvite,bladeburnerBlackOpTraining } from './faction-policy.js';
 import { isScriptPaused } from './automation-control.js';
 import { registerAutomation, automationHeartbeat, maintenanceRequested } from './runtime-policy.js';
 import {achievementActionAllowed} from './achievement-policy.js';
@@ -526,8 +526,18 @@ async function mainLoop(ns) {
     // Strategy 9: Busy ourselves for a while longer, then loop to see if there anything more we can do for the above factions
     let factionsWeCanWorkFor = joinedFactions.filter(f => !options.skip.includes(f) && !cannotWorkForFactions.includes(f) && f != playerGang);
     let foundWork = false;
+    // A Black Op blocked only by its success chance needs combat stats; with the Simulacrum, missions continue while
+    // the player trains at the gym. This comes before overgrinding rep, which only buys more NeuroFlux.
+    if (playerInBladeburner && hasSimulacrum) {
+        let dev = null; try { dev = JSON.parse(ns.read('tasks/bladeburner-development.json')); } catch { }
+        const training = bladeburnerBlackOpTraining(dev, { reset: await getResetInfoRd(ns), skills: (await getPlayerInfo(ns)).skills, simulacrum: hasSimulacrum });
+        if (training) {
+            ns.print(`INFO: ${training.blackOp || 'The next Black Op'} is blocked by its success chance. Training ${training.stat} at the gym to ${training.target}.`);
+            foundWork = await trainCombatStatAtGym(ns, training.stat, training.target);
+        }
+    }
     // Work for the faction we already have the most favor with (to earn stat EXP and rep for additional neuroflux levels)
-    if (factionsWeCanWorkFor.length > 0 && !options['crime-focus']) { // Unless we've been asked to prioritize crime (e.g. for Karma)
+    if (!foundWork && factionsWeCanWorkFor.length > 0 && !options['crime-focus']) { // Unless we've been asked to prioritize crime (e.g. for Karma)
         let mostFavorFaction = factionsWeCanWorkFor.sort((a, b) => (dictFactionFavors[b] || 0) - (dictFactionFavors[a] || 0))[0];
         // The target is fixed per augmentation generation: derived from the live value it recedes as rep grows, so
         // the ETA never lands and the player's single action stays held by a goal that cannot close.

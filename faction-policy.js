@@ -468,3 +468,17 @@ export function extendNeuroFluxOrder(items,next,multiplier=1.9) {
  const cost=order=>order.reduce((sum,a,i)=>sum+a.price*multiplier**i,0);
  return cost(optimized)<=cost(append)?optimized:append;
 }
+
+/** Gym target while the next Black Op is blocked only by its success chance. A Black Op's chance has no population or
+ *  chaos term and the team adds at most (n+1)^0.05 (src/Bladeburner/Actions/Action.ts, Operation.ts), so combat stats
+ *  are the lever. The gym gives ~10x Bladeburner Training's per-stat exp; BN6.3 sat at 36% on Typhoon for 15 h with
+ *  479 strength. Needs The Blade's Simulacrum so missions keep running. Trains the weakest stat to `margin` above the
+ *  next weakest, so the four rise together without switching every tick. */
+export function bladeburnerBlackOpTraining(dev,{reset,skills,simulacrum=false,now=Date.now(),maxAgeMs=5*60000,margin=5}={}){
+ if(!simulacrum||!dev||dev.chanceBlocked!==true||!reset||dev.augReset!==reset.lastAugReset||dev.nodeReset!==reset.lastNodeReset)return null;
+ if(!Number.isFinite(dev.at)||!(now-dev.at<=maxAgeMs))return null;
+ const stats=['strength','defense','dexterity','agility'];
+ if(!stats.every(s=>Number.isFinite(skills?.[s])))return null;
+ stats.sort((a,b)=>skills[a]-skills[b]);
+ return {stat:stats[0],target:skills[stats[1]]+margin,blackOp:typeof dev.target==='string'?dev.target:null};
+}

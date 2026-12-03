@@ -53,9 +53,10 @@ export function committedSleeveGymSeconds(ns,plan,now=Date.now()){
  for(const [key,q]of Object.entries(plan.targets||{}).slice(0,8))try{
   const i=Number(key);if(!Number.isInteger(i)||i<0||i>=8||plan.commitments?.[key]?.until>now||!q||!['strength','defense','dexterity','agility'].includes(q.stat)||!Number.isFinite(q.target)||q.target<=1)continue;
   const s=ns.sleeve.getSleeve(i),t=ns.sleeve.getTask(i),xp=s.exp?.[q.stat],level=s.skills?.[q.stat];
-  if(s.shock!==0||s.sync!==100||t?.type!=='CLASS'||t.location!==q.gym||t.classType!==q.gymType||![xp,level].every(Number.isFinite)||xp<0||level<=1||level>=q.target||!ns.fileExists('Formulas.exe','home'))continue;
+  // Shocked sleeves train too (karma startup); native class work scales their gains by (100-shock)%.
+  if(!(s.shock>=0&&s.shock<100)||s.sync!==100||t?.type!=='CLASS'||t.location!==q.gym||t.classType!==q.gymType||![xp,level].every(Number.isFinite)||xp<0||level<=1||level>=q.target||!ns.fileExists('Formulas.exe','home'))continue;
   const base=32*Math.log(xp+534.6)-200;if(!(base>0))continue;
-  const mult=(level+.5)/base,needed=Math.exp((q.target/mult+200)/32)-534.6-xp,g=ns.formulas.work.gymGains(s,q.gymType,q.gym),keyExp={strength:'strExp',defense:'defExp',dexterity:'dexExp',agility:'agiExp'}[q.stat],rate=5*g[keyExp];
+  const mult=(level+.5)/base,needed=Math.exp((q.target/mult+200)/32)-534.6-xp,g=ns.formulas.work.gymGains(s,q.gymType,q.gym),keyExp={strength:'strExp',defense:'defExp',dexterity:'dexExp',agility:'agiExp'}[q.stat],rate=5*g[keyExp]*(100-s.shock)/100;
   if(Number.isFinite(needed)&&needed>0&&Number.isFinite(rate)&&rate>0)seconds+=Math.min(30,needed/rate);
  }catch{}
  try{

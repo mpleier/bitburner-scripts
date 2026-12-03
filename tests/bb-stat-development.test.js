@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {observeBbStatReadiness,chooseParallelCombatTraining,startSleeveCombatGym,committedSleeveGymSeconds} from '../bb-stat-development-policy.js';
@@ -109,4 +110,17 @@ test('legacy gym targets retain upgrades with native bounded time-to-target inst
  f.ns.sleeve.getSleeve=()=>({shock:0,sync:100,skills:{agility:100},exp:{agility:10000}});f.ns.fileExists=()=>true;f.ns.formulas={work:{gymGains:()=>({agiExp:1})}};
  assert.equal(committedSleeveGymSeconds(f.ns,plan,2000),30);
  plan.targets[0].target=50;assert.equal(committedSleeveGymSeconds(f.ns,plan,2000),0);
+});
+test('shocked karma-gym sleeves count toward gym hash upgrades at their shock-reduced rate',()=>{
+ const f=nativeGym();startSleeveCombatGym(f.ns,0,f.q,0);
+ const plan={at:1000,ownerPid:7,nodeReset:1,augReset:2,targets:{0:{stat:'agility',target:101,gym:'Powerhouse Gym',gymType:'agility'}}};
+ let shock=0;f.ns.sleeve.getSleeve=()=>({shock,sync:100,skills:{agility:100},exp:{agility:10000}});f.ns.fileExists=()=>true;f.ns.formulas={work:{gymGains:()=>({agiExp:10})}};
+ const fresh=committedSleeveGymSeconds(f.ns,plan,2000);
+ assert.ok(fresh>0&&fresh<30,String(fresh));
+ shock=50;assert.ok(Math.abs(committedSleeveGymSeconds(f.ns,plan,2000)-2*fresh)<1e-9);
+ shock=100;assert.equal(committedSleeveGymSeconds(f.ns,plan,2000),0);
+ // sleeve.js records them even while the karma startup turns canTrain off.
+ const src=readFileSync(new URL('../sleeve.js',import.meta.url),'utf8');
+ assert.match(src,/if\(\(canTrain\|\|karmaGym\(i\)\)&&task\[i\]\?\.startsWith\('train'\)/);
+ assert.match(src,/target:karmaGym\(i\)\?startupPlan\.shockedRoute\.target:/);
 });

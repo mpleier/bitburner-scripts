@@ -507,9 +507,12 @@ async function mainLoop(ns) {
     }
     const currentTasks = await getNsDataThroughFile(ns,'ns.args.map(i=>ns.sleeve.getTask(i))','/Temp/sleeve-tasks-final.txt',[...Array(numSleeves).keys()]);
     const gymTargets={};
-    if(canTrain)for(let i=0;i<numSleeves;i++)if(task[i]?.startsWith('train')&&currentTasks[i]?.type==='CLASS'){
+    // Shocked karma-gym sleeves train while canTrain is off for the karma startup; record them too, or gym hash
+    // upgrades see no committed training (BN14: 8 sleeves at the gym, Improve Gym Training never bought).
+    const karmaGym=i=>startupPlan.assignments?.[i]==='karma-gym'&&Number.isFinite(startupPlan.shockedRoute?.target);
+    for(let i=0;i<numSleeves;i++)if((canTrain||karmaGym(i))&&task[i]?.startsWith('train')&&currentTasks[i]?.type==='CLASS'){
         const stat=Object.keys(ns.enums.GymType).find(key=>ns.enums.GymType[key]===currentTasks[i].classType);
-        if(stat)gymTargets[i]={stat,target:options['train-to-'+stat],gym:currentTasks[i].location,gymType:currentTasks[i].classType};
+        if(stat)gymTargets[i]={stat,target:karmaGym(i)?startupPlan.shockedRoute.target:options['train-to-'+stat],gym:currentTasks[i].location,gymType:currentTasks[i].classType};
     }
     const gymPlan={targets:gymTargets,at:Date.now(),ownerPid:ns.pid,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,commitments:combatGymCommitments};
     await ns.write('tasks/sleeve-gym-plan.json',JSON.stringify(gymPlan),'w');

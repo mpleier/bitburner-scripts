@@ -357,7 +357,8 @@ async function mainLoop(ns) {
         if (!playerGang) {
             const hostPlan=planGangHost((await getPlayerInfo(ns)).factions,gangHostPreferences(ns),options.skip);
             const target=hostPlan.host?"":(hostPlan.inviteOrder[0]||"");
-            const message=target?`INFO: No gang host faction joined. Prioritize earning the ${target} invitation.`
+            const message=hostPlan.host?`INFO: Gang host ${hostPlan.host} joined; gang creation waits for -54,000 Karma.`
+                :target?`INFO: No gang host faction joined. Prioritize earning the ${target} invitation.`
                 :`INFO: No gang host faction joined and no eligible host remains; gang creation stays blocked.`;
             if(message!==gangInviteMessage)log(ns,gangInviteMessage=message);
             // Work only on the easiest permitted invitation. Re-plan before seeking anything harder.

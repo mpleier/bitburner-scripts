@@ -22,3 +22,7 @@ test('the BN6.3 position (only Slum Snakes joined) is a fallback that now waits'
  assert.ok(wait > 0 && create > wait, 'the wait is checked before createGang');
  assert.match(src, /\['gang-host-wait-minutes', 60\]/);
 });
+test('work-for-factions reports a joined gang host instead of "no eligible host remains"', () => {
+ const src=readFileSync(new URL('../work-for-factions.js',import.meta.url),'utf8');
+ assert.match(src,/const message=hostPlan\.host\?`INFO: Gang host \$\{hostPlan\.host\} joined;/);
+});

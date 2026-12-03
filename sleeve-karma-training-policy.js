@@ -49,7 +49,7 @@ export function sleeveKarmaTrainingPlan({sleeves=[],tasks=[],crimes={},workers=[
  *  without the recovery task (~2%/h in BN6, a third of the recovery rate). BN6 on 2026-11-29: recovering eight sleeves
  *  from 93% took ~17 h; training now reached Strength/Defense 28 in ~50 min. 30 s steps; unknown inputs keep recovery. */
 export function shockedKarmaRoute({sleeves=[],crime=null,karma=0,recoveryRate=0,passiveRecoveryRate=null,externalKarmaPerSecond=0,nodeMultiplier=1,crimeExpMultiplier=1,
-  levelMultipliers={},gymExpPerSecond=10,recoverTargets={strength:105,defense:105,dexterity:70,agility:70},trainTargets=[0,25,50,75,100,150],horizonSeconds=720000}={}){
+  levelMultipliers={},gymExpPerSecond=10,recoverTargets={strength:105,defense:105,dexterity:70,agility:70},trainTargets=[0,25,40,50,60,75,100,150],horizonSeconds=720000,currentTarget=null}={}){
  const remaining=54000+Number(karma);
  const shocked=sleeves.filter(s=>s&&s.shock>0&&s.sync>=100);
  const keep={action:'recover'};
@@ -79,12 +79,20 @@ export function shockedKarmaRoute({sleeves=[],crime=null,karma=0,recoveryRate=0,
   return earned>=remaining?t:Infinity;
  };
  const recoverSeconds=simulate(true,recoverTargets);
- let best={action:'recover',etaSeconds:recoverSeconds,recoverSeconds};
+ // Training must clearly beat recovering (10%); among training targets take the fastest. The 10% margin used to apply
+ // between targets too, so BN14 kept target 0 (21,690 s) over 50 (20,490 s). The running target keeps a 2% hysteresis
+ // so ten-minute re-plans do not flip between near-equal targets.
+ let fastest=null;
  for(const target of trainTargets){
   const eta=simulate(false,{strength:target,defense:target});
-  if(eta<best.etaSeconds*.9)best={action:'train',target,etaSeconds:eta,recoverSeconds};
+  if(Number.isFinite(eta)&&(!fastest||eta<fastest.etaSeconds))fastest={target,etaSeconds:eta};
  }
- return best;
+ if(!fastest||!(fastest.etaSeconds<recoverSeconds*.9))return {action:'recover',etaSeconds:recoverSeconds,recoverSeconds};
+ if(Number.isFinite(currentTarget)&&currentTarget!==fastest.target&&trainTargets.includes(currentTarget)){
+  const incumbent=simulate(false,{strength:currentTarget,defense:currentTarget});
+  if(Number.isFinite(incumbent)&&incumbent<=fastest.etaSeconds*1.02)return {action:'train',target:currentTarget,etaSeconds:incumbent,recoverSeconds};
+ }
+ return {action:'train',target:fastest.target,etaSeconds:fastest.etaSeconds,recoverSeconds};
 }
 
 /** Base gym experience per second implied by two snapshots of sleeves that all stayed at the gym. Each sleeve's combat

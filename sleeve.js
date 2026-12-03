@@ -408,7 +408,7 @@ async function mainLoop(ns) {
             shockedRoute=options['disable-training']||reset.bitNodeOptions?.disableSleeveExpAndAugmentation?{action:'recover'}:
                 shockedKarmaRoute({sleeves:sleeveInfo,crime:cachedCrimeStats.Homicide,karma:ns.heart.break(),recoveryRate,
                     externalKarmaPerSecond,nodeMultiplier:crimeNodeMultiplier,crimeExpMultiplier,levelMultipliers:combatLevelMultipliers,gymExpPerSecond:gymRateObserved>0?gymRateObserved:10*gymExpMultiplier,
-                    recoverTargets:Object.fromEntries(combatStats.map(k=>[k,options['train-to-'+k]]))});
+                    recoverTargets:Object.fromEntries(combatStats.map(k=>[k,options['train-to-'+k]])),currentTarget:shockedRoute?.action==='train'?shockedRoute.target:null});
             if(shockedRoute.action==='train')log(ns,`Shocked sleeves: gym-training Str/Def to ${shockedRoute.target} then Homicide reaches the gang in ~${formatDuration(shockedRoute.etaSeconds*1000)}, vs ~${formatDuration(shockedRoute.recoverSeconds*1000)} recovering first.`);
         }
         startupPlan.stage=shockedRoute.action==='train'?'shocked-karma':'shock-recovery';

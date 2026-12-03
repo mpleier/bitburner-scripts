@@ -1325,13 +1325,14 @@ export async function main(ns) {
             stageCapital=nextCity+reach.cities.filter(city=>safe('Check funding warehouse',()=>c.hasWarehouse(agri,city))!==true).length*warehouseCost;
           }
         }
-        // Round two also requires a supply-chain division. The startup sequence creates Chemical
-        // to supply Agriculture, so price its starting cost plus one working office and warehouse.
+        // Round two also requires a second division. The build order creates Tobacco first (Agriculture's plants supply
+        // it directly; Chemical follows), so price Tobacco's start plus one working office and warehouse. Pricing
+        // Chemical ($70b + $9b) left BN14's $49b round 2 waiting out the 2 h fallback for a stage it was never for.
         if(offer?.round===2&&!hasDivision(chem)&&!hasDivision(tobacco)){
-          const chemicalCost=Number(safe('Read Chemical startup cost',()=>c.getIndustryData('Chemical'))?.startingCost);
-          if(Number.isFinite(chemicalCost)&&chemicalCost>0){
-            stageCapital=(Number.isFinite(stageCapital)?stageCapital:0)+chemicalCost+officeCost+warehouseCost;
-            stageDivision='Chemical';
+          const tobaccoCost=Number(safe('Read Tobacco startup cost',()=>c.getIndustryData('Tobacco'))?.startingCost);
+          if(Number.isFinite(tobaccoCost)&&tobaccoCost>0){
+            stageCapital=(Number.isFinite(stageCapital)?stageCapital:0)+tobaccoCost+officeCost+warehouseCost;
+            stageDivision='Tobacco';
           }
         }
         financeDecision=investmentDecision(info,offer,financeHistory,investmentMinOwnership,{reserve,cycleSeconds,stageReady,stageCapital,stageDivision});

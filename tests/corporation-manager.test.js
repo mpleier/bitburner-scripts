@@ -111,11 +111,11 @@ test('real manager accepts the final private round using its independent growth 
  assert.equal(status.minOwnership,.5);assert.equal(status.investmentMinOwnership,.1);
  const strict=await cycle({cash:1e9,ownedShares:300e6,offer:{round:4,funds:100e9,shares:200e6},managerOptions:{'investment-min-ownership':.5}});assert.deepEqual(strict.calls.investments,[]);
 });
-test('round two prices the missing supply division and a working office/warehouse',async()=>{
+test('round two prices the next division in build order (Tobacco) and a working office/warehouse',async()=>{
  const {files}=await cycle({omitDivisions:['Chem','Dining'],cash:1e9,offer:{round:2,funds:10e9,shares:100e6},industryCosts:{Chemical:70e9,Tobacco:20e9}});
  const decision=JSON.parse(files['tasks/corporation-finance.json']).decision;
- assert.equal(decision.stageDivision,'Chemical');
- assert.equal(decision.stageCapital,79e9);
+ assert.equal(decision.stageDivision,'Tobacco');
+ assert.equal(decision.stageCapital,29e9);
  assert.equal(decision.capitalBlocked,true);
  assert.equal(decision.stageFunded,false);
 });

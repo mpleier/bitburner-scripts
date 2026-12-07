@@ -14,7 +14,7 @@ export function nativeScriptPreflight(ns,names,now=Date.now()) {
 }
 /** One named managed script, at most four instances and ten bounded lines per instance. */
 export function freshManagedLogs(ns,script,now=Date.now()) {
- const matches=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(p=>p.filename.replace(/^\//,'')===script).sort((a,b)=>b.pid-a.pid);
+ const matches=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(p=>p.filename.replace(/^\//,'')===script).sort((a,b)=>b.pid-a.pid);
  const logs=matches.slice(0,4).map(p=>{
   try{return {script,pid:p.pid,at:now,lines:ns.getScriptLogs(p.pid).slice(-10).map(line=>String(line).slice(0,256))};}
   catch(error){return {script,pid:p.pid,at:now,error:String(error).slice(0,256),lines:[]};}

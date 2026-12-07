@@ -60,7 +60,7 @@ export async function main(ns) {
     // instance that arrives later can only take the pool if the established one re-checks and stands down.
     const selfName=ns.getScriptName();
     const poolOwner=()=>{
-        const copies=(typeof ns.ps==='function'?[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]:[]).filter(p=>p.filename.replace(/^\//,'')===selfName);
+        const copies=(typeof ns.ps==='function'?[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]:[]).filter(p=>p.filename.replace(/^\//,'')===selfName);
         if(copies.length<2||!Number.isSafeInteger(ns.pid))return null;
         return [...copies].sort((a,b)=>(b.args?.length||0)-(a.args?.length||0)||a.pid-b.pid)[0].pid;
     };

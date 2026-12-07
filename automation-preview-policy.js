@@ -20,7 +20,7 @@ export function collectAutomationPreview(ns,options=null,now=Date.now(),manifest
  const read=file=>{try{return JSON.parse(ns.read(file));}catch{return null;}};
  if(options===null){options=read('autopilot.js.config.txt')||{};if(Array.isArray(options))options=Object.fromEntries(options);if(typeof options!=='object')throw Error('Invalid autopilot configuration');}
  const reset=ns.getResetInfo(),player=ns.getPlayer(),homeRam=ns.getServerMaxRam('home'),homeUsed=ns.getServerUsedRam('home');
- const processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],alive=pid=>processes.some(p=>p.pid===pid);
+ const processes=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],alive=pid=>processes.some(p=>p.pid===pid);
  const fresh=(record,age=120000)=>record&&Number.isFinite(record.at)&&record.at<=now&&now-record.at<=age&&record.at>=reset.lastAugReset&&
   (record.augReset===undefined||record.augReset===reset.lastAugReset)&&(record.nodeReset===undefined||record.nodeReset===reset.lastNodeReset);
  const entries=value=>value instanceof Map?[...value]:Object.entries(value||{});

@@ -1,7 +1,7 @@
 /** Fixed, read-only performance views. Self-contained for the command worker.
  * Stale data is labelled instead of silently presenting it as live state. */
 export function readAutomationPerformance(ns,section='hacking',now=Date.now()) {
- const reset=ns.getResetInfo(),processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
+ const reset=ns.getResetInfo(),processes=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
  const read=file=>{try{return JSON.parse(ns.read(file));}catch{return null;}};
  const live=(value,script,maxAge=45000,requireReset=true)=>{
   if(!value)return {state:'missing',data:null};

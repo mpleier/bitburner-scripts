@@ -88,7 +88,7 @@ export function stopCasinoCompetitors(ns,casinoPid) {
   // stopping it zeroed darknet income for the whole casino phase — BN6 earned $0 from the darknet in the first 16
   // minutes after an install, against ~$5M/s before it, while a 10b casino run took 30-60 minutes.
   const bare=process=>String(process.filename).replace(/^\//,'');
-  const processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(process=>process.pid!==casinoPid&&process.pid!==ns.pid&&
+  const processes=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(process=>process.pid!==casinoPid&&process.pid!==ns.pid&&
     !/(^|\/)(?:remote-api-agent|autopilot|reliability-manager|darknet-manager)\.js$/.test(process.filename)&&!bare(process).startsWith('remote-control/'));
   return processes.map(process=>({pid:process.pid,stopped:ns.kill(process.pid)}));
 }
@@ -96,7 +96,7 @@ export function stopCasinoCompetitors(ns,casinoPid) {
 /** Stop only the workers that can repeatedly steal focus from the casino UI. */
 export function stopCasinoFocusCompetitors(ns,casinoPid) {
   const focusScripts=new Set(['work-for-factions.js','daemon.js']);
-  return [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(process=>process.pid!==casinoPid&&process.pid!==ns.pid&&
+  return [...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(process=>process.pid!==casinoPid&&process.pid!==ns.pid&&
     focusScripts.has(process.filename.replace(/^\//,''))).map(process=>({pid:process.pid,script:process.filename,stopped:ns.kill(process.pid)}));
 }
 
@@ -147,7 +147,7 @@ export async function reloadCasinoWindow(ns,win,delay,allowed,maxAttempts=5) {
  }finally{win.onbeforeunload=previous;}
 }
 export function launchCasinoHook(ns,script,args) {
- if([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename===script))return 'already-running';
+ if([...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename===script))return 'already-running';
  if(ns.run(script,1,...args))return 'started';
  const host=ns.getHostname(),needed=ns.getScriptRam(script,host);
  const released=ns.getScriptRam(ns.getScriptName(),host),free=ns.getServerMaxRam(host)-ns.getServerUsedRam(host)+released;

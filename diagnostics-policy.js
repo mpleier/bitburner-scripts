@@ -83,7 +83,7 @@ export function readDashboardSummary(ns,now=Date.now(),{requireManagers=false}={
  try{
   const reset=ns.getResetInfo();
   if((!requireManagers||Array.isArray(summary?.managers)&&Array.isArray(summary?.pending))&&summary?.schemaVersion===1&&summary.at<=now&&now-summary.at<30000&&summary.nodeReset===reset.lastNodeReset&&summary.augReset===reset.lastAugReset&&
-   [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===summary.ownerPid&&p.filename.replace(/^\//,'')==='reliability-manager.js'))return summary;
+   [...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===summary.ownerPid&&p.filename.replace(/^\//,'')==='reliability-manager.js'))return summary;
  }catch{}
  return read('tasks/dashboard.json');
 }

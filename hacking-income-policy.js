@@ -7,7 +7,7 @@ export function collectHackingIncome(ns,reset,ownerPid,inventory,now=Date.now(),
  const valid=inventory?.complete===true&&lagMs<250&&telemetry?.blocked===false&&telemetry.ownerPid===ownerPid&&
   telemetry.nodeReset===reset.lastNodeReset&&telemetry.augReset===reset.lastAugReset&&telemetry.at<=now&&now-telemetry.at<15000;
  if(!valid){status.reason='Waiting for complete, fresh income and allocation evidence';ns.write(file,JSON.stringify(status),'w');return status;}
- const player=ns.getPlayer(),daemon=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].find(p=>p.pid===ownerPid&&p.filename.replace(/^\//,'')==='daemon.js');
+ const player=ns.getPlayer(),daemon=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].find(p=>p.pid===ownerPid&&p.filename.replace(/^\//,'')==='daemon.js');
  // Combat progression does not change HGW throughput. Keep intelligence and every hacking multiplier.
  const hackingState=[{hacking:player.skills.hacking,intelligence:player.skills.intelligence},
   Object.fromEntries(Object.entries(player.mults).filter(([key])=>key==='hacking'||key.startsWith('hacking_')).sort(([a],[b])=>a.localeCompare(b)))];

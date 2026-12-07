@@ -468,7 +468,7 @@ async function onTerritoryTick(ns, myGangInfo, tick={observed:false,at:Date.now(
     // Distinguish "the pass yielded before ascension" from "no candidates": without this the growth
     // record published `ascension: null` and there was no way to tell whether the pass ever ran.
     ascensionDiagnostics={passAt:Date.now(),skipped:'planning-yield'};
-    const readGrowth=f=>{try{return JSON.parse(ns.read(f));}catch{return null;}},now=Date.now(),processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
+    const readGrowth=f=>{try{return JSON.parse(ns.read(f));}catch{return null;}},now=Date.now(),processes=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
     const ownedGrowth=p=>p&&p.nodeReset===resetInfo.lastNodeReset&&p.augReset===resetInfo.lastAugReset&&Number.isFinite(p.at)&&p.at<=now&&now-p.at<=120000&&processes.some(o=>o.pid===p.ownerPid&&o.filename.replace(/^\//,'')==='autopilot.js');
     const route=readGrowth('tasks/node-route-plan.json'),wait=readGrowth('tasks/augmentation-wait-plan.json'),pending=readGrowth('tasks/augmentation-reset-plan.json');
     const remaining=ownedGrowth(route)&&now-route.at<=45000?route.routes?.[route.selected]?.etaMs:null;

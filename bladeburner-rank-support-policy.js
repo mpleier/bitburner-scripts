@@ -13,7 +13,7 @@ export function rankHashMaintenanceRequired(ns,actions) {
 /** Quote the next rank exchange only, using current production and a fresh live worker. */
 export function readRankHashUpgradeContext(ns,now=Date.now()) {
  try {
-  const reset=ns.getResetInfo(),processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
+  const reset=ns.getResetInfo(),processes=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
   if(ns.read('remote-control/paused/spend-hacknet-hashes.js.txt').trim()==='true')return null;
   const valid=processes.some(p=>{
    if(p.filename.replace(/^\//,'')!=='spend-hacknet-hashes.js')return false;

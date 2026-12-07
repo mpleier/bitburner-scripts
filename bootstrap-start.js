@@ -41,7 +41,7 @@ export function ensureSupervisor(ns,processes,result) {
  result.supervisor={script:name,pid,state:pid?'starting':'retrying'};
 }
 export async function startupControllerTick(ns) {
- const processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],reset=ns.getResetInfo();
+ const processes=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],reset=ns.getResetInfo();
  let transition;try{transition=JSON.parse(ns.read('tasks/progression-transition.json'));}catch{}
  const result={at:Date.now(),ownerPid:ns.pid,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,controllers:[]};
  ensureRemoteWorker(ns,processes,result);
@@ -50,7 +50,7 @@ export async function startupControllerTick(ns) {
  if(maintenanceRequested(ns)||activityBusy(ns)||transition?.expiresAt>Date.now()&&ns.isRunning(transition.ownerPid)||casino||ascend)
   return {...result,state:'protected-activity'};
  for(const script of ['autopilot.js','reliability-manager.js']){
-  const running=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].find(p=>p.filename.replace(/^\//,'')===script);
+  const running=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].find(p=>p.filename.replace(/^\//,'')===script);
   if(running){result.controllers.push({script,pid:running.pid,state:'running'});continue;}
   if(isScriptPaused(ns,script)){result.controllers.push({script,state:'paused'});continue;}
   if(script==='reliability-manager.js'&&supervisorDeferred(ns.getServerMaxRam('home'))){result.controllers.push({script,state:'deferred'});continue;}
@@ -69,13 +69,13 @@ export async function startupControllerTick(ns) {
 }
 export async function main(ns) {
  ns.disableLog('ALL');
- if([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename.replace(/^\//,'')==='bootstrap-start.js'&&p.pid!==ns.pid))return;
+ if([...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename.replace(/^\//,'')==='bootstrap-start.js'&&p.pid!==ns.pid))return;
  while(!isScriptPaused(ns,'bootstrap-start.js')){
   try{
    try{const removed=sweepExpiredPauses(ns);if(removed.length)ns.print('Cleared expired pause flags: '+removed.join(', '));}catch{/* Never block recovery. */}
    const status=await startupControllerTick(ns);
    await ns.write('tasks/bootstrap-start.json',JSON.stringify(status),'w');
-   const running=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
+   const running=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
    const reset=ns.getResetInfo();
    // Home RAM upgrades must continue even while an activity holds the player: buying RAM never
    // interrupts work, and the daemon (the other buyer) cannot start without the RAM in the first

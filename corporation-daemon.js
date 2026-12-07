@@ -153,7 +153,7 @@ function readJsonFile(ns, path) {
 export function detectPeerWriters(ns, { script = null, scripts = PEER_WRITER_SCRIPTS } = {}) {
   if (typeof ns?.ps !== 'function') return [];
   const own = normalizeScriptName(script || safeCall(() => ns.getScriptName(), null));
-  const processes = safeCall(() => [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()], null);
+  const processes = safeCall(() => [...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()], null);
   if (!Array.isArray(processes)) return [];
   const peers = [];
   for (const process of processes) {

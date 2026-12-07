@@ -2,7 +2,7 @@
 export function guardGangWarfare(ns,observedAt,now=Date.now(),aggressionGuard=null){
  const read=file=>{try{return JSON.parse(ns.read(file));}catch{return null;}};
  const reset=ns.getResetInfo(),lease=read('tasks/gang-warfare-lease.json');
- const owners=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(p=>p.filename.replace(/^\//,'')==='gangs.js');
+ const owners=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(p=>p.filename.replace(/^\//,'')==='gangs.js');
  const scoped=lease?.nodeReset===reset.lastNodeReset&&lease?.augReset===reset.lastAugReset;
  const valid=scoped&&Number.isSafeInteger(lease.ownerPid)&&lease.ownerPid>0&&Number.isFinite(lease.at)&&lease.at<=now&&lease.at>=reset.lastAugReset&&lease.expiresAt===lease.at+60000;
  const owner=valid&&owners.some(p=>p.pid===lease.ownerPid);

@@ -75,7 +75,7 @@ export function guardedCommitCrime(ns,crime,focus,expectedCrime,checkBladeburner
   if(ns.read('remote-control/paused/crime.js.txt').trim()==='true')return 0;
   const activeFile=path=>{try{const value=JSON.parse(ns.read(path));return value.expiresAt>Date.now()&&ns.isRunning(value.ownerPid);}catch{return false;}};
   if(activeFile('tasks/activity-lock.json')||activeFile('tasks/progression-transition.json')||
-    [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>/(^|\/)(casino|ascend)\.js$/.test(p.filename)))return 0;
+    [...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>/(^|\/)(casino|ascend)\.js$/.test(p.filename)))return 0;
   const work=ns.singularity.getCurrentWork();
   if(work?.type&&work.type!=='CRIME')return 0;
   if((work?.crimeType||null)!==(expectedCrime||null))return 0;

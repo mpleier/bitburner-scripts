@@ -12,7 +12,7 @@ const infiltrationStatusFile = 'tasks/infiltration-status.json';
 function transitionBusy(ns) {
   let record;
   try { record = JSON.parse(ns.read(transitionFile)); } catch { }
-  return transitionActive(record, [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]);
+  return transitionActive(record, [...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]);
 }
 function button(document, pattern) {
   return [...document.querySelectorAll('button')].find(node => !node.disabled && pattern.test(node.textContent.trim()));
@@ -134,7 +134,7 @@ export async function main(ns) {
     ns.print('Use interval >= 1000ms, nonnegative max-difficulty, and min-demand between 0 and 1.'); return;
   }
   if (isScriptPaused(ns, ns.getScriptName())) return;
-  if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.filename === ns.getScriptName() && p.pid !== ns.pid)) return;
+  if ([...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.filename === ns.getScriptName() && p.pid !== ns.pid)) return;
   const sourceFiles = await getActiveSourceFiles(ns);
   if (!sourceFiles[4]) ns.print('Singularity unavailable: assisting manually started infiltrations only.');
   const document = globalThis['document'];
@@ -175,7 +175,7 @@ export async function main(ns) {
       if (transitionBusy(ns)) { result.status = 'priority-transition'; continue; }
       if (retryAt > Date.now()) { result = { status: 'market-cooldown', retryAfter: retryAt - Date.now() }; continue; }
       if (manual) { result.status = 'manual-infiltration-busy'; continue; }
-      if (!compatibleFocusWorkers(ns, [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()])) { result.status = 'waiting-for-worker-update'; continue; }
+      if (!compatibleFocusWorkers(ns, [...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()])) { result.status = 'waiting-for-worker-update'; continue; }
       const work = await getNsDataThroughFile(ns, 'ns.singularity.getCurrentWork()', '/Temp/infiltration-work.txt');
       if (['GRAFTING', 'CREATE_PROGRAM'].includes(work?.type)) { result.status = work.type === 'GRAFTING' ? 'graft-active' : 'program-creation-active'; continue; }
       if (bladeburnerBusy(ns)) { result.status = 'bladeburner-active'; continue; }
@@ -203,7 +203,7 @@ export async function main(ns) {
         const effectiveRate=target.reward.tradeRep*minDemand*reliability/seconds;
         if(valid&&effectiveRate<pace.rate*1.25){result={status:'prioritizing-daedalus-work',workRepPerSecond:pace.rate,infiltrationRepPerSecond:effectiveRate};target=null;continue;}
       }
-      previousWorker = [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].find(p => /(^|\/)work-for-factions\.js$/.test(p.filename));
+      previousWorker = [...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].find(p => /(^|\/)work-for-factions\.js$/.test(p.filename));
       const resumeRam = previousWorker ? ns.getScriptRam(previousWorker.filename, 'home') : 0;
       if (!(await claimActivity(ns, 'infiltration', resumeRam))) { result.status = 'activity-busy'; continue; }
       if(!infiltrationEntryAllowed(ns,ns.pid,!options['ignore-node-route'])){result.status='priority-changed';continue;}
@@ -238,7 +238,7 @@ export async function main(ns) {
       active = null;
       releaseActivity(ns);
       if (previousWorker && !activityBusy(ns) && !transitionBusy(ns) && !isScriptPaused(ns, previousWorker.filename) &&
-          ![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.filename === previousWorker.filename))
+          ![...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.filename === previousWorker.filename))
         ns.run(previousWorker.filename, previousWorker.threads||1, ...previousWorker.args);
       if(result.status==='completed'){soaIncome=observeSoAInfiltration(soaIncome,{reset,ownerPid:ns.pid,at:Date.now(),result,automatic:!options['manual-only']&&!!sourceFiles[4]});await ns.write('tasks/soa-infiltration-income.json',JSON.stringify(soaIncome),'w');}
       if (target) { result.location ||= target.location.name; history[target.location.name] = recordInfiltrationOutcome(history[target.location.name], result); }

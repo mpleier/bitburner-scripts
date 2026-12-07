@@ -168,9 +168,9 @@ export function infiltrationEntryAllowed(ns,ownerPid,respectRoute=false){
   const route=record('tasks/node-route-plan.json'),reset=ns.getResetInfo();
   if(route?.selected==='bladeburner'&&Number.isFinite(route.at)&&route.at<=now&&now-route.at<=45000&&
    route.augReset===reset.lastAugReset&&route.nodeReset===reset.lastNodeReset&&
-   [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===route.ownerPid&&p.filename.replace(/^\//,'')==='autopilot.js'))return false;
+   [...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===route.ownerPid&&p.filename.replace(/^\//,'')==='autopilot.js'))return false;
  }
  const maintenance=record('tasks/automation-maintenance.json'),transition=record('tasks/progression-transition.json');
  if(maintenance?.expiresAt>now&&ns.isRunning(maintenance.ownerPid)||transition?.expiresAt>now&&ns.isRunning(transition.ownerPid))return false;
- return ![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>/(^|\/)(casino|ascend)\.js$/.test(p.filename));
+ return ![...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>/(^|\/)(casino|ascend)\.js$/.test(p.filename));
 }

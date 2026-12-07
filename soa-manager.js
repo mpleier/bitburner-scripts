@@ -36,7 +36,7 @@ export function soaTick(ns) {
 }
 export async function main(ns) {
  registerAutomation(ns);
- if(isScriptPaused(ns,ns.getScriptName())||[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename===ns.getScriptName()&&p.pid!==ns.pid))return;
+ if(isScriptPaused(ns,ns.getScriptName())||[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename===ns.getScriptName()&&p.pid!==ns.pid))return;
  ns.disableLog('ALL');
  while(!isScriptPaused(ns,ns.getScriptName())){
  automationHeartbeat(ns);try{const result=soaTick(ns),reset=ns.getResetInfo();await ns.write('tasks/soa-status.json',JSON.stringify({at:Date.now(),pid:ns.pid,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,...result}),'w');

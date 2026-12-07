@@ -25,7 +25,7 @@ export async function main(ns) {
     });
 
     const home = ns.ls('home') || [];
-    const running = new Set([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].map(p => p.pid));
+    const running = new Set([...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].map(p => p.pid));
     for (const name of staleOwnerFiles(home, running, 100000)) await remove(name, 'home', 'ownerFiles');
     for (const name of staleResultFiles(metadata(home.filter(name => name.startsWith('remote-control/results/'))), now, {keepMs: 600000, max: 100000})) await remove(name, 'home', 'commandResults');
     for (const name of staleTempCaches(metadata(home.filter(name => name.startsWith('Temp/'))), now, {keepMs: 3600000, max: 100000})) await remove(name, 'home', 'tempCaches');

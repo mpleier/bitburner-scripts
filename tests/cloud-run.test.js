@@ -106,7 +106,7 @@ test('the lowest-pid runner on home is the one sync leader', () => {
 });
 test('script-presence checks across the scripts include cloud-run hosts; home-RAM accounting does not', () => {
  const read=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
- const inline="[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]";
+ const inline="[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]";
  for(const f of ['work-for-factions.js','sleeve.js','spending-policy.js','reliability-manager.js'])assert.ok(read(f).includes(inline),f);
  for(const f of ['home-ram-policy.js','core-startup-policy.js','manager-capacity-policy.js'])assert.ok(!read(f).includes(inline),f);
  const a=read('autopilot.js');

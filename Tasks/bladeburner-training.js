@@ -63,7 +63,7 @@ export async function runPlayerCombatTraining(ns,input){
   }else if(action?.name&&!(action.type==='General'&&action.name==='Training'))return false;
   if(!achievementActionAllowed(ns,'bladeburner')||!achievementActionAllowed(ns,'crime')||ns.read('remote-control/paused/bladeburner.js.txt').trim()==='true'||ns.read('remote-control/paused/crime.js.txt').trim()==='true')return false;
   for(const f of ['tasks/automation-maintenance.json','tasks/progression-transition.json','tasks/augmentation-reset-plan.json']){const s=read(f);if(s&&s.expiresAt>now&&ns.isRunning(s.ownerPid)&&(f!=='tasks/augmentation-reset-plan.json'||s.pending))return false;}
-  if([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid!==input.parent&&/(^|\/)(casino|ascend|crime)\.js$/.test(p.filename)))return false;
+  if([...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid!==input.parent&&/(^|\/)(casino|ascend|crime)\.js$/.test(p.filename)))return false;
   const p=ns.getPlayer();if(!p.hp||p.hp.max<=0||p.hp.current/p.hp.max<.75)return false;
   if(choice?.kind==='gym'&&(p.money<Math.max(Number(ns.read('reserve.txt'))||0,augmentationCashReserve(ns))+choice.costPerSecond||!achievementActionAllowed(ns,'cashSpending')))return false;
   if(startedAt!==null){

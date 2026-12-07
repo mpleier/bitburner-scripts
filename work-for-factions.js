@@ -1201,7 +1201,7 @@ async function isValidInterruption(ns, currentWork = null) {
         if (nodeRoute==='bladeburner' || playerGang || scope >= 2) {
             // Check if the player has joined bladeburner (can stop checking once we see they are)
             playerInBladeburner = playerInBladeburner || await getNsDataThroughFile(ns, 'ns.bladeburner.inBladeburner()');
-            if(!playerInBladeburner&&nodeRoute==='bladeburner'&&routePlan?.development?.entry?.needsTraining&&[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename.replace(/^\//,'')==='bladeburner.js'))
+            if(!playerInBladeburner&&nodeRoute==='bladeburner'&&routePlan?.development?.entry?.needsTraining&&[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename.replace(/^\//,'')==='bladeburner.js'))
                 interruptionNotice='Route planner prioritizes combat training for Bladeburner entry.';
             if (playerInBladeburner) {
                 if (nodeRoute==='bladeburner')

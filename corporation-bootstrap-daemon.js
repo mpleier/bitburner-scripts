@@ -131,7 +131,7 @@ function describeAction(action) {
 export function isDuplicateInstance(ns, script = null) {
   const name = script || safeCall(() => ns.getScriptName(), null);
   if (!name || typeof ns.ps !== 'function') return false;
-  const processes = safeCall(() => [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()], null);
+  const processes = safeCall(() => [...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()], null);
   if (!Array.isArray(processes)) return false;
   return processes.filter((process) => String(process?.filename || '').replace(/^\//, '') === String(name).replace(/^\//, '')).length > 1;
 }

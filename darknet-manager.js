@@ -32,6 +32,8 @@ export async function main(ns) {
   const credentials = createDarknetCredentials(ns);
   const candidateFile = "darknet-candidates.txt";
   const nodeFile = "darknet-node.js";
+  const launchpadFile = 'Tasks/darknet-launchpad.js';
+  let launchpadSignature = null;
   // Helper scripts are split out of the scout so each stays small enough for
   // low-RAM darknet servers (darkweb has 16 GB): the scout only cracks and
   // spreads; darknet-loot.js phishes and opens caches; darknet-stasis.js is a
@@ -372,6 +374,16 @@ export async function main(ns) {
               if (ns.exec(nodeFile, 'darkweb', 1)) note('darkweb:scout', 'darkweb: scout started with current code.');
               else note('darkweb:scout', 'darkweb: scout exec rejected after refresh.');
             } else note('darkweb:scout', `darkweb: scout needs ${fmtRam(ram)} free RAM; ${fmtRam(free)} available.`);
+          }
+        }
+        else if (ns.serverExists('darkweb') && ns.getHostname() !== 'home') {
+          // Off home (cloud-run.js) this manager cannot exec on darkweb: only home connects to it. Hand the launch to a
+          // small home one-shot when the scout is missing or the code changed since the last hand-off.
+          const scouting = ns.ps('darkweb').some(p => p.filename === nodeFile);
+          if ((!scouting || launchpadSignature !== codeSignature) && !ns.ps('home').some(p => p.filename === launchpadFile)) {
+            const pid = ns.exec(launchpadFile, 'home', 1, JSON.stringify(syncFiles));
+            if (pid) launchpadSignature = codeSignature;
+            note('darkweb:scout', pid ? 'darkweb: scout launch handed to home (' + launchpadFile + ').' : 'darkweb: home could not run ' + launchpadFile + '; will retry.');
           }
         }
       } catch { /* darkweb is optional until the player can enter the Dark Net. */ }

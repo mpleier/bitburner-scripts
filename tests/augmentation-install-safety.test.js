@@ -32,7 +32,7 @@ async function fixture({blackOp=false,queued=false,failPurchase=false,allowSoft=
  let hasQueued=queued,work=null,action=blackOp?{type:'BlackOps'}:null,purchaseRuns=0;
  const starts=[],kills=[],commits=[],files={};
  const ns={pid:2,args:[],getScriptName:()=> 'ascend.js',getResetInfo:()=>reset,ps:()=>processes,isRunning:pid=>processes.some(p=>p.pid===pid),atExit:()=>{},disableLog:()=>{},print:()=>{},read:f=>files[f]||'',write:async(f,s)=>{files[f]=s;},sleep:async()=>{},kill:pid=>{kills.push(pid);processes=processes.filter(p=>p.pid!==pid);return true;},getServerMoneyAvailable:()=>100,
-  run:(name,threads,...args)=>{starts.push([name,threads,...args]);if(stockFailure&&name==='stockmaster.js')return 0;if(name==='faction-manager.js'){purchaseRuns++;if(failPurchase)throw Error('purchase worker failed');if(launchFailure)return 0;
+  run:(name,threads,...args)=>{starts.push([name,threads,...args]);if(stockFailure&&name==='stockmaster.js')return 0;if(name==='spend-hacknet-hashes.js'){processes=[...processes,{filename:name,pid:11,threads,args}];return 11;}if(name==='faction-manager.js'){purchaseRuns++;if(failPurchase)throw Error('purchase worker failed');if(launchFailure)return 0;
    const request=args[args.indexOf('--purchase-request')+1],phase=request?.split(':').at(-1);
    if(!missingReceipt)files['tasks/augmentation-purchase-result-2.json']=JSON.stringify({version:1,request,workerPid:10,augReset:1,nodeReset:2,at:Date.now(),planned:1,purchased:deferredPhase===phase?0:1,complete:deferredPhase!==phase});
    if(latePurchase&&purchaseRuns===2)hasQueued=true;}return 10;},spawn:()=>{},
@@ -52,6 +52,10 @@ test('executed ascend preserves a running SF6 Black Op before stopping any scrip
 test('executed ascend restores autopilot when no augmentations were purchased',async()=>{
  const f=await fixture();await f.run();assert.ok(f.kills.includes(1));assert.ok(!f.kills.includes(3));
  assert.ok(f.starts.some(a=>a[0]==='autopilot.js'&&a[2]==='--node-route'&&a[3]==='bb'));assert.deepEqual(f.commits,[]);
+});
+test('executed ascend stops its hash liquidator when the installation does not happen',async()=>{
+ const f=await fixture();await f.run();assert.ok(f.starts.some(a=>a[0]==='spend-hacknet-hashes.js'&&a[2]==='--liquidate'));
+ assert.ok(f.kills.includes(11));assert.ok(!f.ns.ps().some(p=>p.filename==='spend-hacknet-hashes.js'));
 });
 test('executed ascend restores autopilot after a purchase worker throws',async()=>{
  const f=await fixture({failPurchase:true});await assert.rejects(f.run(),/purchase worker failed/);assert.ok(f.starts.some(a=>a[0]==='autopilot.js'));

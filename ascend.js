@@ -51,6 +51,7 @@ export async function main(ns) {
     const beforeReset=ns.getResetInfo(),previousAutomation=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
     const bladeburnerAccess=!!(dictSourceFiles[6]||dictSourceFiles[7]);
     let shutdownStarted=false;
+    let hashLiquidator=0;
     try {
     ns.disableLog('sleep');
     if (options['prioritize-augmentations'])
@@ -77,7 +78,7 @@ export async function main(ns) {
 
     // STEP 1: Liquidate Stocks and (SF9) Hacknet Hashes
     log(ns, 'Sell stocks and hashes...', false, 'info');
-    ns.run(getFilePath('spend-hacknet-hashes.js'), 1, '--liquidate');
+    hashLiquidator=ns.run(getFilePath('spend-hacknet-hashes.js'), 1, '--liquidate');
 
     // If we do not have tix api access, we cannot automate checking on or selling stocks, so skip this
     const hasTixApiAccess = await getNsDataThroughFile(ns, `ns.stock.hasTixApiAccess()`);
@@ -224,6 +225,9 @@ export async function main(ns) {
     } finally {
         endTransition(ns);
         if(shutdownStarted){
+            // The liquidator only serves the reset. When installation stops short of one it would otherwise hold its RAM on
+            // home indefinitely, and autopilot leaves a running copy alone, so its normal spender never replaces it.
+            if(hashLiquidator&&ns.isRunning(hashLiquidator))ns.kill(hashLiquidator);
             try{resumeAugmentationAutomation(ns,previousAutomation,beforeReset);}
             catch(error){ns.print('Could not restore automation after installation preparation: '+String(error));}
         }

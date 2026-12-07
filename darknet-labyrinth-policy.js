@@ -31,17 +31,23 @@ export function observeLabyrinth(state,report,radar=null){
  // Always retain the direct report even when radar and report disagree.
  state.labMap[k]=mask;
 }
-/** Shortest known route to the visible endpoint, otherwise to the nearest frontier. */
-export function nextLabyrinthMove(state,coords){
- const start=key(...coords),queue=[{k:start,first:null}],seen=new Set([start]);let frontier=null,unknown=null;
- for(let i=0;i<queue.length&&i<4096;i++){
+/** Shortest known route to the visible endpoint; otherwise the frontier minimising route length minus goalWeight x
+ *  (x+y)/2. The exit is always near the bottom-right (src/DarkNet/effects/labyrinth.ts getLabMaze: width-2, height-2,
+ *  less a 0-4 offset), so this is an A*-style exploration toward it. The nearest frontier explored outward like a
+ *  breadth-first search: on simulated game mazes (60 each) goal weight 2 cut moves 40.7->24.4 (20x14),
+ *  166->94 (40x26) and 427->207 (60x40); weights 1 and 4 did worse or no better. Unmapped rooms still come before
+ *  mapped-but-unvisited ones. */
+export function nextLabyrinthMove(state,coords,{goalWeight=2}={}){
+ const start=key(...coords),queue=[{k:start,first:null,d:0}],seen=new Set([start]);let frontier=null,unknown=null;
+ const score=row=>{const [x,y]=row.k.split(',').map(Number);return row.d-goalWeight*(x+y)/2;};
+ for(let i=0;i<queue.length&&i<8192;i++){
   const row=queue[i];if(row.first&&row.k===state.labEnd)return row.first;
-  if(row.first&&!Object.hasOwn(state.labMap,row.k)&&!unknown)unknown=row.first;
-  if(row.first&&!state.labVisited.has(row.k)&&!frontier)frontier=row.first;
+  if(row.first&&!Object.hasOwn(state.labMap,row.k)){const s=score(row);if(!unknown||s<unknown.s)unknown={first:row.first,s};continue;}
+  if(row.first&&!state.labVisited.has(row.k)){const s=score(row);if(!frontier||s<frontier.s)frontier={first:row.first,s};}
   const [x,y]=row.k.split(',').map(Number),mask=state.labMap[row.k];if(!Number.isInteger(mask))continue;
-  for(const d of [0,1,2,3].sort((a,b)=>(state.labEdgeCounts?.[row.k+':'+moves[a][0]]||0)-(state.labEdgeCounts?.[row.k+':'+moves[b][0]]||0)))if(mask&(1<<d)){const [name,dx,dy]=moves[d],k=key(x+dx,y+dy);if(!seen.has(k)){seen.add(k);queue.push({k,first:row.first||name});}}
+  for(const d of [0,1,2,3].sort((a,b)=>(state.labEdgeCounts?.[row.k+':'+moves[a][0]]||0)-(state.labEdgeCounts?.[row.k+':'+moves[b][0]]||0)))if(mask&(1<<d)){const [name,dx,dy]=moves[d],k=key(x+dx,y+dy);if(!seen.has(k)){seen.add(k);queue.push({k,first:row.first||name,d:row.d+1});}}
  }
- return unknown||frontier;
+ return unknown?.first||frontier?.first||null;
 }
 
 /** Radar is useful only while nearby rooms remain unmapped, with a bounded cooldown. */

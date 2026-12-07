@@ -980,7 +980,9 @@ export async function main(ns) {
         let runningScripts = await getRunningScripts(ns); // Refresh after requested restarts.
         liveProcesses = runningScripts;
         launchSourceCache.clear();
-        for(const [key,record]of launchHistory){
+        for(let [key,record]of launchHistory){
+            // A cloud-run.js runner exits once its long-running script is up on a cloud host; follow it there.
+            if(record.pid&&!runningScripts.some(p=>p.pid===record.pid)){const moved=runningScripts.find(p=>p.host&&p.host!=='home'&&String(p.filename).replace(/^\//,'')===record.script&&JSON.stringify(p.args)===JSON.stringify(record.args));if(moved)record={...record,pid:moved.pid};}
             if(!record.pid&&Date.now()-Math.max(record.retryAt,record.startedAt)>15*60000){launchHistory.delete(key);continue;}
             launchHistory.set(key,{...record,...launchCooldown(record,{now:Date.now(),reset:resetInfo.lastAugReset,signature:scriptSignature(ns,record.path||getFilePath(record.script),launchSourceCache),alive:runningScripts.some(p=>p.pid===record.pid)})});
         }

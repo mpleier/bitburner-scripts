@@ -4,7 +4,7 @@
  * copies back the data files (and declared outputs) the script changed. Used when home cannot hold the script, e.g.
  * the BN1 challenge (home at most 128 GB and one core).
  */
-export const cloudRunFile='cloud-run.js',cloudHostPrefix='cloud-run';
+export const cloudRunFile='cloud-run.js',cloudSyncFile='cloud-sync.js',cloudHostPrefix='cloud-run';
 /** Scripts known to work this way, with the Temp outputs home needs. faction-manager.js is one-shot with no
  *  hard-coded 'home'. daemon.js runs on whatever host it starts on (daemonHost) and launches worker tools and tasks it
  *  does not import, so every script is copied (allScripts) and data files sync both ways while it runs. */
@@ -20,11 +20,6 @@ export const cloudEligible={
 };
 /** cloud-run hosts reachable from home (purchased servers connect to home). */
 export function cloudRunHosts(ns){try{return ns.scan('home').filter(h=>h.startsWith(cloudHostPrefix));}catch{return [];}}
-/** One runner syncs every cloud-run host: the lowest-pid live runner on home. */
-export function cloudSyncLeader(processes,pid){
- const runners=(Array.isArray(processes)?processes:[]).filter(p=>String(p?.filename).replace(/^\//,'')===cloudRunFile).map(p=>p.pid).filter(Number.isFinite);
- return runners.length>0&&Math.min(...runners)===pid;
-}
 /** Shared data files: tasks/*.json|txt and root *.json|txt. Temp/ holds per-run helper scripts and results, which are
  *  private to each server (copying them could overwrite another script's in-flight result). */
 export function cloudDataFile(path){

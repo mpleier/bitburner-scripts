@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunScript,cloudEligible,cloudRunHosts,cloudSyncLeader} from '../cloud-run-policy.js';
+import {cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunScript,cloudEligible,cloudRunHosts} from '../cloud-run-policy.js';
 import {main as cloudRun} from '../cloud-run.js';
+import {main as cloudSync} from '../cloud-sync.js';
 
 test('shared data files are tasks/ and root json/txt, never Temp or scripts', () => {
  for(const f of ['tasks/a.json','/tasks/b.txt','reserve.txt','autopilot.js.config.txt'])assert.equal(cloudDataFile(f),true,f);
@@ -77,28 +78,45 @@ test('the runner buys a server, copies code and data, runs the script and copies
  assert.equal(home['Temp/affordable-augs.txt'],'from-cloud');
  assert.ok(!('Temp/private-remote.txt' in home));
 });
-test('a long-running daemon gets every script and two-way data sync', async () => {
- const home={'daemon.js':"import {a} from './helpers.js';",'helpers.js':'x','Remote/weak-target.js':'w','Tasks/contractor.js':'c','reserve.txt':'0','Temp/t.js':'t'};
- const remote={'tasks/daemon-status.json':'old'};const mt={home:{},remote:{}};
- let ticks=0,t0=Date.now();
- const ns={args:[JSON.stringify({script:'daemon.js',args:['--x']})],disableLog(){},print(){},tprint(){},atExit(){},nuke(){},
+test('a long-running daemon gets every script, starts the one cloud-sync and the runner exits', async () => {
+ const home={'daemon.js':"import {a} from './helpers.js';",'helpers.js':'x','Remote/weak-target.js':'w','Tasks/contractor.js':'c','cloud-sync.js':'s','reserve.txt':'0','Temp/t.js':'t'};
+ const remote={},execs=[];let polled=false;
+ const mk=syncRunning=>({args:[JSON.stringify({script:'daemon.js',args:['--x']})],disableLog(){},print(){},tprint(){},atExit(){},nuke(){},
   read:f=>home[f]??'',fileExists:f=>f in home,ls:(h,sub)=>Object.keys(h==='home'?home:remote).filter(f=>!sub||f.includes(sub)),getScriptRam:()=>69,
-  getServerMoneyAvailable:()=>18e9,getServerMaxRam:()=>1024,getServerUsedRam:()=>0,getPlayer:()=>({money:18e9}),
-  getFileMetadata:(f,h)=>({mtime:(h==='home'?mt.home:mt.remote)[f]??0}),
+  getServerMoneyAvailable:()=>18e9,getServerMaxRam:()=>1024,getServerUsedRam:()=>0,getFileMetadata:()=>({mtime:0}),
   cloud:{getServerNames:()=>['cloud-run'],getServerLimit:()=>25,getRamLimit:()=>1048576,getServerCost:s=>s*55000,purchaseServer:()=>''},
-  scp:(files,dest,src)=>{for(const f of files){const k=f.replace(/^\//,'');if(dest==='home'){home[k]=remote[k];mt.home[k]=Date.now();}else remote[k]=home[k];}return true;},
-  exec:()=>7,kill(){},pid:50,ps:h=>h==='home'?[{filename:'cloud-run.js',pid:50},{filename:'cloud-run.js',pid:61}]:[],scan:()=>['cloud-run','n00dles'],
-  isRunning:()=>{ticks++;if(ticks===2){remote['tasks/daemon-status.json']='new';mt.remote['tasks/daemon-status.json']=Date.now();home['tasks/spending-plan.json']='plan';mt.home['tasks/spending-plan.json']=Date.now();}return ticks<14;},
-  sleep:async()=>{}};
- const realNow=Date.now;let fake=t0;Date.now=()=>(fake+=1000);
- try{await cloudRun(ns);}finally{Date.now=realNow;}
+  scp:(files,dest)=>{for(const f of [files].flat())if(dest!=='home')remote[f]=home[f];return true;},
+  exec:(f,h,t,...a)=>{execs.push(f+'@'+h+':'+a.join(','));return 7;},ps:h=>h==='cloud-run'&&syncRunning?[{filename:'cloud-sync.js',pid:70}]:[],scan:()=>['cloud-run','n00dles'],
+  isRunning:()=>{polled=true;return true;},sleep:async()=>{throw Error('runner should not wait');}});
+ await cloudRun(mk(false));
  assert.ok('Remote/weak-target.js' in remote&&'Tasks/contractor.js' in remote&&!('Temp/t.js' in remote),'every non-Temp script copied');
- assert.equal(home['tasks/daemon-status.json'],'new','daemon output came home');
- assert.equal(remote['tasks/spending-plan.json'],'plan','home change went out');
+ assert.deepEqual(execs,['daemon.js@cloud-run:--x','cloud-sync.js@cloud-run:']);
+ assert.equal(polled,false,'the runner does not stay resident');
+ execs.length=0;await cloudRun(mk(true));
+ assert.deepEqual(execs,['daemon.js@cloud-run:--x'],'a running cloud-sync is not duplicated');
 });
-test('the lowest-pid runner on home is the one sync leader', () => {
- const ps=[{filename:'cloud-run.js',pid:61},{filename:'stats.js',pid:3},{filename:'cloud-run.js',pid:50}];
- assert.equal(cloudSyncLeader(ps,50),true);assert.equal(cloudSyncLeader(ps,61),false);assert.equal(cloudSyncLeader([],50),false);
+test('cloud-sync carries changes between home and every cloud-run host, never straight back to their source', async () => {
+ const files={home:{'reserve.txt':'0'},a:{},b:{}},mt={home:{},a:{},b:{}};
+ let fake=1e6,ticks=0;const realNow=Date.now;Date.now=()=>fake;
+ const ns={disableLog(){},print(){},getHostname:()=>'a',pid:5,ps:()=>[{filename:'cloud-sync.js',pid:5}],scan:()=>['a','b','n00dles'].map(h=>h==='n00dles'?h:'cloud-run-'+h),
+  ls:h=>Object.keys(files[h.replace('cloud-run-','')]),getFileMetadata:(f,h)=>({mtime:mt[h.replace('cloud-run-','')][f]??0}),
+  scp:(list,dest,src)=>{const d=dest.replace('cloud-run-',''),s=src.replace('cloud-run-','');for(const f of list){files[d][f]=files[s][f];mt[d][f]=Date.now();}return true;},
+  sleep:async()=>{fake+=10000;ticks++;
+   if(ticks===1){files.a['tasks/daemon-status.json']='new';mt.a['tasks/daemon-status.json']=fake;files.home['tasks/spending-plan.json']='plan';mt.home['tasks/spending-plan.json']=fake;}
+   if(ticks===4)throw Error('stop');}};
+ try{await assert.rejects(cloudSync(ns),/stop/);}finally{Date.now=realNow;}
+ assert.equal(files.home['tasks/daemon-status.json'],'new','cloud output came home');
+ assert.equal(files.b['tasks/daemon-status.json'],'new','and went on to the other host');
+ assert.equal(files.a['tasks/spending-plan.json'],'plan');assert.equal(files.b['tasks/spending-plan.json'],'plan','home change went out');
+ const copies=[];ns.scp=(l,d,s)=>{copies.push(s+'>'+d);return true;};
+ ns.ps=()=>[{filename:'cloud-sync.js',pid:5},{filename:'cloud-sync.js',pid:9}];
+ await cloudSync(ns);assert.deepEqual(copies,[],'a second instance stands down');
+});
+test('autopilot follows a cloud-run launch to the script it left running', () => {
+ const a=readFileSync(new URL('../autopilot.js',import.meta.url),'utf8');
+ assert.match(a,/const moved=runningScripts\.find\(p=>p\.host&&p\.host!=='home'&&String\(p\.filename\)\.replace\(\/\^\\\/\/,''\)===record\.script&&JSON\.stringify\(p\.args\)===JSON\.stringify\(record\.args\)\);if\(moved\)record=\{\.\.\.record,pid:moved\.pid\};/);
+});
+test('cloud-run hosts and eligibility', () => {
  assert.deepEqual(cloudRunHosts({scan:()=>['cloud-run','cloud-run-0','daemon-1','n00dles']}),['cloud-run','cloud-run-0']);
  assert.deepEqual(cloudRunHosts({scan:()=>{throw Error('no');}}),[]);
  for(const s of ['work-for-factions.js','bladeburner.js','sleeve.js','gangs.js','corporation-manager.js'])assert.ok(cloudEligible[s]?.allScripts,s);

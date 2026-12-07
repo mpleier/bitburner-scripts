@@ -1,9 +1,11 @@
-import {cloudEligible,cloudHostPrefix,cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunHosts,cloudSyncLeader} from './cloud-run-policy.js';
+import {cloudEligible,cloudHostPrefix,cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudRunHosts,cloudSyncFile} from './cloud-run-policy.js';
 import {claimSpending} from './spending-policy.js';
 /**
  * Runs one script on a cloud server (see cloud-run-policy.js). args[0] is JSON {script, args}. Copies the script, its
- * imports and home's data files over, runs it, copies changed data files and declared outputs back every 10 s and at
- * the end, and kills the remote copy if this runner is killed. Autopilot treats this process as the script itself.
+ * imports and home's data files over and runs it. A long-running script is left running there and this runner exits,
+ * so it does not hold ~10 GB of home RAM per script; cloud-sync.js (started on a cloud-run host if none runs) carries
+ * data files both ways from then on. A one-shot script is waited for and its declared outputs copied back.
+ * Autopilot treats this process as the script itself while it starts.
  * @param {NS} ns
  */
 export async function main(ns){
@@ -33,27 +35,19 @@ export async function main(ns){
  const started=Date.now(),outputs=spec.outputs||[];
  const pid=ns.exec(script,host,1,...args);
  if(!pid)return ns.print(`cloud-run: could not start ${script} on ${host}`);
- ns.atExit(()=>{try{if(ns.isRunning(pid))ns.kill(pid);}catch{}});
  ns.print(`cloud-run: ${script} running on ${host} (pid ${pid})`);
- // Changes on cloud copies come home; home-side data changes go out (autopilot's spending plan, reserve.txt...).
- // The lowest-pid runner syncs every cloud-run host, so a dozen runners do not each rescan ~1,200 files every 10 s.
- const since=new Map([[host,started]]),pulled=new Map();let leader=false,lastSync=started;
- const syncHost=(h,outs=[])=>{
-  const at=Date.now(),from=since.get(h)??at-60000;
-  const back=cloudPullFiles(ns.ls(h),{since:from,outputs:outs,mtime:f=>ns.getFileMetadata(f,h)?.mtime});
-  if(back.length&&ns.scp(back,'home',h))for(const f of back)pulled.set(String(f).replace(/^\//,''),Date.now());
-  const out=cloudPushFiles(ns.ls('home'),{since:from,pulled,mtime:f=>ns.getFileMetadata(f,'home')?.mtime});
-  if(out.length)ns.scp(out,h,'home');
-  since.set(h,at);
- };
- while(ns.isRunning(pid)){
-  await ns.sleep(1000);if(Date.now()-lastSync<10000)continue;lastSync=Date.now();
-  const now=cloudSyncLeader(ns.ps('home'),ns.pid);
-  if(now&&!leader)for(const h of cloudRunHosts(ns))if(!since.has(h))since.set(h,Date.now()-60000);
-  leader=now;
-  if(leader)for(const h of cloudRunHosts(ns))syncHost(h,h===host?outputs:[]);
+ if(spec.allScripts){
+  // One sync process for every cloud-run host, on a cloud host (no home RAM). Start it if none runs.
+  const hosts=cloudRunHosts(ns);
+  if(!hosts.some(h=>ns.ps(h).some(p=>String(p.filename).replace(/^\//,'')===cloudSyncFile))){
+   const at=[host,...hosts.filter(h=>h!==host)].find(h=>ns.scp(cloudSyncFile,h,'home')&&ns.exec(cloudSyncFile,h,1)>0);
+   ns.print(at?`cloud-run: started ${cloudSyncFile} on ${at}`:`cloud-run: could not start ${cloudSyncFile}`);
+  }
+  return;
  }
- // Final pass for this script's own host and outputs.
- syncHost(host,outputs);
+ // One-shot: wait, then bring back its outputs and changed data files.
+ while(ns.isRunning(pid))await ns.sleep(1000);
+ const back=cloudPullFiles(ns.ls(host),{since:started,outputs,mtime:f=>ns.getFileMetadata(f,host)?.mtime});
+ if(back.length)ns.scp(back,'home',host);
  ns.print(`cloud-run: ${script} finished on ${host}`);
 }

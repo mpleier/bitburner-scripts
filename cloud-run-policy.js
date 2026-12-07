@@ -69,6 +69,12 @@ export function cloudPullFiles(files,{since,outputs=[],mtime}){
 export function cloudPushFiles(files,{since,mtime,pulled=new Map()}){
  return files.filter(f=>{const p=String(f).replace(/^\//,'');if(!cloudDataFile(p))return false;const t=mtime(f);if(!(Number.isFinite(t)&&t>=since))return false;const at=pulled.get(p);return !(Number.isFinite(at)&&t<=at+2000);});
 }
+/** Home data files to seed a cloud host with before a launch: ones it lacks or holds an older copy of. Several scripts
+ *  share a host, so a copy newer than home's (another script's fresh write, not yet synced home) must not be
+ *  overwritten by home's stale one. */
+export function cloudSeedFiles(files,{exists,homeMtime,hostMtime}){
+ return files.filter(f=>{if(!cloudDataFile(f))return false;if(!exists(f))return true;const h=homeMtime(f),c=hostMtime(f);return !(Number.isFinite(h)&&Number.isFinite(c)&&c>=h);});
+}
 /** autopilot's findScript: a cloud-run process counts as the script it runs. */
 export function cloudRunScript(process){
  if(String(process?.filename).replace(/^\//,'')!==cloudRunFile)return null;

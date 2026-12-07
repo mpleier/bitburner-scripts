@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunScript,cloudEligible,cloudRunHosts} from '../cloud-run-policy.js';
+import {cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunScript,cloudEligible,cloudRunHosts,cloudSeedFiles} from '../cloud-run-policy.js';
 import {main as cloudRun} from '../cloud-run.js';
 import {main as cloudSync} from '../cloud-sync.js';
 
@@ -64,7 +64,7 @@ test('the runner buys a server, copies code and data, runs the script and copies
  const home={'faction-manager.js':"import {a} from './helpers.js';",'helpers.js':'export const a=1;','reserve.txt':'0','tasks/goals.json':'{}','Temp/private.txt':'x'};
  const remote={},calls=[];let running=true;
  const ns={args:[JSON.stringify({script:'faction-manager.js',args:['--log-only']})],disableLog(){},print(){},tprint(){},atExit(){},
-  read:f=>home[f]??'',fileExists:(f)=>f in home,ls:h=>Object.keys(h==='home'?home:remote),getScriptRam:()=>21.45,
+  read:f=>home[f]??'',fileExists:(f,h='home')=>f in (h==='home'?home:remote),ls:h=>Object.keys(h==='home'?home:remote),getScriptRam:()=>21.45,
   getServerMoneyAvailable:()=>18e9,getServerMaxRam:()=>1024,getServerUsedRam:()=>0,getPlayer:()=>({money:18e9}),
   getFileMetadata:(f,h)=>({mtime:h==='home'?0:Date.now()+5}),
   cloud:{getServerNames:()=>calls.includes('buy')?['cloud-run']:[],getServerLimit:()=>25,getRamLimit:()=>1048576,getServerCost:s=>s*55000,purchaseServer:(n,s)=>{calls.push('buy');return n;}},
@@ -131,4 +131,8 @@ test('script-presence checks across the scripts include cloud-run hosts; home-RA
  assert.match(a,/const homeScripts = runningScripts\.filter\(p => !p\.host \|\| p\.host === 'home'\);/);
  assert.match(a,/managerCapacityPlan\(ns,fullManagers,homeScripts\)/);
  const d=read('daemon.js');assert.match(d,/this\.name!==daemonHost&&this\.name\.startsWith\('cloud-run'\)\)return 0;/);
+});
+test('a launch seeds data files the host lacks or holds older, never over a newer cloud write', () => {
+ const home={'tasks/daemon-readiness.json':100,'reserve.txt':300,'tasks/new.json':50,'helpers.js':999},host={'tasks/daemon-readiness.json':200,'reserve.txt':250};
+ assert.deepEqual(cloudSeedFiles(Object.keys(home),{exists:f=>f in host,homeMtime:f=>home[f],hostMtime:f=>host[f]}).sort(),['reserve.txt','tasks/new.json']);
 });

@@ -1,4 +1,4 @@
-import {cloudEligible,cloudHostPrefix,cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudRunHosts,cloudSyncFile} from './cloud-run-policy.js';
+import {cloudEligible,cloudHostPrefix,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudRunHosts,cloudSyncFile,cloudSeedFiles} from './cloud-run-policy.js';
 import {claimSpending} from './spending-policy.js';
 /**
  * Runs one script on a cloud server (see cloud-run-policy.js). args[0] is JSON {script, args}. Copies the script, its
@@ -30,7 +30,8 @@ export async function main(ns){
  }
  const code=spec.allScripts?ns.ls('home','.js').filter(f=>!/^\/?Temp\//.test(f)):importClosure(script,f=>ns.fileExists(f,'home')?ns.read(f):null);
  if(!code)return ns.print(`cloud-run: import chain of ${script} incomplete on home`);
- const data=ns.ls('home').filter(cloudDataFile);
+ const meta=(f,h)=>{try{return ns.getFileMetadata(f,h)?.mtime;}catch{return undefined;}};
+ const data=cloudSeedFiles(ns.ls('home'),{exists:f=>ns.fileExists(f,host),homeMtime:f=>meta(f,'home'),hostMtime:f=>meta(f,host)});
  if(!ns.scp([...code,...data],host,'home'))return ns.print(`cloud-run: copy to ${host} failed`);
  const started=Date.now(),outputs=spec.outputs||[];
  const pid=ns.exec(script,host,1,...args);

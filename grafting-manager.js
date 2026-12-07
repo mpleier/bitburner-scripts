@@ -17,7 +17,7 @@ export function graftTick(ns, fraction = 0.25, maxPayback = 4 * 3600_000) {
   if ((reset.currentNode !== 10 && !sf(10)) || (reset.currentNode !== 4 && !sf(4))) return { status: 'unavailable' };
   let transition;
   try { transition = JSON.parse(ns.read(transitionFile)); } catch { }
-  if (transitionActive(transition, ns.ps('home'))) return { status: 'busy' };
+  if (transitionActive(transition, [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()])) return { status: 'busy' };
   const work = ns.singularity.getCurrentWork();
   if (['GRAFTING', 'CREATE_PROGRAM'].includes(work?.type)) return { status: 'busy' };
   let bladeburnerRunning=false;
@@ -36,7 +36,7 @@ export function graftTick(ns, fraction = 0.25, maxPayback = 4 * 3600_000) {
   const owned = new Set(ownedList);
   let plan;
   try { plan = JSON.parse(ns.read('tasks/augmentation-reset-plan.json')); } catch { }
-  if (graftResetBlocked(plan,reset,ns.ps('home'))) return { status: 'reset-pending' };
+  if (graftResetBlocked(plan,reset,[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()])) return { status: 'reset-pending' };
   let hackingIncome = 0, rates = {};
   try {
     hackingIncome = Math.max(0, Number(ns.getTotalScriptIncome()[0]) || 0);
@@ -47,8 +47,8 @@ export function graftTick(ns, fraction = 0.25, maxPayback = 4 * 3600_000) {
   const route=readNodeRoutePlan(ns);
   let cash;try{cash=JSON.parse(ns.read('tasks/speed-observation.json'));}catch{}
   let offer;try{offer=JSON.parse(ns.read('tasks/augmentation-choice-offer.json'));}catch{}
-  const managed=ns.ps('home').some(p=>p.filename==='autopilot.js');
-  const comparable=freshAugmentationOffer(offer,reset,ns.ps('home'));
+  const managed=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename==='autopilot.js');
+  const comparable=freshAugmentationOffer(offer,reset,[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]);
   if(managed&&!comparable)return {status:'waiting',reason:'Waiting for a fresh graft/install comparison'};
   if(comparable&&offer.protectedMilestone)return {status:'reset-pending',reason:'Preserving a verified or explicitly configured install'};
   const bladeburnerContinues=installed.has("The Blade's Simulacrum");
@@ -82,13 +82,13 @@ export function graftTick(ns, fraction = 0.25, maxPayback = 4 * 3600_000) {
   const choice = candidates.sort((a, b) => graftWork(b)-graftWork(a)||a.payback - b.payback || b.benefit - a.benefit || a.cost - b.cost)[0];
   if (!choice) return {status:'waiting',route:route?.selected??null,reason:'No affordable graft has a measured cash or progression repayment within limits'};
   try{plan=JSON.parse(ns.read('tasks/augmentation-reset-plan.json'));}catch{plan=null;}
-  if(graftResetBlocked(plan,ns.getResetInfo(),ns.ps('home')))return {status:'reset-pending'};
+  if(graftResetBlocked(plan,ns.getResetInfo(),[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]))return {status:'reset-pending'};
   if(!claimSpending(ns,'graft',choice.cost+travel))return {...choice,status:'waiting-for-budget'};
   if (player.city !== 'New Tokyo' && !ns.singularity.travelToCity('New Tokyo')) return { status: 'travel-failed' };
   // Recheck work after travel to avoid replacing a graft started by another script.
   if (activityBusy(ns) || ns.singularity.getCurrentWork()?.type === 'GRAFTING') return { status: 'busy' };
   try{plan=JSON.parse(ns.read('tasks/augmentation-reset-plan.json'));}catch{plan=null;}
-  if(isScriptPaused(ns,'grafting-manager.js')||maintenanceRequested(ns)||graftResetBlocked(plan,ns.getResetInfo(),ns.ps('home')))return {status:'reset-pending'};
+  if(isScriptPaused(ns,'grafting-manager.js')||maintenanceRequested(ns)||graftResetBlocked(plan,ns.getResetInfo(),[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]))return {status:'reset-pending'};
   if (ns.getPlayer().money < choice.cost + reserve) return { status: 'waiting' };
   return { status: ns.grafting.graftAugmentation(choice.name, false) ? 'started' : 'rejected', ...choice };
 }
@@ -101,7 +101,7 @@ export async function main(ns) {
   const options = ns.flags([['budget-fraction', 0.25], ['max-payback-hours', 4]]);
   const maxPayback = Number(options['max-payback-hours']) * 3600_000;
   if (!(maxPayback > 0) || !Number.isFinite(maxPayback)) { ns.print('max-payback-hours must be a positive finite number.'); return; }
-  if (ns.ps('home').some(process => process.filename === ns.getScriptName() && process.pid !== ns.pid)) return;
+  if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(process => process.filename === ns.getScriptName() && process.pid !== ns.pid)) return;
   while (!isScriptPaused(ns,ns.getScriptName())) {
  automationHeartbeat(ns);
     try {

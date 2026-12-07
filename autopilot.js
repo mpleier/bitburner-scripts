@@ -206,7 +206,7 @@ export async function main(ns) {
                 // Start-up actions, wrapped in error handling in case of temporary failures
                 if (!startUpRan) startUpRan = await startUp(ns);
                 // A casino reload may restore a save predating the recovery controller.
-                if(startUpRan&&!ns.ps('home').some(p=>p.filename.replace(/^\//,'')===getFilePath('bootstrap-start.js')))launchScriptHelper(ns,'bootstrap-start.js');
+                if(startUpRan&&![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename.replace(/^\//,'')===getFilePath('bootstrap-start.js')))launchScriptHelper(ns,'bootstrap-start.js');
                 // Main loop: Monitor progress in the current BN and automatically reset when we can afford TRP, or N augs.
                 keepRunning = await mainLoop(ns);
             }
@@ -321,7 +321,7 @@ export async function main(ns) {
     async function mainLoop(ns) {
         // A casino started outside autopilot still has first priority, but a
         // modal-stuck process must not permanently kill every controller.
-        const casinoProcess = ns.ps('home').find(process => /(^|\/)casino\.js$/.test(process.filename));
+        const casinoProcess = [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].find(process => /(^|\/)casino\.js$/.test(process.filename));
         // A casino that keeps reporting fresh rounds can still run forever: track when this exact
         // process was first seen so every launch path shares the same absolute ceiling.
         if (casinoProcess && casinoWatchPid !== casinoProcess.pid) { casinoWatchPid = casinoProcess.pid; casinoWatchStart = Date.now(); casinoEarnBaseline = null; casinoEarnAt = 0; casinoSampleAt = 0; casinoMoneyHigh = 0; }
@@ -614,7 +614,7 @@ export async function main(ns) {
         else if(m.augReset!==resetInfo.lastAugReset||m.nodeReset!==resetInfo.lastNodeReset)abort('Augmentation or BitNode reset changed the experiment');
         else if(!Number.isInteger(m.durationMs)||m.durationMs<60000||m.durationMs>600000)abort('Invalid measurement duration');
         else {
-            const daemon=ns.ps('home').find(p=>p.filename.replace(/^\//,'')==='daemon.js');
+            const daemon=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].find(p=>p.filename.replace(/^\//,'')==='daemon.js');
             const xpMode=daemon?.args.includes('--xp-only');
             if(m.state==='requested')m.state='arming';
             if(m.state==='arming'&&xpMode) {
@@ -738,7 +738,7 @@ export async function main(ns) {
         if(Number.isFinite(pill.reserve))await ns.write('reserve.txt',Math.max(0,pill.reserve),'w');
         if(pill.stage!=='buy'||activityBusy(ns)||maintenanceRequested(ns)||!achievementActionAllowed(ns,'cashSpending'))return;
         if(player.money<pill.targetCash) {
-            const positions=ns.ps('home').filter(p=>p.filename===getFilePath('stockmaster.js'));
+            const positions=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(p=>p.filename===getFilePath('stockmaster.js'));
             if(!positions.some(p=>p.args.includes('--liquidate')))launchScriptHelper(ns,'stockmaster.js',['--liquidate']);
             return;
         }
@@ -773,7 +773,7 @@ export async function main(ns) {
             const stillQueued=await getNsDataThroughFile(ns,'ns.getResetInfo().lastAugReset===ns.args[0]&&ns.singularity.getOwnedAugmentations(true).includes("The Red Pill")&&!ns.singularity.getOwnedAugmentations(false).includes("The Red Pill")',
                 '/Temp/red-pill-still-queued.txt',[resetInfo.lastAugReset]);
             if(!stillQueued)return setStatus(ns,'The Red Pill is no longer queued for this reset; not installing.');
-            if(ns.ps('home').some(p=>p.filename.replace(/^\//,'')==='ascend.js'))return setStatus(ns,'An augmentation installation is already in progress; waiting for it to finish.');
+            if([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename.replace(/^\//,'')==='ascend.js'))return setStatus(ns,'An augmentation installation is already in progress; waiting for it to finish.');
             persist_log(ns,log(ns,'  Invoking ascend.js to install The Red Pill with every affordable augmentation and permanent upgrade.',true,'info'));
             const pid=launchScriptHelper(ns,'ascend.js',['--install-augmentations',true,'--on-reset-script',getFilePath('bootstrap-start.js')]);
             if(pid)await waitForProcessToComplete(ns,pid,true);
@@ -906,7 +906,8 @@ export async function main(ns) {
     /** Helper to get a list of all scripts running (on home)
      * @param {NS} ns */
     async function getRunningScripts(ns) {
-        return await getNsDataThroughFile(ns, 'ns.ps(ns.args[0])', null, ['home']);
+        // Home plus cloud-run hosts (cloud-run.js), each process tagged with its host; home-RAM sums use home's only.
+        return await getNsDataThroughFile(ns, '[...ns.ps("home").map(p=>({...p,host:"home"})),...ns.scan("home").filter(h=>h.startsWith("cloud-run")).flatMap(h=>ns.ps(h).map(p=>({...p,host:h})))]', '/Temp/autopilot-processes.txt');
     }
 
     /** Helper to get the first instance of a running script by name.
@@ -968,7 +969,7 @@ export async function main(ns) {
             // the relaunched trader then keeps the startup in cash because augmentationCashReserve includes it.
             const cashShort=spending.corporationStartupReserve>0&&spending.corporationStartupReserve>Math.max(0,player.money-(Number(ns.read('reserve.txt'))||0));
             // ns.ps, not findScript: findScript is declared further down this function (temporal dead zone here).
-            const stockProcesses=ns.ps('home').filter(p=>p.filename.replace(/^\//,'')===getFilePath('stockmaster.js').replace(/^\//,''));
+            const stockProcesses=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(p=>p.filename.replace(/^\//,'')===getFilePath('stockmaster.js').replace(/^\//,''));
             if(cashShort&&signals.corporationGrowthPriority&&stockProcesses.length&&!stockProcesses.some(p=>p.args.includes('--liquidate'))){
                 log(ns,`INFO: Liquidating stocks to raise the ${formatMoney(spending.corporationStartupReserve)} corporation creation cost.`,true,'info');
                 launchScriptHelper(ns,'stockmaster.js',['--liquidate']);
@@ -1246,7 +1247,8 @@ export async function main(ns) {
         let pending = !options['disable-achievements'] && findScript('achievement-manager.js') ? (achievementProfile?.active?8:48) : 0;
         // RAM held by processes that must keep running; a manager larger than the remainder can never start
         // here no matter how long it waits, which is a home RAM upgrade decision rather than a scheduling one.
-        const protectedRam = runningScripts.reduce((sum, p) => {
+        const homeScripts = runningScripts.filter(p => !p.host || p.host === 'home');
+        const protectedRam = homeScripts.reduce((sum, p) => {
             // Reclaim only cancels share, charge and standalone-hack workers; batches and managers stay resident.
             if (p.pid === ns.pid || ['share', 'charge', 'standalone-hack'].includes(homeRamWorkerKind(p))) return sum;
             let ram = 0; try { ram = Number(ns.getRunningScript(p.pid)?.ramUsage) || ns.getScriptRam(String(p.filename).replace(/^\//, ''), 'home'); } catch { try { ram = ns.getScriptRam(String(p.filename).replace(/^\//, ''), 'home'); } catch { } }
@@ -1266,10 +1268,10 @@ export async function main(ns) {
             .concat([{name:'daemon.js',enabled:true},{name:'stockmaster.js',enabled:!redPillLiquidating&&!disableStockmasterForDaedalus},
                 {name:'hacknet-upgrade-manager.js',enabled:true},{name:'gangs.js',enabled:!!unlockedSFs[2]}])
             .map(m=>({...m,name:getFilePath(m.name),paused:isScriptPaused(ns,m.name)}));
-        const capacityPlan=managerCapacityPlan(ns,fullManagers,runningScripts);
+        const capacityPlan=managerCapacityPlan(ns,fullManagers,homeScripts);
         await ns.write('tasks/manager-capacity.json',JSON.stringify({at:Date.now(),ownerPid:ns.pid,augReset:resetInfo.lastAugReset,nodeReset:resetInfo.lastNodeReset,
             ...capacityPlan}),'w');
-        await ns.write('tasks/essential-home-ram.json',JSON.stringify({at:Date.now(),ownerPid:ns.pid,augReset:resetInfo.lastAugReset,nodeReset:resetInfo.lastNodeReset,...essentialManagerRamTarget(ns,managerStatus,runningScripts)}),'w');
+        await ns.write('tasks/essential-home-ram.json',JSON.stringify({at:Date.now(),ownerPid:ns.pid,augReset:resetInfo.lastAugReset,nodeReset:resetInfo.lastNodeReset,...essentialManagerRamTarget(ns,managerStatus,homeScripts)}),'w');
         await ns.write(ramReserveFile, JSON.stringify({ ownerPid: ns.pid, expiresAt: Date.now() + 30000, ram: pending ? pending + 8 : 0 }), 'w');
         await ns.write('tasks/automation-status.json', JSON.stringify({ at: Date.now(), ownerPid: ns.pid,augReset:resetInfo.lastAugReset,nodeReset:resetInfo.lastNodeReset,
             bitNodePriority: bnPriority, nextAchievementNode:nextBn, achievementProfile, capacity:capacityPlan, managers: managerStatus, processes: runningScripts.map(p => ({ script: p.filename, pid: p.pid })), priority: 'casino, completed BitNode, active graft, infiltration, faction work' }), 'w');
@@ -1300,6 +1302,9 @@ export async function main(ns) {
                     log_once(ns, `INFO: corporation-manager.js needs ${formatNumber(requiredRam)} GB but the resident fleet leaves ${formatNumber(Math.max(0, homeRam - protectedRam))} GB on home; waiting for a home RAM upgrade.`, false);
                 else if (requiredRam > 0 && reclaimHomeRam(ns,requiredRam+homeRamReserve(ns)+otherManagersRam))
                     launchScriptHelper(ns, 'corporation-manager.js');
+                // launchScriptHelper runs it on a cloud server when home cannot hold it.
+                if (requiredRam > 0 && !findScript('corporation-manager.js') && Object.hasOwn(cloudEligible, 'corporation-manager.js') && requiredRam + homeRamReserve(ns) + protectedRam > homeRam)
+                    launchScriptHelper(ns, 'corporation-manager.js');
             }
         }
 
@@ -1309,8 +1314,12 @@ export async function main(ns) {
             // only a minimal headroom so the finish line is not blocked by a 128 GB reservation.
             const completionManager=manager==='bladeburner.js'&&routePlan?.selected==='bladeburner';
             const headroom=completionManager?Math.min(16,homeRamReserve(ns)):homeRamReserve(ns);
+            const managerArgs = manager === 'darknet-manager.js' && options['auto-stormseed'] ? ['--enable-auto-stormseed'] : [];
             if (status?.state === 'waiting-for-ram' && reclaimHomeRam(ns,status.ram+headroom))
-                launchScriptHelper(ns, manager, manager === 'darknet-manager.js' && options['auto-stormseed'] ? ['--enable-auto-stormseed'] : []);
+                launchScriptHelper(ns, manager, managerArgs);
+            // Home cannot hold it: launchScriptHelper runs a cloud-eligible manager on a cloud server instead.
+            else if (['waiting-for-ram','needs-home-ram'].includes(status?.state) && Object.hasOwn(cloudEligible, manager))
+                launchScriptHelper(ns, manager, managerArgs);
         }
 
         // A BN10 completion waiting only on sleeve memory must not have its
@@ -1319,7 +1328,7 @@ export async function main(ns) {
         if (sleeveMemoryPriority && findScript('stockmaster.js')) await killScript(ns, 'stockmaster.js');
 
         // Launch stock-master in a way that emphasizes it as our main source of income early-on
-        if (!sleeveMemoryPriority && !findScript('stockmaster.js') && !redPillLiquidating && !disableStockmasterForDaedalus && homeRam >= 32 && ns.getServerMaxRam('home')-ns.getServerUsedRam('home') >= ns.getScriptRam(getFilePath('stockmaster.js'),'home')+16)
+        if (!sleeveMemoryPriority && !findScript('stockmaster.js') && !redPillLiquidating && !disableStockmasterForDaedalus && homeRam >= 32 && (ns.getServerMaxRam('home')-ns.getServerUsedRam('home') >= ns.getScriptRam(getFilePath('stockmaster.js'),'home')+16 || Object.hasOwn(cloudEligible,'stockmaster.js')))
             launchScriptHelper(ns, 'stockmaster.js', [
                 "--fracH", resetInfo.currentNode == 8 ? 0.001 : 0.1, // Fraction of wealth to keep as cash (10% - unless in BN8)
                 "--reserve", 0, // Override to ignore the global reserve.txt. Any money we reserve can more or less safely live as stocks
@@ -1450,7 +1459,7 @@ export async function main(ns) {
     /** Keep the in-game Remote API worker running without waiting for manager capacity. */
     async function ensureRemoteApiAgent(ns) {
         const name = 'remote-api-agent.js';
-        if (ns.ps('home').some(p => p.filename.replace(/^\//, '') === name)) return false;
+        if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.filename.replace(/^\//, '') === name)) return false;
         const path = getFilePath(name);
         if (!ns.fileExists(path, 'home')) return false;
         const required = ns.getScriptRam(path, 'home');
@@ -1551,7 +1560,7 @@ export async function main(ns) {
         if(!unlockedSFs[4]||!achievementActionAllowed(ns,'homeRam')||isScriptPaused(ns,'Tasks/ram-manager.js'))return;
         const maximum=ns.getServerMaxRam('home');let pending=0;
         try{const r=JSON.parse(ns.read('tasks/automation-ram-reserve.json'));if(r.expiresAt>Date.now()&&ns.isRunning(r.ownerPid))pending=Math.max(0,Number(r.ram)||0);}catch{}
-        const processes=ns.ps('home'),charging=processes.some(p=>p.filename.replace(/^\//,'')==='stanek.js');
+        const processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],charging=processes.some(p=>p.filename.replace(/^\//,'')==='stanek.js');
         const disposableCharge=processes.filter(p=>p.filename.replace(/^\//,'')==='Temp/stanek.js.charge.js').reduce((sum,p)=>sum+ns.getScriptRam(p.filename,'home')*p.threads,0);
         const recoveryTarget=charging?startupChargeRamTarget({maximum,used:Math.max(0,ns.getServerUsedRam('home')-disposableCharge),pending,configured:Number(ns.read('home-ram-reserve.txt'))||0}):null;
         const target=Math.max(recoveryTarget??128,bootstrapRamTarget(ns));
@@ -1592,7 +1601,7 @@ export async function main(ns) {
             // Never delay the post-install casino while waiting for a fresh
             // gang-equipment quote. With no quote, run the normal full casino.
             if(target!==null&&player.money>=target){log_once(ns,`INFO: Existing cash already covers the gang equipment target (${formatMoney(target)}); waiting for purchases.`,false);return;}
-            if(target===null&&!ns.ps('home').some(p=>p.filename.replace(/^\//,'')==='gangs.js'))
+            if(target===null&&![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename.replace(/^\//,'')==='gangs.js'))
                 launchScriptHelper(ns,'gangs.js',['--prioritize-all-equipment','true']);
         }
         // Figure out whether we've already been kicked out of the casino for earning more than 10b there
@@ -2027,7 +2036,7 @@ export async function main(ns) {
             let previous,proposal;
             try{previous=JSON.parse(ns.read('tasks/graft-install-handoff.json'));}catch{}
             try{proposal=JSON.parse(ns.read('tasks/graft-install-proposal.json'));}catch{}
-            const handoff=graftHandoff(previous,proposal,choiceOffer,resetInfo,ns.ps('home'));
+            const handoff=graftHandoff(previous,proposal,choiceOffer,resetInfo,[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]);
             if(handoff.window)await ns.write('tasks/graft-install-handoff.json',JSON.stringify(handoff.window),'w');
             if(handoff.defer){
                 await ns.write('tasks/augmentation-reset-plan.json',JSON.stringify({pending:false,augReset:resetInfo.lastAugReset,ownerPid:ns.pid,expiresAt:Date.now()+120000}),'w');
@@ -2109,7 +2118,7 @@ export async function main(ns) {
 
         resetToastBucket = null; // Countdown finished: the next install window announces its own milestones.
         // Otherwise, we've got the money reserved, we can afford the augs, we should be confident to ascend
-        if (ns.ps('home').some(p => p.filename.replace(/^\//, '') === 'ascend.js'))
+        if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.filename.replace(/^\//, '') === 'ascend.js'))
             return setStatus(ns, 'An augmentation installation is already in progress; waiting for it to finish.');
         if (!await beginTransition(ns, 'augmentation installation', true)) return;
         // Logged once per install, after the guards above: before them it repeated every ~2s while the transition waited
@@ -2169,7 +2178,7 @@ export async function main(ns) {
             let stock,window;
             try{stock=JSON.parse(ns.read('tasks/stock-status.json'));}catch{}
             try{window=JSON.parse(ns.read('tasks/augmentation-4s-wait.json'));}catch{}
-            const stockPid=isScriptPaused(ns,'stockmaster.js')?0:ns.ps('home').find(p=>p.filename.replace(/^\//,'')==='stockmaster.js'&&p.pid===stock?.pid)?.pid;
+            const stockPid=isScriptPaused(ns,'stockmaster.js')?0:[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].find(p=>p.filename.replace(/^\//,'')==='stockmaster.js'&&p.pid===stock?.pid)?.pid;
             const decision=augmentationFourSigmaWait({route:routePlan?.selected||([6,7].includes(resetInfo.currentNode)?'bladeburner':'hacking'),
                 reset:resetInfo,now:Date.now(),worth:totalWorth,cost:totalCost,threshold:options['wait-for-4s-threshold'],
                 stock,stockPid,income:speedObservation,window,paybackMs:speed?.paybackMs,remainingMs:routePlan?.routes?.[routePlan.selected]?.etaMs});

@@ -18,7 +18,7 @@ export function resumeAugmentationAutomation(ns,saved,expectedReset) {
  for(const process of targets){
   const name=process.filename.replace(/^\//,'');
   if(ns.read('remote-control/paused/'+name+'.txt').trim()==='true')continue;
-  const existing=ns.ps('home').find(p=>p.filename.replace(/^\//,'')===name);
+  const existing=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].find(p=>p.filename.replace(/^\//,'')===name);
   if(existing){results.push({script:process.filename,pid:existing.pid,existing:true});continue;}
   try{
    const pid=ns.run(process.filename,process.threads,...process.args);

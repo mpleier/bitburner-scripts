@@ -8,9 +8,9 @@ const schema=[['target',200],['max-resets',100],['max-minutes',10],['payback-hou
 export async function main(ns){
  const o=getConfiguration(ns,schema);if(!o)return;ns.disableLog('ALL');
  const reset=ns.getResetInfo(),sf=autopilotSourceFiles(reset);
- const resume=()=>{if(ns.fileExists(o.resume,'home')&&!ns.ps('home').some(p=>p.filename===o.resume))ns.run(o.resume,1);};
+ const resume=()=>{if(ns.fileExists(o.resume,'home')&&![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename===o.resume))ns.run(o.resume,1);};
  if(!Number(sf[4])||!intelligenceUnlocked(reset)){ns.print('Intelligence farming requires Singularity and unlocked Intelligence.');resume();return;}
- if(ns.ps('home').some(p=>p.filename===ns.getScriptName()&&p.pid!==ns.pid))return;
+ if([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename===ns.getScriptName()&&p.pid!==ns.pid))return;
  let state;try{state=JSON.parse(ns.read('tasks/intelligence-session.json'));}catch{}
  if(state?.nodeReset!==reset.lastNodeReset||state.target!==undefined&&state.target!==Number(o.target)){
   state={nodeReset:reset.lastNodeReset,startedAt:Date.now(),resets:0,status:'ready',target:Number(o.target),measurements:[]};

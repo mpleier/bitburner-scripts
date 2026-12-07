@@ -1519,6 +1519,9 @@ export async function main(ns) {
             if(ignoreReservedRam&&this.name==='home')maxRam=Math.max(0,maxRam-homeRamReserve(this.ns));
             // On a cloud host, keep room for the daemon's own helpers and temp scripts, as home's reserve does at home.
             if(!ignoreReservedRam&&this.name===daemonHost&&daemonHost!=='home')maxRam=Math.max(0,maxRam-cloudDaemonReserveRam);
+            // Other cloud-run hosts hold managers that home cannot (cloud-run.js); workers would crowd them out and
+            // make every manager launch buy another server.
+            if(this.name!==daemonHost&&this.name.startsWith('cloud-run'))return 0;
             return maxRam;
         }
         usedRam() { return this.ns.getServerUsedRam(this.name); }

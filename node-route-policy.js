@@ -171,7 +171,7 @@ export function readNodeRoutePlan(ns, now=Date.now()) {
     try {
         const p=JSON.parse(ns.read('tasks/node-route-plan.json')),r=ns.getResetInfo();
         if(!Number.isFinite(p.at)||p.at>now||now-p.at>45000||p.augReset!==r.lastAugReset||p.nodeReset!==r.lastNodeReset)return null;
-        if(!ns.ps('home').some(s=>s.pid===p.ownerPid&&s.filename.replace(/^\//,'')==='autopilot.js'))return null;
+        if(![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(s=>s.pid===p.ownerPid&&s.filename.replace(/^\//,'')==='autopilot.js'))return null;
         return p;
     }catch{return null;}
 }

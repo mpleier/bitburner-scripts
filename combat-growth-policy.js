@@ -64,7 +64,7 @@ export function readCombatGrowthContext(ns,player,now=Date.now()) {
  try {
   const d=JSON.parse(ns.read('tasks/bladeburner-development.json')),r=ns.getResetInfo();
   if(!(d.chanceBlocked||d.preparingStats===true)||d.nodeReset!==r.lastNodeReset||d.augReset!==r.lastAugReset||!Number.isFinite(d.at)||d.at>now||now-d.at>=30000||
-   !ns.ps('home').some(p=>p.pid===d.pid&&p.filename.replace(/^\//,'')==='bladeburner.js'))return null;
+   ![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===d.pid&&p.filename.replace(/^\//,'')==='bladeburner.js'))return null;
   return {metadata:d.metadata,player,effective:d.effective,speedWeight:.25};
  }catch{return null;}
 }

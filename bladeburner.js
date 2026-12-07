@@ -930,7 +930,7 @@ function ensureBladeburnerHashWorker(ns){
     if(!achievementActionAllowed(ns,'hashSpending'))return true;
     const fPath = getFilePath('spend-hacknet-hashes.js');
     const args = ['--automatic','--spend-on', 'Exchange_for_Bladeburner_Rank', '--spend-on', 'Exchange_for_Bladeburner_SP', '--liquidate'];
-    const hashWorker=()=>hasBladeburnerHashWorker(ns.ps('home'));
+    const hashWorker=()=>hasBladeburnerHashWorker([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]);
     if(hashWorker())reportHashWorkerStatus(ns, `INFO: Hash spending controller is already running; keeping its configured goals.`);
     else if (ns.run(fPath, { preventDuplicates: true }, ...args))
         reportHashWorkerStatus(ns, `INFO: Launched '${fPath}' to gain Bladeburner Rank and Skill Points more quickly (Can be disabled with --disable-spending-hashes)`);

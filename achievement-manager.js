@@ -11,7 +11,7 @@ import {transitionActive,transitionFile} from './progression-coordination.js';
 import {getNsDataThroughFile} from './helpers.js';
 export async function main(ns) {
  registerAutomation(ns);
- ns.disableLog('ALL');if(isScriptPaused(ns,ns.getScriptName())||ns.ps('home').some(p=>p.filename===ns.getScriptName()&&p.pid!==ns.pid))return;
+ ns.disableLog('ALL');if(isScriptPaused(ns,ns.getScriptName())||[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename===ns.getScriptName()&&p.pid!==ns.pid))return;
  const reset=ns.getResetInfo(),access=autopilotSourceFiles(reset),levels=autopilotSourceFiles(reset,false);
  if(!access[4]){await ns.write('tasks/achievement-status.json',JSON.stringify({at:Date.now(),state:'waiting-for-SF4',catalog:achievementCatalog.length}),'w');return;}
  let catalog=achievementCatalog,catalogVerified=false;try{const c=JSON.parse(ns.read('tasks/achievement-runtime-catalog.json'));if(Array.isArray(c)&&c.length>40){catalog=c;catalogVerified=true;}}catch{}
@@ -29,7 +29,7 @@ export async function main(ns) {
    profile??={active:false};
    if(profile.kind==='debt'&&owned.includes('MONEY_M1B')){await getNsDataThroughFile(ns,`(${achievementWorkerSources.recoverDebt})(ns)`,'/Temp/achievement-debt-recovery.txt');profile={...profile,active:false,kind:'complete',disabledScripts:[],deniedActions:[]};await ns.write('tasks/achievement-profile.json',JSON.stringify(profile),'w');releaseActivity(ns);}
    let transition;try{transition=JSON.parse(ns.read(transitionFile));}catch{}
-   if(transitionActive(transition,ns.ps('home'))){await ns.sleep(1000);continue;}
+   if(transitionActive(transition,[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()])){await ns.sleep(1000);continue;}
    const player=ns.getPlayer();let overclock=0;
    if(access[7])try{overclock=await getNsDataThroughFile(ns,'ns.bladeburner.inBladeburner()?ns.bladeburner.getSkillLevel("Overclock"):0','/Temp/achievement-overclock.txt');}catch{}
    const queues=await getNsDataThroughFile(ns,'({installed:ns.singularity.getOwnedAugmentations(false).length,total:ns.singularity.getOwnedAugmentations(true).length})','/Temp/achievement-queues.txt');

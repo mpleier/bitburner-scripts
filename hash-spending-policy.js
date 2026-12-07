@@ -5,7 +5,7 @@ export function hashReserveFor(ns,now=Date.now()) {
  try{
   const read=f=>{try{return JSON.parse(ns.read(f));}catch{return null;}};
   const reset=ns.getResetInfo(),corporate=read('tasks/corporation-hash-goal.json'),milestone=corporate?.milestone;
-  const processes=ns.ps('home'),alive=pid=>processes.some(p=>p.pid===pid);
+  const processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],alive=pid=>processes.some(p=>p.pid===pid);
   // Match the inline rule in hashSpendingDecision: an achievement denial of corporation releases the hold.
   let corporationAllowed=true;
   for(const [file,active] of [['tasks/achievement-profile.json',true],['tasks/achievement-goals.json',false]]){
@@ -20,7 +20,7 @@ export function hashReserveFor(ns,now=Date.now()) {
 }
 export function hashSpendingDecision(ns,action,options={}) {
  const now=Date.now(),read=f=>{try{return JSON.parse(ns.read(f));}catch{return null;}},reset=ns.getResetInfo();
- const processes=ns.ps('home'),alive=pid=>processes.some(p=>p.pid===pid);
+ const processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],alive=pid=>processes.some(p=>p.pid===pid);
  const hashes=ns.hacknet.numHashes(),capacity=ns.hacknet.hashCapacity(),cashPerHash=250000;
  const result=(allowed,reason,extra={})=>({nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,allowed,reason,budget:allowed?hashes:0,hashes,capacity,cashPerHash,...extra});
  if(options.ownerPid&&!alive(options.ownerPid))return result(false,'Owner exited');
@@ -334,7 +334,7 @@ export function hasBladeburnerHashWorker(processes) {
 /** Bounded read-only diagnostics for both the API and existing dashboard readers. */
 export function collectHashSpendingStatus(ns,now=Date.now()){
  try{
-  const reset=ns.getResetInfo(),pids=new Set(ns.ps('home').map(p=>p.pid));
+  const reset=ns.getResetInfo(),pids=new Set([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].map(p=>p.pid));
   return ns.ls('home','tasks/hash-').filter(f=>(f.startsWith('tasks/hash-spending-')||f.startsWith('tasks/hash-worker-status-'))&&f.endsWith('.json'))
    .map(f=>{try{return JSON.parse(ns.read(f));}catch{return null;}})
    .filter(s=>s&&s.at<=now&&now-s.at<120000&&s.nodeReset===reset.lastNodeReset&&s.augReset===reset.lastAugReset&&pids.has(s.pid))
@@ -347,7 +347,7 @@ export function readHashPurchaseMonitor(ns,now=Date.now()){
  const read=file=>{try{return JSON.parse(ns.read(file));}catch{return null;}},reset=ns.getResetInfo(),journal=read('tasks/hash-purchases.json');
  const valid=journal?.schemaVersion===1&&journal.nodeReset===reset.lastNodeReset&&journal.at<=now&&Array.isArray(journal.recent);
  let processes=[],files=[],hashes=null,capacity=null;
- try{processes=ns.ps('home');files=ns.ls('home','tasks/hash-');}catch{}
+ try{processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];files=ns.ls('home','tasks/hash-');}catch{}
  try{hashes=ns.hacknet.numHashes();capacity=ns.hacknet.hashCapacity();}catch{}
  const live=new Set(processes.map(p=>p.pid));
  const workers=files.filter(f=>/^tasks\/hash-(?:spending|worker-status)-[^/]+\.json$/.test(f))

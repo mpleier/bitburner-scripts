@@ -21,7 +21,7 @@ import { optimalBoostTargets, chooseRetirement, upgradeReturn } from './automati
 export async function main(ns) {
  registerAutomation(ns);
     if (isScriptPaused(ns, ns.getScriptName())) return;
-    if (ns.ps("home").some(process => process.filename === ns.getScriptName() && process.pid !== ns.pid)) return;
+    if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(process => process.filename === ns.getScriptName() && process.pid !== ns.pid)) return;
   const options = typeof ns.flags === 'function' ? ns.flags([
     ['development-speed',true], ['investment-min-ownership',0.1], ['min-ownership', 0.5], ['expand-all-industries', false], ['manage-shares', true], ['bribe-factions', true], ['issue-min-ownership', 0.05],
   ]) : { 'development-speed':true, 'investment-min-ownership':0.1, 'min-ownership': 0.5, 'expand-all-industries': false, 'manage-shares': true, 'bribe-factions': true, 'issue-min-ownership': 0.05 };
@@ -193,7 +193,7 @@ export async function main(ns) {
     // A daemon-only run has no autopilot-managed allowance to consult. In that
     // mode the explicit wallet/reserve check above is the authoritative guard;
     // otherwise a stale managed plan could block startup forever.
-    const supervised = ns.ps('home').some(p => p.filename.replace(/^\//, '') === 'autopilot.js');
+    const supervised = [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.filename.replace(/^\//, '') === 'autopilot.js');
     if(selfFund&&supervised&&!claimSpending(ns,'corporation',150e9))return {ok:false,reason:'Waiting for corporation funding allowance'};
     safe(`Create corporation (${label})`, () => c.createCorporation(name, selfFund));
     if (safe("Confirm corporation", () => c.hasCorporation()) === true)
@@ -418,7 +418,7 @@ export async function main(ns) {
       const plan = JSON.parse(ns.read('tasks/spending-plan.json'));
       return plan.reset === ns.getResetInfo().lastAugReset && plan.expiresAt > Date.now() &&
         Number.isFinite(plan.epoch) && plan.epoch <= Date.now() &&
-        plan.signals?.bottleneck === 'cash' && ns.ps('home').some(p => p.pid === plan.ownerPid);
+        plan.signals?.bottleneck === 'cash' && [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.pid === plan.ownerPid);
     } catch { return false; }
   };
   const manageDividends = () => {

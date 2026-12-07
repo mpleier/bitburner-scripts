@@ -58,7 +58,7 @@ export async function main(ns) {
   const options = ns.flags([['budget-fraction', 1]]);
   const fraction=Number(options['budget-fraction']);
   if(!Number.isFinite(fraction)||fraction<0||fraction>1)return ns.tprint('Sleeve expansion: budget-fraction must be between 0 and 1.');
-  if (ns.ps('home').some(process => process.filename === ns.getScriptName() && process.pid !== ns.pid)) return;
+  if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(process => process.filename === ns.getScriptName() && process.pid !== ns.pid)) return;
   if (ns.getResetInfo().currentNode !== 10) return;
   registerAutomation(ns);
   while (!isScriptPaused(ns,ns.getScriptName())) {

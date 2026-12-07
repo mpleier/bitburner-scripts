@@ -21,7 +21,7 @@ export function readBladeburnerRankReserves(ns,reset,now=Date.now()) {
  try {
   const data=JSON.parse(ns.read('tasks/bladeburner-rank-reserves.json'));
   if(!Number.isFinite(data.at)||data.at>now||now-data.at>=30000||data.nodeReset!==reset.lastNodeReset||data.augReset!==reset.lastAugReset)return null;
-  const processes=ns.ps('home');
+  const processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
   if(!processes.some(p=>p.pid===data.ownerPid&&p.filename.replace(/^\//,'')==='bladeburner.js'))return null;
   const reserves={population:data.population,maxRank:data.maxRank,stealth:data.stealth,guardReady:false};
   try {

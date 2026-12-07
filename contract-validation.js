@@ -4,7 +4,7 @@ import {jsonReplacer} from './helpers.js';
 import {registerAutomation,automationHeartbeat} from './runtime-policy.js';
 import {isScriptPaused} from './automation-control.js';
 export async function main(ns){
- ns.disableLog('ALL');if(ns.getHostname()!=='home'||isScriptPaused(ns,ns.getScriptName())||ns.ps('home').some(p=>p.filename===ns.getScriptName()&&p.pid!==ns.pid))return;
+ ns.disableLog('ALL');if(ns.getHostname()!=='home'||isScriptPaused(ns,ns.getScriptName())||[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename===ns.getScriptName()&&p.pid!==ns.pid))return;
  registerAutomation(ns);const version=solverVersion(codingContractTypesMetadata),created=new Set();
  ns.atExit(()=>{for(const file of created)try{ns.rm(file,'home');}catch{}});
  let status;try{status=JSON.parse(ns.read('tasks/contract-validation.json'));}catch{}if(status?.version!==version||!status.types||typeof status.types!=='object'||Array.isArray(status.types))status={version,types:{}};

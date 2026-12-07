@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunScript,cloudEligible} from '../cloud-run-policy.js';
+import {cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunScript,cloudEligible,cloudRunHosts,cloudSyncLeader} from '../cloud-run-policy.js';
 import {main as cloudRun} from '../cloud-run.js';
 
 test('shared data files are tasks/ and root json/txt, never Temp or scripts', () => {
@@ -87,7 +87,7 @@ test('a long-running daemon gets every script and two-way data sync', async () =
   getFileMetadata:(f,h)=>({mtime:(h==='home'?mt.home:mt.remote)[f]??0}),
   cloud:{getServerNames:()=>['cloud-run'],getServerLimit:()=>25,getRamLimit:()=>1048576,getServerCost:s=>s*55000,purchaseServer:()=>''},
   scp:(files,dest,src)=>{for(const f of files){const k=f.replace(/^\//,'');if(dest==='home'){home[k]=remote[k];mt.home[k]=Date.now();}else remote[k]=home[k];}return true;},
-  exec:()=>7,kill(){},
+  exec:()=>7,kill(){},pid:50,ps:h=>h==='home'?[{filename:'cloud-run.js',pid:50},{filename:'cloud-run.js',pid:61}]:[],scan:()=>['cloud-run','n00dles'],
   isRunning:()=>{ticks++;if(ticks===2){remote['tasks/daemon-status.json']='new';mt.remote['tasks/daemon-status.json']=Date.now();home['tasks/spending-plan.json']='plan';mt.home['tasks/spending-plan.json']=Date.now();}return ticks<14;},
   sleep:async()=>{}};
  const realNow=Date.now;let fake=t0;Date.now=()=>(fake+=1000);
@@ -95,4 +95,22 @@ test('a long-running daemon gets every script and two-way data sync', async () =
  assert.ok('Remote/weak-target.js' in remote&&'Tasks/contractor.js' in remote&&!('Temp/t.js' in remote),'every non-Temp script copied');
  assert.equal(home['tasks/daemon-status.json'],'new','daemon output came home');
  assert.equal(remote['tasks/spending-plan.json'],'plan','home change went out');
+});
+test('the lowest-pid runner on home is the one sync leader', () => {
+ const ps=[{filename:'cloud-run.js',pid:61},{filename:'stats.js',pid:3},{filename:'cloud-run.js',pid:50}];
+ assert.equal(cloudSyncLeader(ps,50),true);assert.equal(cloudSyncLeader(ps,61),false);assert.equal(cloudSyncLeader([],50),false);
+ assert.deepEqual(cloudRunHosts({scan:()=>['cloud-run','cloud-run-0','daemon-1','n00dles']}),['cloud-run','cloud-run-0']);
+ assert.deepEqual(cloudRunHosts({scan:()=>{throw Error('no');}}),[]);
+ for(const s of ['work-for-factions.js','bladeburner.js','sleeve.js','gangs.js','corporation-manager.js'])assert.ok(cloudEligible[s]?.allScripts,s);
+ for(const s of ['ascend.js','casino.js','bootstrap-start.js','remote-api-agent.js','stanek.js'])assert.ok(!Object.hasOwn(cloudEligible,s),s);
+});
+test('script-presence checks across the scripts include cloud-run hosts; home-RAM accounting does not', () => {
+ const read=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
+ const inline="[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]";
+ for(const f of ['work-for-factions.js','sleeve.js','spending-policy.js','reliability-manager.js'])assert.ok(read(f).includes(inline),f);
+ for(const f of ['home-ram-policy.js','core-startup-policy.js','manager-capacity-policy.js'])assert.ok(!read(f).includes(inline),f);
+ const a=read('autopilot.js');
+ assert.match(a,/const homeScripts = runningScripts\.filter\(p => !p\.host \|\| p\.host === 'home'\);/);
+ assert.match(a,/managerCapacityPlan\(ns,fullManagers,homeScripts\)/);
+ const d=read('daemon.js');assert.match(d,/this\.name!==daemonHost&&this\.name\.startsWith\('cloud-run'\)\)return 0;/);
 });

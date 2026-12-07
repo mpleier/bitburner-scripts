@@ -72,7 +72,7 @@ export function readSelectedGangBundleGoal(ns,faction,reset,now=Date.now()){
   if(wait.schemaVersion!==1||wait.active!==true||wait.nodeReset!==reset.lastNodeReset||wait.augReset!==reset.lastAugReset||
    !Number.isFinite(wait.at)||wait.at>now||now-wait.at>120000||!Number.isFinite(wait.startedAt)||wait.startedAt<reset.lastAugReset||wait.startedAt>now||
    !Number.isFinite(wait.expiresAt)||wait.expiresAt<=now||wait.expiresAt-wait.startedAt>900000||
-   !ns.ps('home').some(p=>p.pid===wait.ownerPid&&p.filename.replace(/^\//,'')==='autopilot.js')||
+   ![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===wait.ownerPid&&p.filename.replace(/^\//,'')==='autopilot.js')||
    target?.worthWaiting!==true||typeof target.name!=='string'||!target.name||!Number.isFinite(target.at)||target.at>now||now-target.at>120000||!Number.isFinite(target.deadline)||target.deadline<=now||target.deadline>wait.expiresAt||
    summary.schemaVersion!==1||summary.nodeReset!==reset.lastNodeReset||summary.augReset!==reset.lastAugReset||!Number.isFinite(summary.at)||summary.at>now||now-summary.at>120000||
    typeof b?.ownershipSignature!=='string'||!b.ownershipSignature||b.ownershipSignature!==summary.ownershipSignature||p?.ownershipSignature!==b.ownershipSignature||p?.faction!==faction||b.faction!==faction||

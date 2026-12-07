@@ -1,4 +1,4 @@
-import {cloudEligible,cloudHostPrefix,cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles} from './cloud-run-policy.js';
+import {cloudEligible,cloudHostPrefix,cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunHosts,cloudSyncLeader} from './cloud-run-policy.js';
 import {claimSpending} from './spending-policy.js';
 /**
  * Runs one script on a cloud server (see cloud-run-policy.js). args[0] is JSON {script, args}. Copies the script, its
@@ -35,17 +35,25 @@ export async function main(ns){
  if(!pid)return ns.print(`cloud-run: could not start ${script} on ${host}`);
  ns.atExit(()=>{try{if(ns.isRunning(pid))ns.kill(pid);}catch{}});
  ns.print(`cloud-run: ${script} running on ${host} (pid ${pid})`);
- // Changes on the cloud copy come home; home-side data changes go out (autopilot's spending plan, reserve.txt...).
- let since=started;const pulled=new Map();
- const sync=()=>{
-  const at=Date.now();
-  const back=cloudPullFiles(ns.ls(host),{since,outputs,mtime:f=>ns.getFileMetadata(f,host)?.mtime});
-  if(back.length&&ns.scp(back,'home',host))for(const f of back)pulled.set(String(f).replace(/^\//,''),Date.now());
-  const out=cloudPushFiles(ns.ls('home'),{since,pulled,mtime:f=>ns.getFileMetadata(f,'home')?.mtime});
-  if(out.length)ns.scp(out,host,'home');
-  since=at;
+ // Changes on cloud copies come home; home-side data changes go out (autopilot's spending plan, reserve.txt...).
+ // The lowest-pid runner syncs every cloud-run host, so a dozen runners do not each rescan ~1,200 files every 10 s.
+ const since=new Map([[host,started]]),pulled=new Map();let leader=false,lastSync=started;
+ const syncHost=(h,outs=[])=>{
+  const at=Date.now(),from=since.get(h)??at-60000;
+  const back=cloudPullFiles(ns.ls(h),{since:from,outputs:outs,mtime:f=>ns.getFileMetadata(f,h)?.mtime});
+  if(back.length&&ns.scp(back,'home',h))for(const f of back)pulled.set(String(f).replace(/^\//,''),Date.now());
+  const out=cloudPushFiles(ns.ls('home'),{since:from,pulled,mtime:f=>ns.getFileMetadata(f,'home')?.mtime});
+  if(out.length)ns.scp(out,h,'home');
+  since.set(h,at);
  };
- while(ns.isRunning(pid)){await ns.sleep(1000);if(Date.now()-since>=10000)sync();}
- sync();
+ while(ns.isRunning(pid)){
+  await ns.sleep(1000);if(Date.now()-lastSync<10000)continue;lastSync=Date.now();
+  const now=cloudSyncLeader(ns.ps('home'),ns.pid);
+  if(now&&!leader)for(const h of cloudRunHosts(ns))if(!since.has(h))since.set(h,Date.now()-60000);
+  leader=now;
+  if(leader)for(const h of cloudRunHosts(ns))syncHost(h,h===host?outputs:[]);
+ }
+ // Final pass for this script's own host and outputs.
+ syncHost(host,outputs);
  ns.print(`cloud-run: ${script} finished on ${host}`);
 }

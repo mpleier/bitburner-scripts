@@ -8,7 +8,7 @@ export function upgradeRemoteWorker(ns,{policy,signature,reset,now=Date.now(),re
  const finish=(state,extra={})=>{const value={...record,state,...extra};ns.write(file,JSON.stringify(value),'w');return value;};
  if(blocked||ns.read('remote-control/paused/remote-api-agent.js.txt').trim()==='true')return finish('blocked');
  if(!Number.isSafeInteger(policy)||policy<=0||typeof signature!=='string'||!signature)return finish('invalid-target');
- const processes=ns.ps('home'),worker=processes.find(p=>p.filename.replace(/^\//,'')==='remote-api-agent.js'),heartbeat=read('remote-control/heartbeat.json');
+ const processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],worker=processes.find(p=>p.filename.replace(/^\//,'')==='remote-api-agent.js'),heartbeat=read('remote-control/heartbeat.json');
  const fresh=worker&&heartbeat?.pid===worker.pid&&heartbeat.at<=now&&now-heartbeat.at<10000;
  const protocol=worker?.args?.some((arg,i)=>arg==='--protocol-version'&&worker.args[i+1]===2);
  if(fresh&&protocol&&(heartbeat.activePolicy??heartbeat.policy)>=policy&&heartbeat.signature===signature)return finish('current',{pid:worker.pid,legacyPolicy:heartbeat.policy,activePolicy:heartbeat.activePolicy??heartbeat.policy});

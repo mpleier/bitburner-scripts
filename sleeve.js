@@ -261,7 +261,7 @@ async function mainLoop(ns) {
         const config = JSON.parse(ns.read('autopilot.js.config.txt'));
         if ((Array.isArray(config) ? Object.fromEntries(config) : config)?.['disable-casino']) casinoPending=false;
     } catch { }
-    if(ns.ps('home').some(p=>p.filename.replace(/^\//,'')==='autopilot.js'&&p.args.includes('--disable-casino')))casinoPending=false;
+    if([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename.replace(/^\//,'')==='autopilot.js'&&p.args.includes('--disable-casino')))casinoPending=false;
     if(casinoPending)try{casinoPending=(await getNsDataThroughFile(ns,'ns.getMoneySources().sinceInstall.casino','/Temp/sleeve-casino-earned.txt'))<=1e10;}catch{}
     const needsKarma=reset.currentNode!==2&&!!ownedSourceFiles[2]&&!playerInGang&&!options['disable-gang-homicide-priority']&&achievementActionAllowed(ns,'gang')&&ns.heart.break()>-54000;
     const earlyMoney=adaptiveStartup&&Number(options['early-money-target'])>0&&
@@ -313,12 +313,12 @@ async function mainLoop(ns) {
     }
     let teamPlan=null;
     if(!worldDaemonPriority&&playerInBladeburner&&!options['disable-bladeburner']&&!options['disable-bladeburner-team-support']&&!options.crime)
-        try{const saved=JSON.parse(ns.read('tasks/bladeburner-team.json'));if(saved.nodeReset===reset.lastNodeReset&&saved.at<=Date.now()+5000&&Date.now()-saved.at<30000&&ns.ps('home').some(p=>p.pid===saved.pid&&p.filename.replace(/^\//,'')==='bladeburner.js'))teamPlan=saved;}catch{}
+        try{const saved=JSON.parse(ns.read('tasks/bladeburner-team.json'));if(saved.nodeReset===reset.lastNodeReset&&saved.at<=Date.now()+5000&&Date.now()-saved.at<30000&&[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===saved.pid&&p.filename.replace(/^\//,'')==='bladeburner.js'))teamPlan=saved;}catch{}
     bladeburnerSupportSleeves=new Set(sleeveBladeburnerSupport(sleeveInfo,actualTasks,teamPlan));
     adaptiveBladeburnerTasks={};bladeburnerDevelopmentPlan=null;
     if(playerInBladeburner&&!worldDaemonPriority&&!options['disable-bladeburner'])try{
         const saved=JSON.parse(ns.read('tasks/bladeburner-sleeve-plan.json'));
-        if(saved.nodeReset===reset.lastNodeReset&&saved.augReset===reset.lastAugReset&&saved.at<=Date.now()&&Date.now()-saved.at<30000&&ns.ps('home').some(p=>p.pid===saved.pid&&p.filename.replace(/^\//,'')==='bladeburner.js')){
+        if(saved.nodeReset===reset.lastNodeReset&&saved.augReset===reset.lastAugReset&&saved.at<=Date.now()&&Date.now()-saved.at<30000&&[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===saved.pid&&p.filename.replace(/^\//,'')==='bladeburner.js')){
             bladeburnerDevelopmentPlan=readSupportInvestment(ns,saved)||saved;
             adaptiveBladeburnerTasks=sleeveBladeburnerTasks(sleeveInfo,actualTasks,bladeburnerDevelopmentPlan,[...bladeburnerSupportSleeves],!options['disable-combat-xp-support']&&!reset.bitNodeOptions?.disableSleeveExpAndAugmentation);
         }
@@ -438,7 +438,7 @@ async function mainLoop(ns) {
         !reset.bitNodeOptions?.disableSleeveExpAndAugmentation) {
         try {
             const record = JSON.parse(ns.read('tasks/bladeburner-development.json'));
-            if (sleeveDevelopmentActive(record, reset, ns.ps('home'))) {
+            if (sleeveDevelopmentActive(record, reset, [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()])) {
                 if(!recoveryOffers||Date.now()-recoveryOffersAt>60000){
                     recoveryOffersAt=Date.now();recoveryOffers=null;
                     try{recoveryOffers=await getNsDataThroughFile(ns,'(()=>{const offers=Array.from({length:ns.args[0]},(_,i)=>ns.sleeve.getSleevePurchasableAugs(i)),stats={};for(const name of new Set(offers.flat().map(a=>a.name)))try{stats[name]=ns.singularity.getAugmentationStats(name);}catch{stats[name]=null;}return offers.map(list=>list.map(a=>({...a,stats:stats[a.name]})));})()','/Temp/sleeve-recovery-offers.txt',[numSleeves]);}catch{}

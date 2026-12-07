@@ -122,7 +122,7 @@ export function claimSpending(ns,category,cost,investment=null) {
  }catch{}
  const fallback=()=>{
   if(cost===0)return true;
-  let supervised=plan?.managed===true;try{supervised ||= ns.ps('home').some(p=>p.filename?.replace(/^\//,'')==='autopilot.js');}catch{}
+  let supervised=plan?.managed===true;try{supervised ||= [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename?.replace(/^\//,'')==='autopilot.js');}catch{}
   if(!supervised||ns.read('spending-standalone.txt').trim()==='true')return true;
   // Only minimal home RAM bootstrap may spend while a managed budget is unavailable.
   if(category!=='home'||!reset)return false;
@@ -134,11 +134,11 @@ export function claimSpending(ns,category,cost,investment=null) {
   if(cost>limit-spent)return false;
   ns.write('tasks/spending-bootstrap-usage.json',JSON.stringify({nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,at:same?old.at:now,limit,spent:spent+cost}),'w');return true;
  };
- if(!plan||!Number.isFinite(plan.expiresAt)||!plan.allowances||plan.expiresAt<=Date.now()||!ns.ps('home').some(p=>p.pid===plan.ownerPid))return fallback();
+ if(!plan||!Number.isFinite(plan.expiresAt)||!plan.allowances||plan.expiresAt<=Date.now()||![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===plan.ownerPid))return fallback();
  if(!reset||plan.reset!==reset.lastAugReset)return fallback();
  // Keep this guard self-contained: claimSpending is serialized into native purchase workers.
  const goal=plan.signals?.augmentationCashTarget;
- let saving=typeof goal?.name==='string'&&goal.name&&Number.isFinite(goal.cost)&&goal.cost>0&&Number.isFinite(plan.epoch)&&plan.epoch<=Date.now()&&plan.expiresAt<=Date.now()+120000&&ns.ps('home').some(p=>p.pid===plan.ownerPid&&p.filename?.replace(/^\//,'')==='autopilot.js')?goal.cost:0;
+ let saving=typeof goal?.name==='string'&&goal.name&&Number.isFinite(goal.cost)&&goal.cost>0&&Number.isFinite(plan.epoch)&&plan.epoch<=Date.now()&&plan.expiresAt<=Date.now()+120000&&[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===plan.ownerPid&&p.filename?.replace(/^\//,'')==='autopilot.js')?goal.cost:0;
  // This function is serialized into workers: revalidate wait reservations locally.
  if(goal?.source==='augmentation-wait'){
   try{
@@ -161,10 +161,10 @@ export function claimSpending(ns,category,cost,investment=null) {
  const lastGrowth=priorUsage?.growthException;
  const growthCooling=!!lastGrowth&&(!Number.isFinite(lastGrowth.at)||lastGrowth.at>Date.now()||Date.now()-lastGrowth.at<60000);
  const canCollect=!lastGrowth||Number.isFinite(lastGrowth.at)&&lastGrowth.at<=Date.now()&&Date.now()-lastGrowth.at>=30000;
- let resetting=false;try{const r=JSON.parse(ns.read('tasks/augmentation-reset-plan.json'));resetting=r.pending===true&&r.augReset===reset.lastAugReset&&r.expiresAt>Date.now()&&r.expiresAt<=Date.now()+180000&&ns.ps('home').some(p=>p.pid===r.ownerPid&&p.filename?.replace(/^\//,'')==='autopilot.js');}catch{}
+ let resetting=false;try{const r=JSON.parse(ns.read('tasks/augmentation-reset-plan.json'));resetting=r.pending===true&&r.augReset===reset.lastAugReset&&r.expiresAt>Date.now()&&r.expiresAt<=Date.now()+180000&&[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===r.ownerPid&&p.filename?.replace(/^\//,'')==='autopilot.js');}catch{}
  if(!resetting&&Number.isFinite(reset.lastNodeReset)&&Number.isFinite(reset.lastAugReset)&&investmentScript&&saving>0&&goal?.source!=='augmentation-wait'&&ns.getPlayer().money<saving&&
   investment.at<=Date.now()&&Date.now()-investment.at<5000&&investment.nodeReset===reset.lastNodeReset&&investment.augReset===reset.lastAugReset&&
-  Number.isSafeInteger(investment.ownerPid)&&investment.ownerPid>0&&ns.ps('home').some(p=>p.pid===investment.ownerPid&&p.filename?.replace(/^\//,'')===investmentScript)&&
+  Number.isSafeInteger(investment.ownerPid)&&investment.ownerPid>0&&[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===investment.ownerPid&&p.filename?.replace(/^\//,'')===investmentScript)&&
   investment.cost===cost&&Number.isFinite(investment.gainPerSecond)&&investment.gainPerSecond>0&&
   Number.isFinite(investment.delaySeconds??0)&&(investment.delaySeconds??0)>=0&&(investment.delaySeconds??0)<=900&&
   Number.isFinite(investment.cashBatchSize??0)&&(investment.cashBatchSize??0)>=0&&(investment.cashBatchSize??0)<=1e6&&
@@ -188,7 +188,7 @@ export function claimSpending(ns,category,cost,investment=null) {
   if(p.schemaVersion===1&&p.enabled===true&&p.nodeReset===reset.lastNodeReset&&p.augReset===reset.lastAugReset&&p.ownerPid===investment.ownerPid&&
    Number.isFinite(p.at)&&p.at<=now&&now-p.at<=30000&&Number.isSafeInteger(p.remainingCount)&&p.remainingCount>0&&Number.isFinite(p.remainingCost)&&p.remainingCost>0&&
    investment.nodeReset===reset.lastNodeReset&&investment.augReset===reset.lastAugReset&&Number.isFinite(investment.at)&&investment.at<=now&&now-investment.at<=5000&&investment.cost===cost&&
-   ns.ps('home').some(s=>s.pid===p.ownerPid&&s.filename?.replace(/^\//,'')==='gangs.js')&&
+   [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(s=>s.pid===p.ownerPid&&s.filename?.replace(/^\//,'')==='gangs.js')&&
    Array.isArray(p.orders)&&p.orders.some(o=>o.member===investment.member&&o.equipmentName===investment.equipment&&Number.isFinite(o.cost)&&cost<=o.cost))saving=0;
  }catch{}
  // Casino winnings are reserved for the first augmentation basket. Keep this
@@ -244,7 +244,7 @@ export function claimSpending(ns,category,cost,investment=null) {
   const identity=b=>JSON.stringify([b.category,b.ownerPid,b.kind,b.member??null,b.equipment??null,b.upgrade??null,b.index??null]);
   const bid={category,kind:investment.kind,ownerPid:investment.ownerPid,at:investment.at,cost,gainPerSecond:investment.gainPerSecond,
    delaySeconds:investment.delaySeconds??0,cashBatchSize:investment.cashBatchSize??0,member:investment.member,equipment:investment.equipment,upgrade:investment.upgrade,index:investment.index};
-  const key=identity(bid),processes=ns.ps('home'),money=ns.getPlayer().money,hold=Math.max(0,Number(ns.read('reserve.txt'))||0);
+  const key=identity(bid),processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],money=ns.getPlayer().money,hold=Math.max(0,Number(ns.read('reserve.txt'))||0);
   const rows=board.bids.filter(b=>b&&identity(b)!==key).concat(bid).slice(-64),ranked=[];
   for(const b of rows){
    const script=b.category==='gang'&&b.kind==='gang-equipment'?'gangs.js':b.category==='hacknet'&&b.kind==='hacknet-production'?'hacknet-upgrade-manager.js':null;
@@ -287,11 +287,11 @@ export function adaptiveBudgetSignals(ns,corporationStartup=false){
  const ram=read('tasks/essential-home-ram.json'),reset=ns.getResetInfo();
  const essentialHomeRam=ram&&Number.isFinite(ram.at)&&ram.at>=reset.lastAugReset&&ram.at<=now&&now-ram.at<=45000&&
   ram.augReset===reset.lastAugReset&&ram.nodeReset===nodeReset&&Number.isFinite(ram.target)&&ram.target>0&&ram.target<=2**30&&
-  ns.ps('home').some(p=>p.pid===ram.ownerPid&&p.filename?.replace(/^\//,'')==='autopilot.js')?ram:null;
+  [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===ram.ownerPid&&p.filename?.replace(/^\//,'')==='autopilot.js')?ram:null;
  const capacity=read('tasks/manager-capacity.json');
  const fullHomeRam=capacity?.complete===true&&capacity.needsUpgrade===true&&Number.isFinite(capacity.at)&&capacity.at>=reset.lastAugReset&&capacity.at<=now&&now-capacity.at<=45000&&
   capacity.augReset===reset.lastAugReset&&capacity.nodeReset===nodeReset&&Number.isFinite(capacity.target)&&capacity.target>0&&capacity.target<=2**30&&
-  ns.ps('home').some(p=>p.pid===capacity.ownerPid&&p.filename?.replace(/^\//,'')==='autopilot.js')?capacity:null;
+  [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===capacity.ownerPid&&p.filename?.replace(/^\//,'')==='autopilot.js')?capacity:null;
  const observation=read('tasks/speed-observation.json'),speed=read('tasks/progression-speed.json');
  const incomeFresh=!!observation&&observation.augReset===reset.lastAugReset&&Number.isFinite(observation.at)&&observation.at<=now&&now-observation.at<=120000&&
   Number.isFinite(observation.rateMeasuredAt)&&observation.rateMeasuredAt<=now&&now-observation.rateMeasuredAt<=120000&&
@@ -311,10 +311,10 @@ export function adaptiveBudgetSignals(ns,corporationStartup=false){
  const collection=read('tasks/gang-equipment-priority.json');
  const gangEquipmentPriority=collection?.schemaVersion===1&&collection.enabled===true&&collection.nodeReset===nodeReset&&collection.augReset===reset.lastAugReset&&
   Number.isFinite(collection.at)&&collection.at<=now&&now-collection.at<=30000&&Number.isSafeInteger(collection.remainingCount)&&collection.remainingCount>0&&Number.isFinite(collection.remainingCost)&&collection.remainingCost>0&&
-  ns.ps('home').some(p=>p.pid===collection.ownerPid&&p.filename?.replace(/^\//,'')==='gangs.js')?{remainingCount:collection.remainingCount,remainingCost:collection.remainingCost}:null;
- const capitalGrowth=fresh(growth)&&growth.schemaVersion===2&&growth.nodeReset===nodeReset&&growth.augReset===reset.lastAugReset&&growth.at>now-30000&&ns.ps('home').some(p=>p.pid===growth.pid&&p.filename?.replace(/^\//,'')==='gangs.js');
+  [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===collection.ownerPid&&p.filename?.replace(/^\//,'')==='gangs.js')?{remainingCount:collection.remainingCount,remainingCost:collection.remainingCost}:null;
+ const capitalGrowth=fresh(growth)&&growth.schemaVersion===2&&growth.nodeReset===nodeReset&&growth.augReset===reset.lastAugReset&&growth.at>now-30000&&[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===growth.pid&&p.filename?.replace(/^\//,'')==='gangs.js');
  const recoveryHold=read('tasks/gang-ascension-reserve.json');
- const gangRecoveryCash=recoveryHold?.nodeReset===nodeReset&&recoveryHold.augReset===reset.lastAugReset&&recoveryHold.at<=now&&now-recoveryHold.at<=30000&&recoveryHold.expiresAt>now&&ns.ps('home').some(p=>p.pid===recoveryHold.ownerPid&&p.filename?.replace(/^\//,'')==='gangs.js')?recoveryHold.cost:0;
+ const gangRecoveryCash=recoveryHold?.nodeReset===nodeReset&&recoveryHold.augReset===reset.lastAugReset&&recoveryHold.at<=now&&now-recoveryHold.at<=30000&&recoveryHold.expiresAt>now&&[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===recoveryHold.ownerPid&&p.filename?.replace(/^\//,'')==='gangs.js')?recoveryHold.cost:0;
  return {gangRecoveryCash,gangEquipmentPriority,gangCapitalQuote:capitalGrowth?growth.equipmentOpportunity:null,gangCapitalHorizon:capitalGrowth?growth.horizon?.seconds:null,route:validRoute,completionPriority,essentialHomeRam,fullHomeRam,bootstrapRam:bootstrapRamTarget(ns),augmentationCashTarget:augmentationCashReserve(ns,true)||augmentationSavingsTarget(snapshot,ns.getResetInfo(),snapshot?ns.getPlayer().money:0,validRoute,now,economics),augmentationFunding,gangEquipmentPayback:fresh(growth)&&growth.schemaVersion===2&&growth.nodeReset===nodeReset&&growth.augReset===ns.getResetInfo().lastAugReset&&growth.equipmentOpportunity?.reason==='production'?growth.equipmentOpportunity.cashPaybackSeconds:null,gangRecruitmentSecondsSaved:fresh(growth)&&growth.schemaVersion===2&&growth.nodeReset===nodeReset&&growth.augReset===ns.getResetInfo().lastAugReset&&growth.equipmentOpportunity?.reason==='recruitment'?growth.equipmentOpportunity.recruitSecondsSaved:null,gangStalled,sleeveShockHigh:items.length>0&&items.reduce((sum,s)=>sum+(Number(s.shock)||0),0)/items.length>25,sleeveExpansionNeeded:items.length>0&&(items.length<8||items.some(s=>s.memory<100)),corporationStartup};
 }
 
@@ -325,7 +325,7 @@ export function adaptiveBudgetSignals(ns,corporationStartup=false){
 export const BOOTSTRAP_RAM_CEILING = 512;
 export function bootstrapRamTarget(ns) {
   try {
-    if (ns.ps('home').some(p => p.filename?.replace(/^\//, '') === 'daemon.js')) return 0;
+    if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.filename?.replace(/^\//, '') === 'daemon.js')) return 0;
     const home = Number(ns.getServerMaxRam('home')) || 0;
     if (!(home > 0) || home >= BOOTSTRAP_RAM_CEILING) return 0;
     return Math.min(BOOTSTRAP_RAM_CEILING, Math.max(64, home * 2));
@@ -336,7 +336,7 @@ export function bootstrapRamTarget(ns) {
  * stockmaster would otherwise deploy every spare dollar and the upgrade could never be afforded. */
 export function homeRamCashReserve(ns) {
   try {
-    if (ns.ps('home').some(p => p.filename?.replace(/^\//, '') === 'daemon.js')) return 0;
+    if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.filename?.replace(/^\//, '') === 'daemon.js')) return 0;
     if (ns.getServerMaxRam('home') >= 2048) return 0;
     const cost = ns.singularity.getUpgradeHomeRamCost();
     return Number.isFinite(cost) && cost > 0 ? Math.ceil(cost * 1.05) : 0;
@@ -349,7 +349,7 @@ export function augmentationCashReserve(ns,waitGoalOnly=false) {
   if(wait.schemaVersion===1&&wait.active===true&&
    Number.isFinite(reset.lastNodeReset)&&Number.isFinite(reset.lastAugReset)&&
    wait.nodeReset===reset.lastNodeReset&&wait.augReset===reset.lastAugReset&&
-   ns.ps('home').some(p=>p.pid===wait.ownerPid&&p.filename?.replace(/^\//,'')==='autopilot.js')&&
+   [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===wait.ownerPid&&p.filename?.replace(/^\//,'')==='autopilot.js')&&
    Number.isFinite(wait.at)&&wait.at<=now&&now-wait.at<=120000&&
    Number.isFinite(wait.startedAt)&&wait.startedAt>=reset.lastAugReset&&wait.startedAt<=now&&
    Number.isFinite(wait.expiresAt)&&wait.expiresAt>now&&wait.expiresAt-wait.startedAt<=15*60000&&
@@ -364,7 +364,7 @@ export function augmentationCashReserve(ns,waitGoalOnly=false) {
  try {
   const plan=JSON.parse(ns.read('tasks/spending-plan.json')),now=Date.now();
   if(plan.reset!==ns.getResetInfo().lastAugReset||!Number.isFinite(plan.epoch)||plan.epoch>now||!Number.isFinite(plan.expiresAt)||plan.expiresAt<=now||plan.expiresAt>now+120000)return 0;
-  if(!ns.ps('home').some(p=>p.pid===plan.ownerPid&&p.filename.replace(/^\//,'')==='autopilot.js'))return 0;
+  if(![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===plan.ownerPid&&p.filename.replace(/^\//,'')==='autopilot.js'))return 0;
   const goal=plan.signals?.augmentationCashTarget;
   // A cached wait signal must never outlive its current receipt.
   const startup=plan.signals?.corporationGrowthPriority===true&&plan.signals?.corporationStartup===true&&plan.signals?.activeCategories?.corporation!==false&&Number.isFinite(plan.corporationStartupReserve)&&plan.corporationStartupReserve>0?Math.min(150e9,plan.corporationStartupReserve)*1.01:0; // 1% over the cost so trading commissions cannot leave creation just short

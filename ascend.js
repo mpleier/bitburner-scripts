@@ -41,14 +41,14 @@ export async function main(ns) {
     const options = getConfiguration(ns, argsSchema);
     if (!options) return; // Invalid options, or ran in --help mode.
     const selfName=ns.getScriptName().replace(/^\//,'');
-    if(ns.ps('home').some(p=>p.pid!==ns.pid&&p.filename.replace(/^\//,'')===selfName))
+    if([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid!==ns.pid&&p.filename.replace(/^\//,'')===selfName))
         return log(ns,'Another ascend.js is already preparing an installation; not starting a second reset pass.',true,'warning');
     let dictSourceFiles = await getActiveSourceFiles(ns); // Find out what source files the user has unlocked
     if (!(4 in dictSourceFiles))
         return log(ns, "ERROR: You cannot automate installing augmentations until you have unlocked singularity access (SF4).", true, 'error');
     if (!await beginTransition(ns, 'augmentation installation', true)) return;
     ns.atExit(() => endTransition(ns));
-    const beforeReset=ns.getResetInfo(),previousAutomation=ns.ps('home');
+    const beforeReset=ns.getResetInfo(),previousAutomation=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()];
     const bladeburnerAccess=!!(dictSourceFiles[6]||dictSourceFiles[7]);
     let shutdownStarted=false;
     try {

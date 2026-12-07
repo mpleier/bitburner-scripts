@@ -23,7 +23,7 @@ export function readSoAInfiltrationIncome(ns,now=Date.now()){
   const r=ns.getResetInfo(),record=JSON.parse(ns.read('tasks/soa-infiltration-income.json')),status=JSON.parse(ns.read('tasks/infiltration-status.json'));
   if(record?.schemaVersion!==1||record.nodeReset!==r.lastNodeReset||record.augReset!==r.lastAugReset||!Number.isFinite(record.at)||record.at>now||now-record.at>300000||!Array.isArray(record.samples)||record.samples.length>6||record.samples.length<3||
    status.pid!==record.ownerPid||status.manuallyStarted===true||!Number.isFinite(status.at)||status.at>now||now-status.at>45000||!['running','completed','waiting-for-entry'].includes(status.status)||
-   isScriptPaused(ns,'infiltration-manager.js')||!ns.ps('home').some(p=>p.pid===record.ownerPid&&p.filename.replace(/^\//,'')==='infiltration-manager.js'))return null;
+   isScriptPaused(ns,'infiltration-manager.js')||![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===record.ownerPid&&p.filename.replace(/^\//,'')==='infiltration-manager.js'))return null;
   const samples=record.samples;
   if(!samples.every((s,i)=>Number.isFinite(s.at)&&s.at<=now&&now-s.at<=1800000&&Number.isFinite(s.cash)&&s.cash>0&&Number.isFinite(s.durationMs)&&s.durationMs>=1000&&s.durationMs<=600000&&(!i||s.at>samples[i-1].at))||now-samples.at(-1).at>300000)return null;
   const pairs=samples.slice(1).map((s,i)=>({ms:Math.max(s.durationMs,s.at-samples[i].at),cash:s.cash})).slice(-2);

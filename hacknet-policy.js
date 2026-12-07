@@ -71,7 +71,7 @@ export function quoteHacknetInvestment(ns,candidate){
   if(servers){
    if(!Number.isFinite(s.ramUsed)||s.ramUsed<0||s.ramUsed>=s.ram)return null;
    let cashWorker=false;
-   for(const p of ns.ps('home')){
+   for(const p of [...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]){
     if(p.filename.replace(/^\//,'')!=='spend-hacknet-hashes.js'||ns.read('remote-control/paused/spend-hacknet-hashes.js.txt').trim()==='true')continue;
     let receipt,status;try{receipt=JSON.parse(ns.read('tasks/hash-spending-'+p.pid+'.json'));status=JSON.parse(ns.read('tasks/hash-worker-status-'+p.pid+'.json'));}catch{continue;}
     const fresh=(v,age)=>v?.pid===p.pid&&v.nodeReset===reset.lastNodeReset&&v.augReset===reset.lastAugReset&&Number.isFinite(v.at)&&v.at<=now&&now-v.at<=age;

@@ -333,7 +333,7 @@ async function refresh(ns, has4s, allStocks, myStocks) {
     const map = key => Object.fromEntries(allStockSymbols.map(sym=>[sym,snapshot[sym][key]]));
     const dictAskPrices=map('ask'),dictBidPrices=map('bid'),dictVolatilities=map('vol'),dictForecasts=map('prob'),dictPositions=map('position');
     if(pendingStockHistory!==null){
-        const saved=restoreStockHistory(pendingStockHistory,{reset:resetInfo,settings:stockHistorySettings(),mock,has4s,quotes:snapshot,pid:ns.pid,processes:ns.ps('home')});
+        const saved=restoreStockHistory(pendingStockHistory,{reset:resetInfo,settings:stockHistorySettings(),mock,has4s,quotes:snapshot,pid:ns.pid,processes:[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()]});
         pendingStockHistory=null;historyRestoration={restored:!!saved.state,reason:saved.reason,at:Date.now()};
         if(saved.state){
             const state=saved.state;

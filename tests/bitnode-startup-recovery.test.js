@@ -73,7 +73,8 @@ test('critical recovery reclaims optional helpers without killing controllers or
 
 test('autopilot restores the recovery controller before casino early returns after a reload',()=>{
  const s=readFileSync(new URL('../autopilot.js',import.meta.url),'utf8');
- const guard=s.indexOf("if(startUpRan&&!ns.ps('home').some(p=>p.filename.replace");
+ // The process list includes cloud-run hosts (cloud-run.js), so the guard sees a cloud-hosted controller too.
+ const guard=s.indexOf("if(startUpRan&&![...ns.ps('home'),...(()=>{try{return ns.scan('home')");
  assert.ok(guard>s.indexOf('if (!startUpRan) startUpRan = await startUp(ns);'));
  assert.ok(guard<s.indexOf('keepRunning = await mainLoop(ns);'));
 });

@@ -4,14 +4,14 @@ import { commandFile, heartbeatFile, resultFile, validateCommand, renderCommandJ
 export async function main(ns) {
  ns.disableLog('ALL');
  if (ns.getHostname() !== 'home') { ns.tprint('Run remote-api-agent.js on home.'); return; }
- if (ns.ps('home').some(p => p.filename === ns.getScriptName() && p.pid !== ns.pid)) return;
+ if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p => p.filename === ns.getScriptName() && p.pid !== ns.pid)) return;
  ns.print('Remote API command worker ready.');
  const signature=scriptSignature(ns,ns.getScriptName());
  const legacyIndex=ns.args.indexOf('--legacy-policy');let savedHeartbeat;
  try{savedHeartbeat=JSON.parse(ns.read(heartbeatFile));}catch{}
  const candidate=legacyIndex>=0?ns.args[legacyIndex+1]:savedHeartbeat?.policy;
  const legacyPolicy=Number.isSafeInteger(candidate)&&candidate>0&&candidate<=commandPolicyVersion?candidate:commandPolicyVersion;
- const liveJobs=()=>ns.ps('home').filter(p=>p.filename.replace(/^\//,'')==='remote-control/job.js').slice(0,8).map(p=>({pid:p.pid,commandId:p.args?.[2]}));
+ const liveJobs=()=>[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].filter(p=>p.filename.replace(/^\//,'')==='remote-control/job.js').slice(0,8).map(p=>({pid:p.pid,commandId:p.args?.[2]}));
  let lastHeartbeat = 0;
  while (true) {
   if (Date.now() - lastHeartbeat >= 2000) {

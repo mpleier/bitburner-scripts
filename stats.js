@@ -389,7 +389,7 @@ async function getHudData(ns, bitNode, dictSourceFiles, options, resetInfo) {
             val2.push(true,formatSixSigFigs(bb.points),'Your current unspent Bladeburner skill points');
         } else {val1.push(false);val2.push(false);}
         hudData.push(['BB Action',!!bb,bb?.action?.name||'Idle',bb?overviewStaminaText(bb.stamina):'']);
-        let teamPlan=null;try{const saved=JSON.parse(ns.read('tasks/bladeburner-team.json'));if(saved?.at<=Date.now()+5000&&Date.now()-saved.at<120000&&ns.ps('home').some(p=>p.pid===saved.pid&&p.filename.replace(/^\//,'')==='bladeburner.js'))teamPlan=saved;}catch{}
+        let teamPlan=null;try{const saved=JSON.parse(ns.read('tasks/bladeburner-team.json'));if(saved?.at<=Date.now()+5000&&Date.now()-saved.at<120000&&[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===saved.pid&&p.filename.replace(/^\//,'')==='bladeburner.js'))teamPlan=saved;}catch{}
         const teamDetails=teamPlan?'\n'+(teamPlan.reason||teamPlan.state)
             +(teamPlan.target?'\nNext Black Op: '+teamPlan.target:'')
             +(Number.isFinite(teamPlan.rankGap)?'\nRank still needed: '+formatSixSigFigs(teamPlan.rankGap):'')
@@ -626,7 +626,7 @@ async function getDarknetHudData(ns,reset){
  const now=Date.now();
  if(typeof ns.ls!=='function'||typeof ns.ps!=='function')return ['Dark Web',false,'','Dark Web progress is unavailable in this interface.'];
  if(darknetHud&&darknetHud.nodeReset===reset.lastNodeReset&&darknetHud.augReset===reset.lastAugReset&&now-darknetHudAt<10000)return darknetHud.row;
- const manager=ns.ps('home').some(p=>p.filename.replace(/^\//,'')==='darknet-manager.js');
+ const manager=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename.replace(/^\//,'')==='darknet-manager.js');
  let summary=null;try{summary=JSON.parse(ns.read('tasks/dnet-cache-rewards-summary.json'));}catch{}
  const summaryFresh=summary?.nodeReset===reset.lastNodeReset&&summary?.augReset===reset.lastAugReset&&Number.isFinite(summary?.at)&&summary.at<=now&&now-summary.at<=90000;
  const hosts=new Set(),rooted=new Set(),labyrinths=new Map();
@@ -714,7 +714,7 @@ async function optionalHudRead(ns,expression,file,args,fallback) {
 
 /** Read local manager records only while their owner is alive and the record is fresh. */
 function getAutomationHudData(ns,workType=null,reset=null) {
-    const now=Date.now(),processes=ns.ps('home'),active=processes.filter(p=>runtimeScripts.includes(p.filename.replace(/^\//,'')));
+    const now=Date.now(),processes=[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],active=processes.filter(p=>runtimeScripts.includes(p.filename.replace(/^\//,'')));
     const read=file=>{try{return JSON.parse(ns.read(file));}catch{return null;}};
     const live=(file,script)=>{const record=read(file),owner=record?.pid??record?.ownerPid;return owner&&processes.some(p=>p.pid===owner&&p.filename.replace(/^\//,'')===script)&&Number.isFinite(record.at)&&record.at>0&&record.at<=now+5000&&now-record.at<120000&&overviewResetMatches(record,reset)?record:null;};
     const detail=active.map(p=>p.filename.replace(/\.js$/,'')).join('\n')||'No automation managers are running.';

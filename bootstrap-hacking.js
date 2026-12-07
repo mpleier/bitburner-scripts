@@ -4,7 +4,7 @@ import {maintenanceRequested} from './runtime-policy.js';
 export async function main(ns) {
  const owner=Number(ns.args[0]);
  const allowed=()=>!isScriptPaused(ns,ns.getScriptName())&&!isScriptPaused(ns,'daemon.js')&&!isScriptPaused(ns,'autopilot.js')&&
-  (!owner||ns.isRunning(owner))&&!maintenanceRequested(ns)&&!ns.ps('home').some(p=>p.filename.replace(/^\//,'')==='daemon.js'||p.filename.replace(/^\//,'')==='casino.js');
+  (!owner||ns.isRunning(owner))&&!maintenanceRequested(ns)&&![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename.replace(/^\//,'')==='daemon.js'||p.filename.replace(/^\//,'')==='casino.js');
  while(allowed()){
   const seen=new Set(['home']),pending=['home'],targets=[];
   while(pending.length){

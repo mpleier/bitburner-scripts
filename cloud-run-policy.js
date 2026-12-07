@@ -8,10 +8,23 @@ export const cloudRunFile='cloud-run.js',cloudHostPrefix='cloud-run';
 /** Scripts known to work this way, with the Temp outputs home needs. faction-manager.js is one-shot with no
  *  hard-coded 'home'. daemon.js runs on whatever host it starts on (daemonHost) and launches worker tools and tasks it
  *  does not import, so every script is copied (allScripts) and data files sync both ways while it runs. */
+const longRunning={outputs:[],allScripts:true};
 export const cloudEligible={
  'faction-manager.js':{outputs:['/Temp/affordable-augs.txt','/Temp/faction-augmentation-ownership-final.txt','/Temp/faction-augmentation-economics-final.txt']},
- 'daemon.js':{outputs:[],allScripts:true},
+ // Long-running managers: every script is copied and data files sync both ways (see cloud-run.js). Process checks
+ // across the scripts include cloud-run hosts. Bootstrap/lifecycle scripts (bootstrap-*, ascend, casino, cleanup), the
+ // remote API agent, stanek.js (charges with its own host's threads) and farm-intelligence (kills scripts) stay home.
+ ...Object.fromEntries(['daemon.js','work-for-factions.js','bladeburner.js','sleeve.js','sleeve-expansion.js','stockmaster.js','gangs.js',
+  'hacknet-upgrade-manager.js','spend-hacknet-hashes.js','go.js','stats.js','darknet-manager.js','grafting-manager.js','infiltration-manager.js',
+  'achievement-manager.js','reliability-manager.js','health-manager.js','soa-manager.js','contract-validation.js','corporation-manager.js'].map(s=>[s,longRunning])),
 };
+/** cloud-run hosts reachable from home (purchased servers connect to home). */
+export function cloudRunHosts(ns){try{return ns.scan('home').filter(h=>h.startsWith(cloudHostPrefix));}catch{return [];}}
+/** One runner syncs every cloud-run host: the lowest-pid live runner on home. */
+export function cloudSyncLeader(processes,pid){
+ const runners=(Array.isArray(processes)?processes:[]).filter(p=>String(p?.filename).replace(/^\//,'')===cloudRunFile).map(p=>p.pid).filter(Number.isFinite);
+ return runners.length>0&&Math.min(...runners)===pid;
+}
 /** Shared data files: tasks/*.json|txt and root *.json|txt. Temp/ holds per-run helper scripts and results, which are
  *  private to each server (copying them could overwrite another script's in-flight result). */
 export function cloudDataFile(path){

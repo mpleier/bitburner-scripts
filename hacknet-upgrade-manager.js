@@ -120,7 +120,7 @@ export function upgradeHacknet(ns,maxSpend,maxPayoffTimeSeconds=3600,options={})
  let payoffLimit=maxPayoffTimeSeconds,isCashBottleneck=false;
  if(!options['disable-adaptive-spending']) {
   let plan;try{plan=JSON.parse(ns.read('tasks/spending-plan.json'));}catch{}
-  const reset=ns.getResetInfo(), now=Date.now(), ownerAlive=!!plan?.ownerPid&&ns.ps('home').some(p=>p.pid===plan.ownerPid);
+  const reset=ns.getResetInfo(), now=Date.now(), ownerAlive=!!plan?.ownerPid&&[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===plan.ownerPid);
   payoffLimit=hacknetPayoffLimit(maxPayoffTimeSeconds,plan,reset,now,ownerAlive);
   isCashBottleneck=payoffLimit<maxPayoffTimeSeconds||(reset.currentNode!==9&&ownerAlive&&plan?.reset===reset.lastAugReset&&plan?.expiresAt>now&&plan?.epoch<=now&&plan?.signals?.bottleneck==='cash');
  }

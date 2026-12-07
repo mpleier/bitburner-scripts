@@ -8,7 +8,7 @@ export function autocomplete() { return [...crimeNames,'--fast-crimes-only','--f
 /** Standalone player crime automation. Never opens a tail or interrupts protected work. */
 export async function main(ns) {
     if (isScriptPaused(ns, ns.getScriptName())) return;
-    if (ns.ps('home').some(p=>p.filename===ns.getScriptName()&&p.pid!==ns.pid))return;
+    if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.filename===ns.getScriptName()&&p.pid!==ns.pid))return;
     let options;
     try { options=parseCrimeOptions(ns.args); }
     catch(error) { ns.tprint(String(error));return; }
@@ -30,7 +30,7 @@ export async function main(ns) {
             let bladeburnerBlocked=false;
             if(checkBladeburner)bladeburnerBlocked=await getNsDataThroughFile(ns,
                 `(() => {if(!ns.bladeburner.inBladeburner())return false;const a=ns.bladeburner.getCurrentAction();return !!a?.type&&!/^(idle|none)$/i.test(a.type)&&(/black/i.test(a.type)||!ns.singularity.getOwnedAugmentations(false).includes("The Blade's Simulacrum"));})()`, '/Temp/player-crime-bladeburner.txt');
-            const snapshot={work,stats,chances,processes:ns.ps('home'),activity:readLive('tasks/activity-lock.json'),transition:readLive('tasks/progression-transition.json'),bladeburnerBlocked};
+            const snapshot={work,stats,chances,processes:[...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],activity:readLive('tasks/activity-lock.json'),transition:readLive('tasks/progression-transition.json'),bladeburnerBlocked};
             const result=await crimeTick(state,snapshot,options,(crime,focus,expected,cycles)=>getNsDataThroughFile(ns,
                 `(${guardedCommitCrime.toString()})(ns,ns.args[0],ns.args[1],ns.args[2],ns.args[3],ns.args[4]<0?null:ns.args[4])`, '/Temp/player-crime-commit.txt', [crime,focus,expected || '',checkBladeburner,cycles??-1]), Date.now(), (crime,cycles)=>getNsDataThroughFile(ns,
                 `(${guardedStopCrime.toString()})(ns,ns.args[0],ns.args[1])`, '/Temp/player-crime-stop.txt', [crime,cycles]));

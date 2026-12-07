@@ -34,7 +34,7 @@ export function autocomplete(data, args) {
 /** @param {NS} ns **/
 export async function main(ns) {
     if (isScriptPaused(ns, ns.getScriptName())) return;
-    if (ns.ps('home').some(process=>process.filename===ns.getScriptName()&&process.pid!==ns.pid))return;
+    if ([...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(process=>process.filename===ns.getScriptName()&&process.pid!==ns.pid))return;
     // Note to self: This script doesn't use ram-dodging in the inner loop, because we want to
     // delete all temp files and avoid creating more so that the game saves / reloads faster.
     const supportMsg = "Consider posting a full-game screenshot and your save file in the Discord channel or in a new github issue if you want help debugging this issue.";
@@ -659,7 +659,7 @@ export async function main(ns) {
             const recovery = options['on-completion-script'];
             // Resume only the configured autopilot on failure; other hooks require completion.
             if (stoppedAutomation && /(^|\/)autopilot\.js$/.test(recovery || '') &&
-                !ns.ps('home').some(process=>process.filename===recovery)) {
+                ![...ns.ps('home'),...(()=>{try{return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(process=>process.filename===recovery)) {
                 const outcome = launchCasinoHook(ns,recovery,options['on-completion-script-args']);
                 if (outcome==='failed') ns.print('Casino failed and autopilot could not restart: check available RAM.');
             }

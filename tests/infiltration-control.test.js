@@ -82,3 +82,11 @@ test('the real manual resolver inherits faction work and handles missing Source 
  assert.match(source,/playInfiltration\(ns,document,active,faction,minDemand,true,\(\)=>resolveInfiltrationReward/);
  assert.match(source,/let faction = infiltrationRewardFaction\(options,player,work\)/);
 });
+test('pausing work-for-factions for an infiltration leaves a benign exit note for autopilot', async () => {
+ const {benignExitNote}=await import('../launch-cooldown-policy.js');
+ const src=readFileSync(new URL('../infiltration-manager.js',import.meta.url),'utf8');
+ const m=src.match(/if \(previousWorker && ns\.kill\(previousWorker\.pid\)\) try \{ ns\.write\('tasks\/work-for-factions-exit\.json', JSON\.stringify\((\{[^}]*\})\), 'w'\);/);
+ assert.ok(m,'note written when the kill succeeds');
+ const previousWorker={pid:42,args:['--x']},note=new Function('previousWorker','return '+m[1])(previousWorker);
+ assert.deepEqual(benignExitNote(note,{pid:42,startedAt:note.at-1000}),{reason:'paused',at:note.at,pid:42});
+});

@@ -207,7 +207,9 @@ export async function main(ns) {
       const resumeRam = previousWorker ? ns.getScriptRam(previousWorker.filename, 'home') : 0;
       if (!(await claimActivity(ns, 'infiltration', resumeRam))) { result.status = 'activity-busy'; continue; }
       if(!infiltrationEntryAllowed(ns,ns.pid,!options['ignore-node-route'])){result.status='priority-changed';continue;}
-      if (previousWorker) ns.kill(previousWorker.pid);
+      // Pausing the worker is not a crash: leave the benign exit note autopilot's launch cooldown reads, so it does not
+      // strike work-for-factions ("exited repeatedly") or back off relaunching it. This script resumes it afterwards.
+      if (previousWorker && ns.kill(previousWorker.pid)) try { ns.write('tasks/work-for-factions-exit.json', JSON.stringify({at:Date.now(), pid:previousWorker.pid, reason:'paused', args:previousWorker.args}), 'w'); } catch { }
       await ns.sleep(500);
       const entered = await getNsDataThroughFile(ns,
         `(() => { if(!(${infiltrationEntryAllowed.toString()})(ns,ns.args[3],!ns.args[4]))return false; if(["GRAFTING","CREATE_PROGRAM"].includes(ns.singularity.getCurrentWork()?.type) || (${bladeburnerBusy.toString()})(ns)) return false; ns.singularity.stopAction(); const p=ns.getPlayer(); if(p.city!==ns.args[0] && (p.money<200000 + Math.max(0,Number(ns.read("reserve.txt"))||0) || !ns.singularity.travelToCity(ns.args[0]))) return false; return ns.singularity.goToLocation(ns.args[1]); })()`,

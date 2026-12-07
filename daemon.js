@@ -180,6 +180,7 @@ export async function main(ns) {
     let lastLoopWorkMs=null,lastControlMs=null,lastInventoryMs=null;
     let recoveryThreadPadding = 1; // How many multiples to increase the weaken/grow threads to recovery from misfires automatically (useful when RAM is abundant and timings are tight)
 
+    const cloudDaemonReserveRam = 128; // GB kept free on a non-home daemon host
     let daemonHost = null; // the name of the host of this daemon, so we don't have to call the function more than once.
     let hasFormulas = true;
     let currentTerminalServer = ""; // Periodically updated when intelligence farming, the current connected terminal server.
@@ -288,7 +289,9 @@ export async function main(ns) {
 
     /** @param {NS} ns **/
     async function startup(ns) {
-        daemonHost = "home"; // ns.getHostname(); // get the name of this node (realistically, will always be home)
+        // Usually home; a cloud server when home cannot hold the daemon (cloud-run.js, e.g. the BN1 128 GB challenge).
+        // Temp scripts, helper launches and tool copies all use this host.
+        daemonHost = ns.getHostname();
         const runOptions = getConfiguration(ns, argsSchema);
         if (!runOptions) return;
         if(!Number.isSafeInteger(runOptions['max-hacking-processes'])||runOptions['max-hacking-processes']<4||runOptions['max-hacking-processes']>100000)
@@ -1514,6 +1517,8 @@ export async function main(ns) {
                 (this.name == backupServerName && dictServerMaxRam["home"] <= 16))) // Double-hack: When home RAM sucks (start of BN 1.1) reserve a server for helpers.
                 maxRam = Math.max(0, maxRam - Math.max(homeReservedRam, this.name === 'home' ? pendingRam(this.ns) : 0));
             if(ignoreReservedRam&&this.name==='home')maxRam=Math.max(0,maxRam-homeRamReserve(this.ns));
+            // On a cloud host, keep room for the daemon's own helpers and temp scripts, as home's reserve does at home.
+            if(!ignoreReservedRam&&this.name===daemonHost&&daemonHost!=='home')maxRam=Math.max(0,maxRam-cloudDaemonReserveRam);
             return maxRam;
         }
         usedRam() { return this.ns.getServerUsedRam(this.name); }

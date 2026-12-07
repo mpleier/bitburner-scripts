@@ -918,8 +918,10 @@ export async function main(ns) {
         // A cloud-run.js process is the script it runs on a cloud server (see cloud-run-policy.js). Inline, so the
         // helper stays self-contained.
         const base=String(baseScriptName).replace(/^\//,'');
-        const cloud=s=>{if(String(s.filename).replace(/^\//,'')!=='cloud-run.js')return null;try{return JSON.parse(s.args?.[0])?.script??null;}catch{return null;}};
-        return runningScripts.filter(s => (s.filename == getFilePath(baseScriptName) || cloud(s)===base) && (!filter || filter(s)))[0];
+        // Its args are the script's own, so argument comparisons (e.g. daemon relaunches) see what is running.
+        const cloud=s=>{if(String(s.filename).replace(/^\//,'')!=='cloud-run.js')return null;try{const r=JSON.parse(s.args?.[0]);return typeof r?.script==='string'?r:null;}catch{return null;}};
+        return runningScripts.map(s=>{if(s.filename == getFilePath(baseScriptName))return s;const r=cloud(s);return r?.script===base?{...s,args:Array.isArray(r.args)?r.args:[]}:null;})
+            .filter(s => s && (!filter || filter(s)))[0];
     }
 
     /** Helper to kill a running script instance by name

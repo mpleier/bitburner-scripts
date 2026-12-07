@@ -5,9 +5,12 @@
  * the BN1 challenge (home at most 128 GB and one core).
  */
 export const cloudRunFile='cloud-run.js',cloudHostPrefix='cloud-run';
-/** Scripts known to work this way: one-shot, no hard-coded 'home', state exchanged through files. */
+/** Scripts known to work this way, with the Temp outputs home needs. faction-manager.js is one-shot with no
+ *  hard-coded 'home'. daemon.js runs on whatever host it starts on (daemonHost) and launches worker tools and tasks it
+ *  does not import, so every script is copied (allScripts) and data files sync both ways while it runs. */
 export const cloudEligible={
- 'faction-manager.js':['/Temp/affordable-augs.txt','/Temp/faction-augmentation-ownership-final.txt','/Temp/faction-augmentation-economics-final.txt'],
+ 'faction-manager.js':{outputs:['/Temp/affordable-augs.txt','/Temp/faction-augmentation-ownership-final.txt','/Temp/faction-augmentation-economics-final.txt']},
+ 'daemon.js':{outputs:[],allScripts:true},
 };
 /** Shared data files: tasks/*.json|txt and root *.json|txt. Temp/ holds per-run helper scripts and results, which are
  *  private to each server (copying them could overwrite another script's in-flight result). */
@@ -52,6 +55,11 @@ export function cloudPurchaseRam(ram,budget,cost,maxRam){
 export function cloudPullFiles(files,{since,outputs=[],mtime}){
  const wanted=new Set(outputs.map(f=>String(f).replace(/^\//,'')));
  return files.filter(f=>{const p=String(f).replace(/^\//,'');if(!(cloudDataFile(p)||wanted.has(p)))return false;const t=mtime(f);return Number.isFinite(t)&&t>=since;});
+}
+/** Home data files changed since `since` that the cloud copy should see, except ones just pulled from it (their home
+ *  mtime is the pull, not a home-side change). */
+export function cloudPushFiles(files,{since,mtime,pulled=new Map()}){
+ return files.filter(f=>{const p=String(f).replace(/^\//,'');if(!cloudDataFile(p))return false;const t=mtime(f);if(!(Number.isFinite(t)&&t>=since))return false;const at=pulled.get(p);return !(Number.isFinite(at)&&t<=at+2000);});
 }
 /** autopilot's findScript: a cloud-run process counts as the script it runs. */
 export function cloudRunScript(process){

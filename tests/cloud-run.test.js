@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunScript,cloudEligible,cloudRunHosts,cloudSeedFiles,cloudPreferred} from '../cloud-run-policy.js';
+import {cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunScript,cloudEligible,cloudRunHosts,cloudSeedFiles,cloudPreferred,cloudManagerReserve} from '../cloud-run-policy.js';
 import {main as cloudRun} from '../cloud-run.js';
 import {main as cloudSync} from '../cloud-sync.js';
 
@@ -57,7 +57,7 @@ test('the daemon runs on whatever host it starts on and keeps helper room there'
  const d=readFileSync(new URL('../daemon.js',import.meta.url),'utf8');
  assert.match(d,/daemonHost = ns\.getHostname\(\);/);
  assert.match(d,/readStockManipulationSnapshot\([^\n]*\[\.\.\.ns\.ps\('home'\),\.\.\.\(daemonHost!=='home'\?ns\.ps\(daemonHost\):\[\]\)\]/);
- assert.match(d,/this\.name===daemonHost&&daemonHost!=='home'\)maxRam=Math\.max\(0,maxRam-cloudDaemonReserveRam\)/);
+ assert.match(d,/this\.name===daemonHost&&daemonHost!=='home'\)maxRam=Math\.max\(0,maxRam-cloudDaemonReserve\(\)\)/);
 });
 
 test('the runner buys a server, copies code and data, runs the script and copies its outputs back', async () => {
@@ -154,4 +154,13 @@ test('stop-cloud-run stops runners, cloud copies and a home copy of an eligible 
  assert.deepEqual(killed.sort((a,b)=>a-b),[4,6,9]);
  killed.length=0;await main({args:['autopilot.js'],ps:h=>ps[h]||[],scan:()=>['cloud-run'],kill:pid=>killed.push(pid),tprint(){}});
  assert.deepEqual(killed,[],'a home-only script is left alone');
+});
+test('a cloud daemon keeps room on its server for the managers that have not started yet', () => {
+ const ram={'daemon.js':69,'sleeve.js':112,'gangs.js':68,'stockmaster.js':16};
+ assert.equal(cloudManagerReserve({ram,running:new Set(),max:1024}),128+112+68+16);
+ assert.equal(cloudManagerReserve({ram,running:new Set(['sleeve.js','gangs.js','stockmaster.js']),max:1024}),128,'all running: helper room only');
+ assert.equal(cloudManagerReserve({ram:{...ram,'big.js':900},running:new Set(),max:1024}),Math.round(0.6*1024*100)/100,'capped');
+ assert.equal(cloudManagerReserve({ram,running:new Set(),max:100}),128,'never below the helper room');
+ const d=readFileSync(new URL('../daemon.js',import.meta.url),'utf8');
+ assert.match(d,/cloudReserveCache=\{at:Date\.now\(\),value:cloudManagerReserve\(\{ram:cloudManagerRam,running,max:ns\.getServerMaxRam\(daemonHost\)\}\)\};/);
 });

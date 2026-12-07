@@ -1,4 +1,5 @@
 import {coreStartupReservation} from './core-startup-policy.js';
+import {cloudEligible,cloudManagerReserve,cloudRunHosts} from './cloud-run-policy.js';
 import {estimateHackingDrain,hackingDrainPadding} from './hacking-deadline-policy.js';
 import {selectHackingTargetCandidates,quoteHackingTarget,planHackingTargets,sampleHackingRevenue,hackingPlanningHorizon} from './hacking-target-policy.js';
 import {createHgwBatch,withHgwBatch,withHgwPiece} from './hgw-batch-policy.js';
@@ -180,7 +181,17 @@ export async function main(ns) {
     let lastLoopWorkMs=null,lastControlMs=null,lastInventoryMs=null;
     let recoveryThreadPadding = 1; // How many multiples to increase the weaken/grow threads to recovery from misfires automatically (useful when RAM is abundant and timings are tight)
 
-    const cloudDaemonReserveRam = 128; // GB kept free on a non-home daemon host
+    // GB kept free on a non-home daemon host: helper room plus the cloud managers still to start (cloudManagerReserve).
+    let cloudReserveCache={at:0,value:128},cloudManagerRam=null;
+    const cloudDaemonReserve=()=>{
+        if(Date.now()-cloudReserveCache.at<10000)return cloudReserveCache.value;
+        try{
+            cloudManagerRam??=Object.fromEntries(Object.keys(cloudEligible).map(f=>[f,ns.getScriptRam(f,daemonHost)]));
+            const running=new Set(['home',...cloudRunHosts(ns)].flatMap(h=>ns.ps(h)).map(p=>String(p.filename).replace(/^\//,'')));
+            cloudReserveCache={at:Date.now(),value:cloudManagerReserve({ram:cloudManagerRam,running,max:ns.getServerMaxRam(daemonHost)})};
+        }catch{cloudReserveCache={at:Date.now(),value:128};}
+        return cloudReserveCache.value;
+    };
     let daemonHost = null; // the name of the host of this daemon, so we don't have to call the function more than once.
     let hasFormulas = true;
     let currentTerminalServer = ""; // Periodically updated when intelligence farming, the current connected terminal server.
@@ -1520,7 +1531,7 @@ export async function main(ns) {
                 maxRam = Math.max(0, maxRam - Math.max(homeReservedRam, this.name === 'home' ? pendingRam(this.ns) : 0));
             if(ignoreReservedRam&&this.name==='home')maxRam=Math.max(0,maxRam-homeRamReserve(this.ns));
             // On a cloud host, keep room for the daemon's own helpers and temp scripts, as home's reserve does at home.
-            if(!ignoreReservedRam&&this.name===daemonHost&&daemonHost!=='home')maxRam=Math.max(0,maxRam-cloudDaemonReserveRam);
+            if(!ignoreReservedRam&&this.name===daemonHost&&daemonHost!=='home')maxRam=Math.max(0,maxRam-cloudDaemonReserve());
             // Other cloud-run hosts hold managers that home cannot (cloud-run.js); workers would crowd them out and
             // make every manager launch buy another server.
             if(this.name!==daemonHost&&this.name.startsWith('cloud-run'))return 0;

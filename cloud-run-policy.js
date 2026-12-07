@@ -25,6 +25,15 @@ export const cloudPreferredBelowHomeRam=512;
 export function cloudPreferred(script,{homeMaxRam,cloudHosts}){
  return Object.hasOwn(cloudEligible,String(script).replace(/^\//,''))&&Number(homeMaxRam)<cloudPreferredBelowHomeRam&&Array.isArray(cloudHosts)&&cloudHosts.length>0;
 }
+/** RAM a daemon on a cloud server keeps free on its host: its own helpers' room (base) plus the cloud-eligible managers
+ *  not yet running anywhere, which go to the same server. Without it the daemon's workers filled the 1 TB server
+ *  right after an install, every manager launch then needed a second server, and a refused purchase left sleeve,
+ *  gangs, stockmaster and the hash spender unstarted. Capped so hacking keeps a share of the server. */
+export function cloudManagerReserve({ram={},running=new Set(),max=0,base=128,cap=0.6}){
+ let pending=0;
+ for(const [script,size]of Object.entries(ram))if(script!=='daemon.js'&&!running.has(script)&&Number.isFinite(size)&&size>0)pending+=size;
+ return Math.max(0,Math.min(base+pending,Math.max(base,cap*max)));
+}
 /** cloud-run hosts reachable from home (purchased servers connect to home). */
 export function cloudRunHosts(ns){try{return ns.scan('home').filter(h=>h.startsWith(cloudHostPrefix));}catch{return [];}}
 /** Shared data files: tasks/*.json|txt and root *.json|txt. Temp/ holds per-run helper scripts and results, which are

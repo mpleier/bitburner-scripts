@@ -164,3 +164,8 @@ test('a cloud daemon keeps room on its server for the managers that have not sta
  const d=readFileSync(new URL('../daemon.js',import.meta.url),'utf8');
  assert.match(d,/cloudReserveCache=\{at:Date\.now\(\),value:cloudManagerReserve\(\{ram:cloudManagerRam,running,max:ns\.getServerMaxRam\(daemonHost\)\}\)\};/);
 });
+test('a script over half a cloud server does not share it', () => {
+ assert.equal(chooseCloudHost([{name:'cloud-run',max:1024,used:0}],859),null,'corporation-manager gets its own server');
+ assert.equal(chooseCloudHost([{name:'cloud-run',max:1024,used:0}],512),'cloud-run');
+ assert.equal(chooseCloudHost([{name:'cloud-run',max:2048,used:0}],859),'cloud-run');
+});

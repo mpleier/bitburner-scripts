@@ -60,9 +60,11 @@ export function importClosure(entry,read,limit=200){
  }
  return [...seen];
 }
-/** The cloud-run server with the least free RAM that still fits the script (keeps large ones free). */
+/** The cloud-run server with the least free RAM that still fits the script (keeps large ones free). A script over half a
+ *  server's size does not share it: corporation-manager.js (859 GB in BN1) took a fresh 1 TB server and left the
+ *  daemon, sleeve, gangs and stockmaster no room; such a script gets a server of its own instead. */
 export function chooseCloudHost(servers,ram){
- return (Array.isArray(servers)?servers:[]).filter(s=>typeof s?.name==='string'&&s.name.startsWith(cloudHostPrefix)&&Number.isFinite(s.max)&&Number.isFinite(s.used)&&s.max-s.used>=ram)
+ return (Array.isArray(servers)?servers:[]).filter(s=>typeof s?.name==='string'&&s.name.startsWith(cloudHostPrefix)&&Number.isFinite(s.max)&&Number.isFinite(s.used)&&s.max-s.used>=ram&&ram<=s.max/2)
   .sort((a,b)=>(a.max-a.used)-(b.max-b.used)||a.name.localeCompare(b.name))[0]?.name??null;
 }
 /** Smallest power-of-two size (at least 1 TB, room for several managers) affordable within budget, or null. */

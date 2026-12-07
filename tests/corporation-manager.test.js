@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { main } from '../corporation-manager.js';
 
 /** Run a real manager cycle against a minimal game API, then stop at nextUpdate. */
-async function cycle({ exportCost = 20e9, cash = 3e12, wallet = 100, nodeCost = 3,
+async function cycle({ hashCapacity = 10000, exportCost = 20e9, cash = 3e12, wallet = 100, nodeCost = 3,
     products = [], upgradeCosts = {}, lastProductAt = 0, playerReserve = 0, office = null, expenses = 0, revenue = 0, phases = [], advertCost = Infinity, salePrice = 'MP', extraDivision = null, material = {}, warehouse = {}, warehouseCost = Infinity, smartSupply = true, researchPoints = 40000, researchCost = Infinity, researched = [], researchNames = [],industryCosts = {}, maintaining = false, industryNames = [], savedGrowthBank = null, officeStepCost=Infinity, omitDivisions=[],divisionProfit=0,productData={},scienceFactor=undefined,researchSample=null,marketSample=null,researchCosts={},researchFail=null,upkeepSample=null, publicCompany=false, valuation=0, ownedShares=1e9, offer=null, dividendRate=0, managerOptions={}, hashes=0, hashCosts={}, calibrationSample=null, productMetricSample=null, initialUpgradeLevels={}, advertFailure=false, recoverySample=null, divisionAwareness=0, divisionPopularity=0, advertCostAfterWilsonQuote=null, initialAdvertCounts={}, warehouseAvailable=null, productHistorySample=null } = {}) {
   const stop = new Error('test cycle complete');
   const files={};
@@ -91,7 +91,7 @@ async function cycle({ exportCost = 20e9, cash = 3e12, wallet = 100, nodeCost = 
       numNodes: () => calls.nodes, getPurchaseNodeCost: () => nodeCost,
       purchaseNode: () => { money -= nodeCost; return calls.nodes++; },
       getNodeStats: () => ({ level: 1, ram: 1, cores: 1, cache: 4, hashCapacity: 100 }),
-      numHashes: () => hashes, hashCost: (a,q=1) => (hashCosts[a]??Infinity)*q, hashCapacity:()=>10000,
+      numHashes: () => hashes, hashCost: (a,q=1) => (hashCosts[a]??Infinity)*q, hashCapacity:()=>hashCapacity,
       spendHashes:a=>{const cost=hashCosts[a];if(!(hashes>=cost))return false;hashes-=cost;calls.hashes.push(a);if(a==='Sell for Corporation Funds')funds+=1e9;else if(a==='Exchange for Corporation Research')for(const d of Object.values(divisions))d.researchPoints+=1000;return true;},
       getLevelUpgradeCost: () => nodeCost,
       getRamUpgradeCost: () => nodeCost,
@@ -193,6 +193,17 @@ test('real hash worker crosses a retained research threshold, not merely the sti
  const ready=await cycle({cash:100e9,wallet:1e12,researchPoints:4900,researchCost:5000,hashes:200,hashCosts:{[target]:200}});
  assert.deepEqual(ready.calls.hashes,[target]);const goal=JSON.parse(ready.files['tasks/corporation-hash-goal.json']);assert.equal(goal.milestone.gap,100);
  const pool=await cycle({cash:100e9,wallet:1e12,researchPoints:0,researchCost:5000,hashes:200,hashCosts:{[target]:200}});assert.deepEqual(pool.calls.hashes,[]);
+});
+test('real hash worker reserves a research target the pool can hold before the balance covers it',async()=>{
+ const target='Exchange for Corporation Research';
+ const full=await cycle({cash:100e9,wallet:1e12,researchPoints:0,researchCost:5000,hashes:150,hashCosts:{[target]:200}});
+ assert.deepEqual(full.calls.hashes,[]);let goal=JSON.parse(full.files['tasks/corporation-hash-goal.json']).milestone;
+ assert.equal(goal.action,target);assert.equal(goal.purchases,5);assert.equal(goal.totalHashes,1000);assert.equal(goal.staged,true);
+ const partial=await cycle({cash:100e9,wallet:1e12,researchPoints:0,researchCost:5000,hashes:150,hashCapacity:700,hashCosts:{[target]:200}});
+ goal=JSON.parse(partial.files['tasks/corporation-hash-goal.json']).milestone;
+ assert.equal(goal.purchases,3);assert.equal(goal.gap,3000);assert.equal(goal.totalHashes,600);
+ const tiny=await cycle({cash:100e9,wallet:1e12,researchPoints:0,researchCost:5000,hashes:150,hashCapacity:150,hashCosts:{[target]:200}});
+ assert.equal(JSON.parse(tiny.files['tasks/corporation-hash-goal.json']).milestone,null);
 });
 test('real hash worker can complete a foundation funding gap above its old emergency threshold',async()=>{
  const target='Sell for Corporation Funds';

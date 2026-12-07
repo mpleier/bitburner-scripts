@@ -526,13 +526,18 @@ export async function main(ns) {
       const remaining=limit-(used?.spent||0);
       if(Number.isFinite(cost)&&cost>0&&cost<=remaining)hashMilestone={action:'Sell for Corporation Funds',label:liveFunding.label,gap:1e9,reward:1e9,purchases:1,totalHashes:cost,target:liveFunding.cost,staged:true};
     }
-    // Publish a research hash target only when the current balance can fund
-    // it. An unaffordable staged target would block every other hash use.
+    // Publish a research hash target the hash pool can hold, staged in as many purchases as fit. A target above the
+    // pool's capacity could never fill and would block every other hash use; one that only exceeds the current balance
+    // is what lets the balance build at all. Requiring the balance to cover it already meant a --liquidate spender sold
+    // each hash for money as it arrived, so the balance never reached even one research purchase.
     if(!hashMilestone&&research.length){
-      const r=research[0],gap=Math.max(1,r.cost-r.points),purchases=Math.min(16,Math.ceil(gap/1000));
-      if(purchases>=1){
+      const r=research[0],gap=Math.max(1,r.cost-r.points),needed=Math.min(16,Math.ceil(gap/1000));
+      const capacity=Math.max(available,Number((()=>{try{return ns.hacknet.hashCapacity();}catch{return 0;}})())||0);
+      for(let purchases=needed;purchases>=1;purchases--){
         const cost=Number(cSafeHashCost('Exchange for Corporation Research',purchases));
-        if(Number.isFinite(cost)&&cost>0&&cost<=available)hashMilestone={action:'Exchange for Corporation Research',label:r.division+': '+r.name,gap,reward:1000,purchases,totalHashes:cost,division:r.division,research:r.name,target:r.cost,staged:true};
+        if(!(Number.isFinite(cost)&&cost>0&&cost<=capacity))continue;
+        hashMilestone={action:'Exchange for Corporation Research',label:r.division+': '+r.name,gap:Math.min(gap,purchases*1000),reward:1000,purchases,totalHashes:cost,division:r.division,research:r.name,target:r.cost,staged:true};
+        break;
       }
     }
     const milestoneNote=hashMilestone?hashMilestone.action+' x'+hashMilestone.purchases+' ('+hashMilestone.totalHashes+' hashes) for '+hashMilestone.label:'none';

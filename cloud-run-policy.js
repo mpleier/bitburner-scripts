@@ -1,0 +1,60 @@
+/**
+ * Running a script on a cloud server instead of home. Files are per server, and these scripts coordinate through
+ * files on home, so a cloud run copies the script, its import chain and home's data files to the cloud server, and
+ * copies back the data files (and declared outputs) the script changed. Used when home cannot hold the script, e.g.
+ * the BN1 challenge (home at most 128 GB and one core).
+ */
+export const cloudRunFile='cloud-run.js',cloudHostPrefix='cloud-run';
+/** Scripts known to work this way: one-shot, no hard-coded 'home', state exchanged through files. */
+export const cloudEligible={
+ 'faction-manager.js':['/Temp/affordable-augs.txt','/Temp/faction-augmentation-ownership-final.txt','/Temp/faction-augmentation-economics-final.txt'],
+};
+/** Shared data files: tasks/*.json|txt and root *.json|txt. Temp/ holds per-run helper scripts and results, which are
+ *  private to each server (copying them could overwrite another script's in-flight result). */
+export function cloudDataFile(path){
+ const p=String(path).replace(/^\//,'');
+ return /^(tasks\/[^/]+|[^/]+)\.(json|txt)$/.test(p);
+}
+/** Relative imports of a script, transitively, via the given reader (null when a file is missing). */
+export function importClosure(entry,read,limit=200){
+ const norm=p=>String(p).replace(/^\.?\//,'').replace(/^\//,'');
+ const seen=new Set(),queue=[norm(entry)];
+ while(queue.length&&seen.size<limit){
+  const file=queue.shift();if(seen.has(file))continue;
+  const text=read(file);if(typeof text!=='string'||!text)return null;
+  seen.add(file);
+  const dir=file.includes('/')?file.slice(0,file.lastIndexOf('/')+1):'';
+  for(const m of text.matchAll(/(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+\.js)['"]|import\(\s*['"]([^'"]+\.js)['"]\s*\)/g)){
+   const spec=m[1]||m[2];if(!spec||/^[a-z]+:/i.test(spec))continue;
+   let path=spec.startsWith('/')?spec.slice(1):spec.startsWith('../')||spec.startsWith('./')?dir+spec:spec;
+   const parts=[];for(const part of path.split('/')){if(part==='.'||part==='')continue;if(part==='..')parts.pop();else parts.push(part);}
+   queue.push(parts.join('/'));
+  }
+ }
+ return [...seen];
+}
+/** The cloud-run server with the least free RAM that still fits the script (keeps large ones free). */
+export function chooseCloudHost(servers,ram){
+ return (Array.isArray(servers)?servers:[]).filter(s=>typeof s?.name==='string'&&s.name.startsWith(cloudHostPrefix)&&Number.isFinite(s.max)&&Number.isFinite(s.used)&&s.max-s.used>=ram)
+  .sort((a,b)=>(a.max-a.used)-(b.max-b.used)||a.name.localeCompare(b.name))[0]?.name??null;
+}
+/** Smallest power-of-two size (at least 1 TB, room for several managers) affordable within budget, or null. */
+export function cloudPurchaseRam(ram,budget,cost,maxRam){
+ if(!(ram>0)||!(budget>0)||typeof cost!=='function')return null;
+ for(let size=1024;size<=maxRam;size*=2){
+  if(size<ram*2)continue;
+  const price=cost(size);if(Number.isFinite(price)&&price<=budget)return size;
+  return null;
+ }
+ return null;
+}
+/** Files changed on the cloud server since `since` that belong back on home. */
+export function cloudPullFiles(files,{since,outputs=[],mtime}){
+ const wanted=new Set(outputs.map(f=>String(f).replace(/^\//,'')));
+ return files.filter(f=>{const p=String(f).replace(/^\//,'');if(!(cloudDataFile(p)||wanted.has(p)))return false;const t=mtime(f);return Number.isFinite(t)&&t>=since;});
+}
+/** autopilot's findScript: a cloud-run process counts as the script it runs. */
+export function cloudRunScript(process){
+ if(String(process?.filename).replace(/^\//,'')!==cloudRunFile)return null;
+ try{return JSON.parse(process.args?.[0])?.script??null;}catch{return null;}
+}

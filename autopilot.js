@@ -32,6 +32,7 @@ import { casinoWindfallState, recordCasinoWindfall } from './casino-augmentation
 import { readSleeveMemoryPriority } from './sleeve-memory-priority-policy.js';
 import { ensureStanekFirst } from './stanek-first-policy.js';
 import { isScriptPaused } from './automation-control.js';
+import { cloudEligible, cloudRunFile } from './cloud-run-policy.js';
 import { gangCreationResetHold, observeKarmaRate, planGangHost, gangHostPreferences } from './faction-policy.js';
 import { planBitNodePriority,rankOptionalBitNodes,recordBitNodeRun,bitNodeHistoryFile,restrictedBitNodeRun } from './bitnode-priority.js';
 import { activityBusy, ramReserveFile, activityGuard } from './activity-coordination.js';
@@ -914,7 +915,11 @@ export async function main(ns) {
      * @param {ProcessInfo[]} runningScripts - (optional) Cached list of running scripts to avoid repeating this expensive request
      * @param {(value: ProcessInfo, index: number, array: ProcessInfo[]) => unknown} filter - (optional) Filter the list of processes beyond just matching on the script name */
     function findScriptHelper(baseScriptName, runningScripts, filter = null) {
-        return runningScripts.filter(s => s.filename == getFilePath(baseScriptName) && (!filter || filter(s)))[0];
+        // A cloud-run.js process is the script it runs on a cloud server (see cloud-run-policy.js). Inline, so the
+        // helper stays self-contained.
+        const base=String(baseScriptName).replace(/^\//,'');
+        const cloud=s=>{if(String(s.filename).replace(/^\//,'')!=='cloud-run.js')return null;try{return JSON.parse(s.args?.[0])?.script??null;}catch{return null;}};
+        return runningScripts.filter(s => (s.filename == getFilePath(baseScriptName) || cloud(s)===base) && (!filter || filter(s)))[0];
     }
 
     /** Helper to kill a running script instance by name
@@ -2368,6 +2373,16 @@ export async function main(ns) {
         if(critical&&required>0)reclaimStartupHelpers(ns,needed);
         if(required>0&&killsAllScripts(baseScriptName,args))clearHomeForKillAll(ns,needed);
         if(!(required>0)||!reclaimHomeRam(ns,needed)){
+            // Home cannot hold it (e.g. the BN1 128 GB challenge): run a cloud-eligible script on a cloud server.
+            const scriptName=baseScriptName.replace(/^\//,''),runnerRam=ns.getScriptRam(cloudRunFile,'home');
+            if(required>0&&Object.hasOwn(cloudEligible,scriptName)&&runnerRam>0&&reclaimHomeRam(ns,runnerRam+4)){
+                const runner=ns.run(cloudRunFile,1,JSON.stringify({script:scriptName,args}));
+                if(runner){
+                    if(track)launchHistory.set(launchKey,{...recordLaunch(prior,runner,Date.now()),script:scriptName,path:script,args:[...args]});
+                    log(ns,`INFO: ${baseScriptName} does not fit on home (${formatNumber(needed)} GB); running it on a cloud server via ${cloudRunFile} (pid: ${runner}).`,false);
+                    return runner;
+                }
+            }
             // A refusal used to be silent, which hid a fresh-node stall where nothing could start.
             if(critical)log_once(ns,`WARNING: ${baseScriptName} needs ${formatNumber(needed)} GB free on home (script ${formatNumber(required)} GB); waiting for RAM.`,false,'warning');
             return 0;

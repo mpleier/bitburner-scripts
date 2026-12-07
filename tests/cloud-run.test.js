@@ -147,3 +147,11 @@ test('a small home with a cloud server sends eligible managers to the cloud even
  const d=readFileSync(new URL('../daemon.js',import.meta.url),'utf8');
  for(const n of ['bootstrap-start.js','autopilot.js','remote-api-agent.js'])assert.match(d,new RegExp(`name: "${n.replace('.','\\.')}", shouldRun: \\(\\) => daemonHost === 'home' && reqRam`),n);
 });
+test('stop-cloud-run stops runners, cloud copies and a home copy of an eligible script', async () => {
+ const {main}=await import('../Tasks/stop-cloud-run.js');
+ const killed=[],ps={home:[{filename:'spend-hacknet-hashes.js',pid:4},{filename:'autopilot.js',pid:2},{filename:'cloud-run.js',pid:6,args:[JSON.stringify({script:'spend-hacknet-hashes.js',args:[]})]}],'cloud-run':[{filename:'spend-hacknet-hashes.js',pid:9},{filename:'daemon.js',pid:8}]};
+ await main({args:['spend-hacknet-hashes.js'],ps:h=>ps[h]||[],scan:()=>['cloud-run'],kill:pid=>killed.push(pid),tprint(){}});
+ assert.deepEqual(killed.sort((a,b)=>a-b),[4,6,9]);
+ killed.length=0;await main({args:['autopilot.js'],ps:h=>ps[h]||[],scan:()=>['cloud-run'],kill:pid=>killed.push(pid),tprint(){}});
+ assert.deepEqual(killed,[],'a home-only script is left alone');
+});

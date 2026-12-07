@@ -18,6 +18,13 @@ export const cloudEligible={
   'hacknet-upgrade-manager.js','spend-hacknet-hashes.js','go.js','stats.js','darknet-manager.js','grafting-manager.js','infiltration-manager.js',
   'achievement-manager.js','reliability-manager.js','health-manager.js','soa-manager.js','contract-validation.js','corporation-manager.js'].map(s=>[s,longRunning])),
 };
+/** A small home that already has a cloud-run server (the BN1 128 GB challenge) keeps its RAM for the supervisors, the
+ *  Remote API agent's jobs and temp scripts: an eligible manager goes to the cloud even when it would fit on home right
+ *  now. Right after a reset home looked roomy, so spend-hacknet-hashes.js took 43 GB there and the agent's jobs stalled. */
+export const cloudPreferredBelowHomeRam=512;
+export function cloudPreferred(script,{homeMaxRam,cloudHosts}){
+ return Object.hasOwn(cloudEligible,String(script).replace(/^\//,''))&&Number(homeMaxRam)<cloudPreferredBelowHomeRam&&Array.isArray(cloudHosts)&&cloudHosts.length>0;
+}
 /** cloud-run hosts reachable from home (purchased servers connect to home). */
 export function cloudRunHosts(ns){try{return ns.scan('home').filter(h=>h.startsWith(cloudHostPrefix));}catch{return [];}}
 /** Shared data files: tasks/*.json|txt and root *.json|txt. Temp/ holds per-run helper scripts and results, which are

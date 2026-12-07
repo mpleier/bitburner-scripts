@@ -406,10 +406,12 @@ export async function main(ns) {
 
         // ASYNCHRONOUS HELPERS
         // Standalone managers are supervised; one-shot tools retain their original lifecycle.
+        // Supervisors and the Remote API agent belong on home: a daemon on a cloud server (cloud-run.js) would start
+        // a second copy beside the cloud managers whenever the home copy was briefly down (e.g. during an install).
         asynchronousHelpers = [
-            { name: "bootstrap-start.js", shouldRun: () => reqRam(128), shouldTail: false },
-            { name: "autopilot.js", shouldRun: () => reqRam(128), shouldTail: false }, // Top-level supervisor; restarts after crashes/resets.
-            { name: "remote-api-agent.js", shouldRun: () => reqRam(32), shouldTail: false }, // Keeps the local Remote API mailbox worker alive across resets.
+            { name: "bootstrap-start.js", shouldRun: () => daemonHost === 'home' && reqRam(128), shouldTail: false },
+            { name: "autopilot.js", shouldRun: () => daemonHost === 'home' && reqRam(128), shouldTail: false }, // Top-level supervisor; restarts after crashes/resets.
+            { name: "remote-api-agent.js", shouldRun: () => daemonHost === 'home' && reqRam(32), shouldTail: false }, // Keeps the local Remote API mailbox worker alive across resets.
             { name: "stats.js", shouldRun: () => reqRam(64), shouldTail: false }, // Adds stats not usually in the HUD (nice to have)
             { name: "darknet-manager.js", shouldRun: () => reqRam(64), shouldTail: false },
             { name: "health-manager.js", shouldRun: () => reqRam(32) && 4 in dictSourceFiles, shouldTail: false },

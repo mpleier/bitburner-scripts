@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunScript,cloudEligible,cloudRunHosts,cloudSeedFiles} from '../cloud-run-policy.js';
+import {cloudDataFile,importClosure,chooseCloudHost,cloudPurchaseRam,cloudPullFiles,cloudPushFiles,cloudRunScript,cloudEligible,cloudRunHosts,cloudSeedFiles,cloudPreferred} from '../cloud-run-policy.js';
 import {main as cloudRun} from '../cloud-run.js';
 import {main as cloudSync} from '../cloud-sync.js';
 
@@ -135,4 +135,15 @@ test('script-presence checks across the scripts include cloud-run hosts; home-RA
 test('a launch seeds data files the host lacks or holds older, never over a newer cloud write', () => {
  const home={'tasks/daemon-readiness.json':100,'reserve.txt':300,'tasks/new.json':50,'helpers.js':999},host={'tasks/daemon-readiness.json':200,'reserve.txt':250};
  assert.deepEqual(cloudSeedFiles(Object.keys(home),{exists:f=>f in host,homeMtime:f=>home[f],hostMtime:f=>host[f]}).sort(),['reserve.txt','tasks/new.json']);
+});
+test('a small home with a cloud server sends eligible managers to the cloud even when they fit', () => {
+ assert.equal(cloudPreferred('spend-hacknet-hashes.js',{homeMaxRam:128,cloudHosts:['cloud-run']}),true);
+ assert.equal(cloudPreferred('/daemon.js',{homeMaxRam:128,cloudHosts:['cloud-run']}),true);
+ assert.equal(cloudPreferred('spend-hacknet-hashes.js',{homeMaxRam:128,cloudHosts:[]}),false,'no cloud server yet');
+ assert.equal(cloudPreferred('spend-hacknet-hashes.js',{homeMaxRam:1024,cloudHosts:['cloud-run']}),false,'big home');
+ assert.equal(cloudPreferred('ascend.js',{homeMaxRam:128,cloudHosts:['cloud-run']}),false,'not eligible');
+ const a=readFileSync(new URL('../autopilot.js',import.meta.url),'utf8');
+ assert.match(a,/if\(!\(required>0\)\|\|preferCloud\|\|!reclaimHomeRam\(ns,needed\)\)/);
+ const d=readFileSync(new URL('../daemon.js',import.meta.url),'utf8');
+ for(const n of ['bootstrap-start.js','autopilot.js','remote-api-agent.js'])assert.match(d,new RegExp(`name: "${n.replace('.','\\.')}", shouldRun: \\(\\) => daemonHost === 'home' && reqRam`),n);
 });

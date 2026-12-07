@@ -32,7 +32,7 @@ import { casinoWindfallState, recordCasinoWindfall } from './casino-augmentation
 import { readSleeveMemoryPriority } from './sleeve-memory-priority-policy.js';
 import { ensureStanekFirst } from './stanek-first-policy.js';
 import { isScriptPaused } from './automation-control.js';
-import { cloudEligible, cloudRunFile } from './cloud-run-policy.js';
+import { cloudEligible, cloudRunFile, cloudPreferred, cloudRunHosts } from './cloud-run-policy.js';
 import { gangCreationResetHold, observeKarmaRate, planGangHost, gangHostPreferences } from './faction-policy.js';
 import { planBitNodePriority,rankOptionalBitNodes,recordBitNodeRun,bitNodeHistoryFile,restrictedBitNodeRun } from './bitnode-priority.js';
 import { activityBusy, ramReserveFile, activityGuard } from './activity-coordination.js';
@@ -2383,10 +2383,11 @@ export async function main(ns) {
         const critical=completionManager||['bootstrap-start.js','reliability-manager.js','casino.js','faction-manager.js','ascend.js'].includes(baseScriptName.replace(/^\//,''));
         const headroom=critical?Math.min(16,homeRamReserve(ns)):homeRamReserve(ns);
         const needed=launchRamNeeded(baseScriptName,args,required,headroom,coreStartupReservation(ns,baseScriptName));
+        const preferCloud=required>0&&cloudPreferred(baseScriptName,{homeMaxRam:ns.getServerMaxRam('home'),cloudHosts:cloudRunHosts(ns)});
         if(critical&&required>0)reclaimStartupHelpers(ns,needed);
         if(required>0&&baseScriptName.replace(/^\//,'')==='ascend.js')reclaimForInstall(ns,needed);
         if(required>0&&killsAllScripts(baseScriptName,args))clearHomeForKillAll(ns,needed);
-        if(!(required>0)||!reclaimHomeRam(ns,needed)){
+        if(!(required>0)||preferCloud||!reclaimHomeRam(ns,needed)){
             // Home cannot hold it (e.g. the BN1 128 GB challenge): run a cloud-eligible script on a cloud server.
             const scriptName=baseScriptName.replace(/^\//,''),runnerRam=ns.getScriptRam(cloudRunFile,'home');
             if(required>0&&Object.hasOwn(cloudEligible,scriptName)&&runnerRam>0&&reclaimHomeRam(ns,runnerRam+4)){

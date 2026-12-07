@@ -34,7 +34,7 @@ test('a kill-all casino stops other home scripts, largest first, only until it f
 
 test('autopilot clears room before launching a kill-all casino', () => {
  const a = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
- assert.match(a, /if\(required>0&&killsAllScripts\(baseScriptName,args\)\)clearHomeForKillAll\(ns,needed\);\n\s*if\(!\(required>0\)\|\|!reclaimHomeRam\(ns,needed\)\)/);
+ assert.match(a, /if\(required>0&&killsAllScripts\(baseScriptName,args\)\)clearHomeForKillAll\(ns,needed\);\n\s*if\(!\(required>0\)\|\|preferCloud\|\|!reclaimHomeRam\(ns,needed\)\)/);
 });
 
 test('the one-thread hacking fallback needs only its own RAM', () => {

@@ -1,7 +1,7 @@
 // Import-free module registry and command validation shared with the local listener.
 export const commandFile = 'remote-control/request.json';
 export const heartbeatFile = 'remote-control/heartbeat.json';
-export const commandPolicyVersion = 33;
+export const commandPolicyVersion = 34;
 export const resultFile = id => 'remote-control/results/' + id + '.json';
 // Authoritative module metadata lives beside import-free command validation so the local
 // listener can hot-reload both together without stale dependency caches.
@@ -44,11 +44,17 @@ export const moduleManifest=Object.freeze([
 export const managedScripts=moduleManifest.filter(m=>m.remoteControl).map(m=>m.script);
 export const diagnosticScripts=moduleManifest.filter(m=>m.diagnostic).map(m=>m.script);
 const queries = new Set(['getPlayer','getMoneySources','getResetInfo','ps','scan','getServer','getScriptRam','cloud.getServerNames','getPurchasedServers','ls','read','singularity.getCurrentWork','singularity.getOwnedAugmentations','corporation.hasCorporation','corporation.getCorporation','corporation.getDivision','corporation.getOffice','corporation.getWarehouse','corporation.getProduct','corporation.getInvestmentOffer','corporation.getMaterial','sleeve.getNumSleeves','sleeve.getSleeve','gang.inGang','gang.getGangInformation','gang.getMemberNames','gang.getAllGangInformation','gang.getMemberInformation','gang.getAscensionResult','gang.getTaskStats','gang.getBonusTime','bladeburner.inBladeburner','bladeburner.getCurrentAction','bladeburner.getRank','bladeburner.getCity','bladeburner.getStamina','bladeburner.getTeamSize','bladeburner.getBonusTime','bladeburner.getSkillNames','bladeburner.getSkillLevel','bladeburner.getSkillPoints','bladeburner.getBlackOpNames','bladeburner.getBlackOpRank','bladeburner.getActionCountRemaining','bladeburner.getActionCurrentLevel','bladeburner.getActionMaxLevel','bladeburner.getActionEstimatedSuccessChance','bladeburner.getActionTime','bladeburner.getActionRepGain','bladeburner.getActionSuccesses','bladeburner.getCityChaos','bladeburner.getCityEstimatedPopulation','dnet.connectToSession','scp','exec']);
+/** Run by the local listener itself through the Remote API's file calls, not by the in-game worker, so they work when
+ *  home has no RAM for the worker's jobs. Same flag as automation-control.js pauseFile (a bare 'true' is authoritative). */
+export const listenerMethods=Object.freeze(['pause','resume']);
+export const pauseFlagFile=script=>'remote-control/paused/'+String(script).split('/').pop()+'.txt';
 export function validateCommand(command, now = Date.now()) {
  if (!command || !/^[a-zA-Z0-9_-]{1,80}$/.test(command.id || '')) throw new Error('Invalid command ID');
  if (!Number.isFinite(command.expiresAt) || command.expiresAt <= now) throw new Error('Command expired');
  if (!Array.isArray(command.args) || command.args.length > 100) throw new Error('Invalid arguments');
- if (['start','stop'].includes(command.method)) {
+ if(listenerMethods.includes(command.method)){
+  if(command.args.length!==1||!diagnosticScripts.includes(command.args[0]))throw new Error('Choose one managed script to pause or resume');
+ } else if (['start','stop'].includes(command.method)) {
   if (command.args.length !== 1 || !managedScripts.includes(command.args[0])) throw new Error('Choose a managed project script; custom arguments are not supported');
  } else if(command.method==='automation.bladeburnerSnapshotPreflight'){
   if(command.args.length)throw Error('Snapshot preflight takes no arguments');

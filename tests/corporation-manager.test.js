@@ -203,7 +203,8 @@ test('real hash worker reserves a research target the pool can hold before the b
  goal=JSON.parse(partial.files['tasks/corporation-hash-goal.json']).milestone;
  assert.equal(goal.purchases,3);assert.equal(goal.gap,3000);assert.equal(goal.totalHashes,600);
  const tiny=await cycle({cash:100e9,wallet:1e12,researchPoints:0,researchCost:5000,hashes:150,hashCapacity:150,hashCosts:{[target]:200}});
- assert.equal(JSON.parse(tiny.files['tasks/corporation-hash-goal.json']).milestone,null);
+ const tinyGoal=JSON.parse(tiny.files['tasks/corporation-hash-goal.json']);assert.equal(tinyGoal.milestone,null);assert.equal(tinyGoal.capacityNeed,200);
+ assert.equal(JSON.parse(full.files['tasks/corporation-hash-goal.json']).capacityNeed,null);
 });
 test('real hash worker can complete a foundation funding gap above its old emergency threshold',async()=>{
  const target='Sell for Corporation Funds';

@@ -32,12 +32,12 @@ test('empty Hacknet mode honors current node, overrides and disabled servers',()
  assert.equal(hacknetServerMode({currentNode:9},{hashCapacity:0}),false);
 });
 
-function fixture({nodes=[],servers=false,money=1e6,costs={},reserve=0,paused=false}={}){
+function fixture({nodes=[],servers=false,money=1e6,costs={},reserve=0,paused=false,files={},capacity=0}={}){
  const bought=[],api={numNodes:()=>nodes.length,getNodeStats:i=>nodes[i],maxNumNodes:()=>20,
- getPurchaseNodeCost:()=>costs.node??1000,getLevelUpgradeCost:()=>costs.level??Infinity,getRamUpgradeCost:()=>costs.ram??Infinity,getCoreUpgradeCost:()=>costs.cores??Infinity,
+ getPurchaseNodeCost:()=>costs.node??1000,getLevelUpgradeCost:()=>costs.level??Infinity,getRamUpgradeCost:()=>costs.ram??Infinity,getCoreUpgradeCost:()=>costs.cores??Infinity,getCacheUpgradeCost:i=>costs.cache?.[i]??Infinity,hashCapacity:()=>capacity,upgradeCache:i=>{bought.push('cache:'+i);return true;},
  purchaseNode:()=>{bought.push('node');return 0;},upgradeLevel:()=>{bought.push('level');return true;},upgradeRam:()=>{bought.push('ram');return true;},upgradeCore:()=>{bought.push('cores');return true;}};
  const ns={hacknet:api,getResetInfo:()=>({currentNode:servers?9:1}),getPlayer:()=>({money,mults:{hacknet_node_money:1}}),getScriptName:()=> 'hacknet-upgrade-manager.js',
- read:f=>f==='reserve.txt'?String(reserve):f.includes('paused/')&&paused?'true':'',print:()=>{}};
+ read:f=>f==='reserve.txt'?String(reserve):f.includes('paused/')&&paused?'true':files[f]??'',print:()=>{}};
  return {ns,bought};
 }
 
@@ -50,6 +50,17 @@ test('first node uses its actual starting production rather than unlimited ROI',
 test('upgrade selection can buy an affordable alternative instead of stopping at the best ratio',()=>{
  const m=fixture({nodes:[{level:1,ram:1,cores:1,hashCapacity:0}],costs:{level:100,ram:1,cores:Infinity,node:Infinity}});
  assert.equal(upgradeHacknet(m.ns,10,1000,{}),1);assert.deepEqual(m.bought,['ram']);
+});
+
+test('corporation research waiting on hash capacity puts the cheapest cache upgrade ahead of production',()=>{
+ const goal=need=>({'tasks/corporation-hash-goal.json':JSON.stringify({schemaVersion:2,at:Date.now(),priority:true,milestone:null,capacityNeed:need})});
+ const nodes=[{level:1,ram:1,cores:1,hashCapacity:64},{level:1,ram:1,cores:1,hashCapacity:64}];
+ const waiting=fixture({servers:true,nodes,capacity:768,files:goal(1000),costs:{level:1,ram:Infinity,node:Infinity,cache:[500,300]}});
+ assert.equal(upgradeHacknet(waiting.ns,1e6,1e9,{}),300);assert.deepEqual(waiting.bought,['cache:1']);
+ const held=fixture({servers:true,nodes,capacity:1024,files:goal(1000),costs:{level:1,ram:Infinity,node:Infinity,cache:[500,300]}});
+ assert.equal(upgradeHacknet(held.ns,1e6,1e9,{}),1);assert.deepEqual(held.bought,['level']);
+ const none=fixture({servers:true,nodes,capacity:768,costs:{level:1,ram:Infinity,node:Infinity,cache:[500,300]}});
+ assert.equal(upgradeHacknet(none.ns,1e6,1e9,{}),1);assert.deepEqual(none.bought,['level']);
 });
 
 test('upgrade purchases preserve global reserves and pause controls',()=>{

@@ -530,6 +530,9 @@ export async function main(ns) {
     // pool's capacity could never fill and would block every other hash use; one that only exceeds the current balance
     // is what lets the balance build at all. Requiring the balance to cover it already meant a --liquidate spender sold
     // each hash for money as it arrived, so the balance never reached even one research purchase.
+    // When not even one purchase fits, publish its price as capacityNeed: hacknet-upgrade-manager.js then puts cache
+    // upgrades ahead of production until the pool can hold it.
+    let hashCapacityNeed=null;
     if(!hashMilestone&&research.length){
       const r=research[0],gap=Math.max(1,r.cost-r.points),needed=Math.min(16,Math.ceil(gap/1000));
       const capacity=Math.max(available,Number((()=>{try{return ns.hacknet.hashCapacity();}catch{return 0;}})())||0);
@@ -539,13 +542,15 @@ export async function main(ns) {
         hashMilestone={action:'Exchange for Corporation Research',label:r.division+': '+r.name,gap:Math.min(gap,purchases*1000),reward:1000,purchases,totalHashes:cost,division:r.division,research:r.name,target:r.cost,staged:true};
         break;
       }
+      const single=Number(cSafeHashCost('Exchange for Corporation Research',1));
+      if(!hashMilestone&&Number.isFinite(single)&&single>capacity)hashCapacityNeed=single;
     }
     const milestoneNote=hashMilestone?hashMilestone.action+' x'+hashMilestone.purchases+' ('+hashMilestone.totalHashes+' hashes) for '+hashMilestone.label:'none';
     if(milestoneNote!==lastHashMilestoneNote){
       lastHashMilestoneNote=milestoneNote;
       ns.print('Corporation hash milestone: '+milestoneNote+' | funding '+(liveFunding?liveFunding.label:'none')+' gap '+(liveFunding?Math.round(liveFunding.cashGap):0)+' | pool '+Math.round(available)+' hashes, budget '+hashBudget);
     }
-    await ns.write('tasks/corporation-hash-goal.json',JSON.stringify({schemaVersion:2,at:Date.now(),ownerPid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,priority:growthPriority,milestone:hashMilestone}),'w');
+    await ns.write('tasks/corporation-hash-goal.json',JSON.stringify({schemaVersion:2,at:Date.now(),ownerPid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,priority:growthPriority,milestone:hashMilestone,capacityNeed:hashCapacityNeed}),'w');
     if(!canManage())return null;
     const targets=hashMilestone?[hashMilestone.action,...HASH_SPEND_PLAN.filter(a=>a!==hashMilestone.action)]:HASH_SPEND_PLAN;
     for (let n = 0; n < targets.length; n++) {

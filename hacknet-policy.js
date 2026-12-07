@@ -1,3 +1,12 @@
+/** Hash capacity the corporation manager is waiting on for its next research purchase, from a fresh
+ *  tasks/corporation-hash-goal.json (written each manager cycle); 0 when there is none. */
+export function corporationHashCapacityNeed(read,reset,now=Date.now()) {
+ let goal;try{goal=JSON.parse(read('tasks/corporation-hash-goal.json'));}catch{return 0;}
+ const need=Number(goal?.capacityNeed);
+ return goal?.schemaVersion===2&&goal.priority===true&&goal.nodeReset===reset?.lastNodeReset&&goal.augReset===reset?.lastAugReset&&
+  Number.isFinite(goal.at)&&goal.at<=now&&now-goal.at<=120000&&Number.isFinite(need)&&need>0?need:0;
+}
+
 export function hacknetTierEligible(candidate,money) {
  if(!(candidate.cost>0)||!(candidate.payoff>=0)||!Number.isFinite(candidate.cost+candidate.payoff+money))return false;
  return candidate.payoff<=3600||candidate.payoff<=14400&&candidate.cost<=money*.1||

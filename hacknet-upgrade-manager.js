@@ -2,7 +2,7 @@ import {readRankHashUpgradeContext,rankHashUpgradeValue} from './bladeburner-ran
 import { achievementActionAllowed } from './achievement-policy.js';
 import { isScriptPaused } from './automation-control.js';
 import { registerAutomation, automationHeartbeat, maintenanceRequested } from './runtime-policy.js';
-import { quoteHacknetInvestment, hacknetProduction, hacknetServerMode, hacknetOptionsError, hacknetPayoffLimit, hacknetTierEligible } from './hacknet-policy.js';
+import { quoteHacknetInvestment, hacknetProduction, hacknetServerMode, hacknetOptionsError, hacknetPayoffLimit, hacknetTierEligible, corporationHashCapacityNeed } from './hacknet-policy.js';
 import { claimSpending } from './spending-policy.js';
 import { getConfiguration, disableLogs, formatDuration, formatMoney, tryGetBitNodeMultipliers, } from './helpers.js'
 
@@ -117,6 +117,14 @@ export function upgradeHacknet(ns,maxSpend,maxPayoffTimeSeconds=3600,options={})
   add({kind:'cores',index:i,cost:ns.hacknet.getCoreUpgradeCost(i,1)},hacknetProduction({...stats,cores:stats.cores+1},servers,multiplier)-current);
  }
  if(count<ns.hacknet.maxNumNodes())add({kind:'node',cost:ns.hacknet.getPurchaseNodeCost()},hacknetProduction({level:1,ram:1,cores:1,ramUsed:0},servers,multiplier));
+ // Corporation research waits on one hash purchase larger than the whole pool (corporation-manager.js capacityNeed).
+ // Production upgrades cannot help it, so cache upgrades go first, cheapest first, until the pool can hold it.
+ const capacityNeed=servers?corporationHashCapacityNeed(f=>ns.read(f),reset):0;
+ if(capacityNeed>0&&capacityNeed>ns.hacknet.hashCapacity())for(let i=0;i<count;i++){
+  const cost=ns.hacknet.getCacheUpgradeCost(i,1);
+  if(Number.isFinite(cost)&&cost>0)candidates.push({kind:'cache',index:i,cost,payoff:0,gain:0,capacity:true});
+ }
+ const capacityFirst=(a,b)=>Number(!!b.capacity)-Number(!!a.capacity)||(a.capacity&&b.capacity?a.cost-b.cost:0);
  let payoffLimit=maxPayoffTimeSeconds,isCashBottleneck=false;
  if(!options['disable-adaptive-spending']) {
   let plan;try{plan=JSON.parse(ns.read('tasks/spending-plan.json'));}catch{}
@@ -126,27 +134,27 @@ export function upgradeHacknet(ns,maxSpend,maxPayoffTimeSeconds=3600,options={})
  }
  if(maxOut){payoffLimit=Infinity;isCashBottleneck=false;}
  const useful=candidates.filter(c=>(maxOut||c.payoff<=payoffLimit)&&(maxOut||!options['adaptive-tiers']||hacknetTierEligible(c,ns.getPlayer().money)))
-  .sort((a,b)=>(maxOut?(Number(b.kind==='node')-Number(a.kind==='node')):0)||a.payoff-b.payoff);
+  .sort((a,b)=>capacityFirst(a,b)||(maxOut?(Number(b.kind==='node')-Number(a.kind==='node')):0)||a.payoff-b.payoff);
  const affordable=useful.filter(c=>c.cost<=funds);
  // Preserve financial eligibility and wallet limits; rank value only orders eligible upgrades.
  const rankContext=!maxOut&&servers&&!isCashBottleneck?readRankHashUpgradeContext(ns):null;
  if(rankContext){
   for(const c of affordable)c.rankValue=rankHashUpgradeValue(c,rankContext);
-  affordable.sort((a,b)=>(b.rankValue?.secondsSavedPerDollar??0)-(a.rankValue?.secondsSavedPerDollar??0)||a.payoff-b.payoff);
+  affordable.sort((a,b)=>capacityFirst(a,b)||(b.rankValue?.secondsSavedPerDollar??0)-(a.rankValue?.secondsSavedPerDollar??0)||a.payoff-b.payoff);
  }
  let best=affordable[0];
  if(!best){setStatus(ns,useful.length?'Hacknet waiting for funds or spending limit.':`No production upgrades meet the ${formatDuration(payoffLimit*1000)} payoff limit${isCashBottleneck?' (cash bottleneck)':''}.`);return options['adaptive-tiers']&&options.productionMultiplier!==0?0:useful.some(c=>c.cost<=maxSpend)?0:false;}
  // Check a bounded set: a reserved wallet can reject the best ratio while a smaller upgrade fits.
  best=null;
  for(const candidate of affordable.slice(0,8)){
-  const price=candidate.kind==='node'?ns.hacknet.getPurchaseNodeCost():candidate.kind==='level'?ns.hacknet.getLevelUpgradeCost(candidate.index,1):candidate.kind==='ram'?ns.hacknet.getRamUpgradeCost(candidate.index,1):ns.hacknet.getCoreUpgradeCost(candidate.index,1);
+  const price=candidate.kind==='cache'?ns.hacknet.getCacheUpgradeCost(candidate.index,1):candidate.kind==='node'?ns.hacknet.getPurchaseNodeCost():candidate.kind==='level'?ns.hacknet.getLevelUpgradeCost(candidate.index,1):candidate.kind==='ram'?ns.hacknet.getRamUpgradeCost(candidate.index,1):ns.hacknet.getCoreUpgradeCost(candidate.index,1);
   if(price!==candidate.cost)continue;
   let investment=null;
-  if(achievementActionAllowed(ns,'hacknetMoney')&&(!servers||achievementActionAllowed(ns,'hashSpending')))investment=quoteHacknetInvestment(ns,candidate);
+  if(!candidate.capacity&&achievementActionAllowed(ns,'hacknetMoney')&&(!servers||achievementActionAllowed(ns,'hashSpending')))investment=quoteHacknetInvestment(ns,candidate);
   if(claimSpending(ns,'hacknet',candidate.cost,investment)){best=candidate;break;}
  }
  if(!best)return 0;
- const success=best.kind==='node'?ns.hacknet.purchaseNode()>=0:best.kind==='level'?ns.hacknet.upgradeLevel(best.index,1):best.kind==='ram'?ns.hacknet.upgradeRam(best.index,1):ns.hacknet.upgradeCore(best.index,1);
+ const success=best.kind==='cache'?ns.hacknet.upgradeCache(best.index,1):best.kind==='node'?ns.hacknet.purchaseNode()>=0:best.kind==='level'?ns.hacknet.upgradeLevel(best.index,1):best.kind==='ram'?ns.hacknet.upgradeRam(best.index,1):ns.hacknet.upgradeCore(best.index,1);
  const message=success?`Purchased Hacknet ${best.kind} for ${formatMoney(best.cost)}; payoff ${formatDuration(best.payoff*1000)}${best.rankValue?`; next rank exchange ~${best.rankValue.secondsSaved.toFixed(2)}s sooner (production estimate)`:""}`:'Hacknet purchase failed; will recheck costs and funds.';
  setStatus(ns,message);if(success&&options.toast)ns.toast(message,'success');
  return success?best.cost:0;

@@ -21,3 +21,10 @@ test('dev mode is documented as temporary', () => {
  const src = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8');
  assert.match(src, /TEMPORARY, for developing the corporation scripts/);
 });
+
+test('dev mode cannot create a corporation where the game disables it (BN8: CorporationSoftcap 0)', () => {
+ const bn8={CorporationValuation:0,CorporationSoftcap:0};
+ assert.equal(corporationWorthCreating(bn8,{devMode:true}),false);
+ assert.equal(corporationControllerReady({node:8,sourceFiles:{3:3},money:500e9,multipliers:bn8,devMode:true}),false);
+ assert.equal(corporationWorthCreating({CorporationValuation:0.4,CorporationSoftcap:0.9},{devMode:true}),true);
+});

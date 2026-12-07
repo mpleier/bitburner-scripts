@@ -11,6 +11,10 @@ export const automaticManagerScripts=moduleManifest.filter(m=>m.launchOrder).sor
  *  CorporationSoftcap - 0.15). BN13 (0.001 and 0.4) gives a thousandth of the valuation and dividends^0.25: its
  *  corporation earned $29k/s profit and returned nothing usable for the $150b it cost. Unknown multipliers allow it. */
 export function corporationWorthCreating(multipliers, {devMode = false} = {}) {
+  // The game disables corporations when CorporationSoftcap < 0.15 (BN8 sets it to 0; Locations/ui/SpecialLocation.tsx).
+  // Dev mode cannot override that: in BN8 it kept liquidating stocks for a $150b corporation that cannot exist.
+  const softcap = Number(multipliers?.CorporationSoftcap);
+  if (Number.isFinite(softcap) && softcap < 0.15) return false;
   // TEMPORARY development override (autopilot --corporation-dev-mode); see TEMPORARY-SETTINGS.md.
   if (devMode === true) return true;
   const valuation = Number(multipliers?.CorporationValuation);

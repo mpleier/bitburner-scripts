@@ -2388,7 +2388,8 @@ export async function main(ns) {
     /** @param {NS} ns **/
     async function updateStockPositions(ns) {
         if (!haveTixApi) return; // No point in attempting anything here if the user doesn't have stock market access yet.
-        const signal=readStockManipulationSnapshot(ns.read('/Temp/stock-probabilities.txt'),resetInfo,ns.ps('home'),Object.values(serverStockSymbols));
+        // stockmaster may run beside the daemon on a cloud host (cloud-run.js), not only on home.
+        const signal=readStockManipulationSnapshot(ns.read('/Temp/stock-probabilities.txt'),resetInfo,[...ns.ps('home'),...(daemonHost!=='home'?ns.ps(daemonHost):[])],Object.values(serverStockSymbols));
         await ns.write('tasks/stock-manipulation-status.json',JSON.stringify({at:Date.now(),pid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,reason:signal.reason}),'w');
         if(!signal.positions){
             failedStockUpdates++;

@@ -55,6 +55,7 @@ test('home data changes go out, except files just pulled from the cloud copy', (
 test('the daemon runs on whatever host it starts on and keeps helper room there', () => {
  const d=readFileSync(new URL('../daemon.js',import.meta.url),'utf8');
  assert.match(d,/daemonHost = ns\.getHostname\(\);/);
+ assert.match(d,/readStockManipulationSnapshot\([^\n]*\[\.\.\.ns\.ps\('home'\),\.\.\.\(daemonHost!=='home'\?ns\.ps\(daemonHost\):\[\]\)\]/);
  assert.match(d,/this\.name===daemonHost&&daemonHost!=='home'\)maxRam=Math\.max\(0,maxRam-cloudDaemonReserveRam\)/);
 });
 

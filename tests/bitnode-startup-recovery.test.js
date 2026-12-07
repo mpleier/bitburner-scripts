@@ -78,3 +78,12 @@ test('autopilot restores the recovery controller before casino early returns aft
  assert.ok(guard>s.indexOf('if (!startUpRan) startUpRan = await startUp(ns);'));
  assert.ok(guard<s.indexOf('keepRunning = await mainLoop(ns);'));
 });
+test('an install short of home RAM stops bootstrap-start.js, which ascend stops and restarts anyway', async () => {
+ const {reclaimForInstall}=await import('../core-startup-policy.js');
+ const mk=used=>{const procs=[{filename:'bootstrap-start.js',pid:3,ram:11.3},{filename:'autopilot.js',pid:7,ram:67.6},{filename:'remote-api-agent.js',pid:1,ram:15.5}];
+  return {procs,ns:{pid:7,getServerMaxRam:()=>128,getServerUsedRam:()=>used+procs.reduce((t,p)=>t+p.ram,0),ps:()=>procs.map(p=>({...p})),kill:pid=>{const i=procs.findIndex(p=>p.pid===pid);if(i>=0)procs.splice(i,1);}}};};
+ const short=mk(0);assert.equal(reclaimForInstall(short.ns,42.3),true);assert.deepEqual(short.procs.map(p=>p.filename),['autopilot.js','remote-api-agent.js']);
+ const roomy=mk(-20);assert.equal(reclaimForInstall(roomy.ns,42.3),true);assert.equal(roomy.procs.length,3,'nothing stopped when it already fits');
+ const src=readFileSync(new URL('../autopilot.js',import.meta.url),'utf8');
+ assert.match(src,/if\(required>0&&baseScriptName\.replace\(\/\^\\\/\/,''\)==='ascend\.js'\)reclaimForInstall\(ns,needed\);/);
+});

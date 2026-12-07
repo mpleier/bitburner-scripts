@@ -42,6 +42,15 @@ export function clearHomeForKillAll(ns,required) {
 }
 
 /** Only disposable non-focus helpers may yield to core initialization or seed funding. */
+/** ascend.js stops every home script except the Remote API agent as its first step and starts bootstrap-start.js after
+ *  the install, so stopping bootstrap-start.js early costs nothing. On a small home (the BN1 128 GB challenge) its
+ *  11 GB is what the install was short of, and the install retried every few seconds without starting. */
+export function reclaimForInstall(ns,required) {
+ const free=()=>ns.getServerMaxRam('home')-ns.getServerUsedRam('home');
+ if(!Number.isFinite(required)||required<=0||required>ns.getServerMaxRam('home'))return false;
+ if(free()<required)for(const p of ns.ps('home'))if(p.filename.replace(/^\//,'')==='bootstrap-start.js'&&p.pid!==ns.pid)ns.kill(p.pid);
+ return free()>=required;
+}
 export function reclaimStartupHelpers(ns,required) {
  const free=()=>ns.getServerMaxRam('home')-ns.getServerUsedRam('home');
  if(!Number.isFinite(required)||required<=0||required>ns.getServerMaxRam('home'))return false;

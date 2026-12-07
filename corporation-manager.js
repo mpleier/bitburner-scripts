@@ -9,7 +9,7 @@ import {achievementActionAllowed} from './achievement-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
 import { divisionBoostGain,expansionGain,corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,secondaryDivisionSavings,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
-import { investmentGrowthBank,investmentQuietHold, researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
+import { investmentGrowthBank,investmentQuietHold, researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, growthShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
 /** Standalone corporation controller: recipe-based supply, research, products,
@@ -23,8 +23,8 @@ export async function main(ns) {
     if (isScriptPaused(ns, ns.getScriptName())) return;
     if (ns.ps("home").some(process => process.filename === ns.getScriptName() && process.pid !== ns.pid)) return;
   const options = typeof ns.flags === 'function' ? ns.flags([
-    ['development-speed',true], ['investment-min-ownership',0.1], ['min-ownership', 0.5], ['expand-all-industries', false], ['manage-shares', true], ['bribe-factions', true],
-  ]) : { 'development-speed':true, 'investment-min-ownership':0.1, 'min-ownership': 0.5, 'expand-all-industries': false, 'manage-shares': true, 'bribe-factions': true };
+    ['development-speed',true], ['investment-min-ownership',0.1], ['min-ownership', 0.5], ['expand-all-industries', false], ['manage-shares', true], ['bribe-factions', true], ['issue-min-ownership', 0.05],
+  ]) : { 'development-speed':true, 'investment-min-ownership':0.1, 'min-ownership': 0.5, 'expand-all-industries': false, 'manage-shares': true, 'bribe-factions': true, 'issue-min-ownership': 0.05 };
   const minOwnership = Number(options['min-ownership']);
   if (!(minOwnership > 0 && minOwnership <= 1)) { ns.tprint('min-ownership must be greater than zero and at most one.'); return; }
   const investmentMinOwnership=Number(options['investment-min-ownership']??0.1);
@@ -1186,6 +1186,11 @@ export async function main(ns) {
     if (!info?.public) return;
     const issue = rescueShareIssue(info, reserve, minOwnership);
     if (issue > 0) { attempt('Issue emergency operating capital', () => c.issueNewShares(issue)); return; }
+    // Growth capital whenever an issue is allowed; buybacks below restore ownership from spare player cash.
+    const growthIssue=recovering?0:growthShareIssue(info,{minOwnership:Number(options['issue-min-ownership']),growth:!!(options['development-speed']||growthPhase?.active)});
+    if(growthIssue>0){const before=funds();if(attempt('Issue shares for growth capital',()=>c.issueNewShares(growthIssue))){
+      growthBank=investmentGrowthBank({bank:growthBank,raised:Math.max(0,funds()-before),free:Math.max(0,funds()-reserve)});
+      ns.print(`Issued ${growthIssue} shares for growth capital: +$${Math.round(Math.max(0,funds()-before))}.`);}return;}
     const wallet = Number(ns.getPlayer().money) || 0;
     const playerReserve = Math.max(0, Number(ns.read('reserve.txt')) || 0);
     const cap=Math.max(0,Math.min(1e12,Math.floor(info.numShares-info.totalShares*minOwnership),Math.floor(info.totalShares*.01),Math.floor(info.numShares)-1));
@@ -1195,8 +1200,11 @@ export async function main(ns) {
     if(pill?.active&&!liquidityDecision.augmentation)liquidityDecision={...liquidityDecision,targetCash:wallet,reason:'Preserve ownership until a complete Red Pill funding gap fits the share-sale cap'};
     const sale = shareSale(info, wallet, playerReserve, minOwnership,liquidityDecision.targetCash);
     if (sale > 0) {if(attempt('Sell shares for player liquidity',()=>c.sellShares(sale))){lastShareSaleAt=Date.now();liquidityDecision={...liquidityDecision,at:lastShareSaleAt,shares:sale,estimatedProceeds:estimateShareProceeds(info,sale)};}return;}
-    const buyback = options['development-speed'] || recovering || playerCashBottleneck() || Date.now()-lastShareSaleAt<60*60000 ? 0 : shareBuyback(info, wallet, playerReserve, minOwnership);
-    if (buyback > 0 && claimSpending(ns,'corporation',buyback*info.sharePrice*1.25)) attempt('Recover public share ownership', () => c.buyBackShares(buyback));
+    // Development speed no longer blocks buybacks: paired with growth issues they move spare player cash into the
+    // corporation at market price while keeping ownership. The shared spending budget still bounds each purchase.
+    let buyback = recovering || playerCashBottleneck() || Date.now()-lastShareSaleAt<60*60000 ? 0 : shareBuyback(info, wallet, playerReserve, minOwnership);
+    while (buyback >= 1e5 && !claimSpending(ns,'corporation',buyback*info.sharePrice*1.25)) buyback = Math.floor(buyback/4);
+    if (buyback >= 1e5) attempt('Recover public share ownership', () => c.buyBackShares(buyback));
   };
   let lastExpansion = 0, lastBribe = 0;
   const expandIndustries = () => {

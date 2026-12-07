@@ -100,10 +100,21 @@ export function shareSale(info,wallet,playerReserve,minOwnership=0.5,targetCash=
  let low=1,high=cap;while(low<high){const mid=Math.floor((low+high)/2);if(estimateShareProceeds(info,mid)>=gap)high=mid;else low=mid+1;}
  return low;
 }
+/** Growth capital from public equity: the largest issue allowed (20% of total shares, multiples of 10M, off cooldown;
+ *  src/Corporation/helpers.ts issueNewSharesFailureReason) that keeps ownership at or above minOwnership. Proceeds are
+ *  the average of the old and new share price (Actions.ts issueNewShares); buybacks restore ownership from player cash. */
+export function growthShareIssue(info,{minOwnership=0.05,growth=true}={}){
+ if(!growth||!info?.public||!(Number(info.issueNewSharesCooldown)<=0)||![info.totalShares,info.numShares,minOwnership].every(Number.isFinite)||!(info.totalShares>0)||!(minOwnership>0&&minOwnership<1))return 0;
+ const units=n=>Math.floor(n/10e6)*10e6;
+ const max=units(Math.round(info.totalShares*.2)),floor=units(info.numShares/minOwnership-info.totalShares);
+ return Math.max(0,Math.min(max,floor));
+}
 export function shareBuyback(info,wallet,playerReserve,minOwnership=0.5) {
  if(![wallet,playerReserve,minOwnership,info.numShares,info.totalShares,info.issuedShares].every(Number.isFinite)||wallet<0||playerReserve<0||!(minOwnership>0&&minOwnership<=1)||!(info.totalShares>0)||!info.public||!(info.sharePrice>0)||!Number.isFinite(info.sharePrice)||!(info.issuedShares>0)||info.numShares/info.totalShares>=minOwnership+0.15)return 0;
- const budget=Math.max(0,wallet-playerReserve-1e9)*.01;
- return Math.max(0,Math.min(1e6,info.issuedShares,Math.floor(budget/(info.sharePrice*1.25))));
+ // A twentieth of spare player cash per pass, at most 1% of all shares (buyback cost rises with each share), capped by
+ // the shared spending budget at purchase. It was 1% of cash and 1M shares, which restored nothing after an issue.
+ const budget=Math.max(0,wallet-playerReserve-1e9)*.05;
+ return Math.max(0,Math.min(Math.floor(info.totalShares*.01),info.issuedShares,Math.floor(budget/(info.sharePrice*1.25))));
 }
 export function recipeInputPlan(recipe,items,production,budget,cycleSeconds=10) {
  const plan=Object.entries(recipe).map(([name,coefficient])=>{

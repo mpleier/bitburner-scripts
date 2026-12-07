@@ -67,7 +67,7 @@ test('profitable corporations can fund real cash deficits while small dividend w
 test('share actions reject invalid fields and buybacks preserve liquidity',()=>{
  assert.equal(shareSale({public:true,sharePrice:NaN,numShares:1e9,totalShares:1e9},0,0),0);
  const info={public:true,sharePrice:100,numShares:500e6,totalShares:1e9,issuedShares:1e8};
- assert.equal(shareBuyback(info,1e9,0),0);assert.equal(shareBuyback(info,2e9,0),80000);
+ assert.equal(shareBuyback(info,1e9,0),0);assert.equal(shareBuyback(info,2e9,0),400000); // 5% of $1b spare at $125
 });
 
 test('dividend waiting uses source tribute exponent over the full market cycle',()=>{

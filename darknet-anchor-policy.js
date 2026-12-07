@@ -43,9 +43,12 @@ export async function anchorControlAllowed(ns){
   if(file.endsWith('.json'))try{const r=JSON.parse(raw);if(r.expiresAt>Date.now()&&ns.isRunning(r.ownerPid))return false;}catch{return false;}
  }return true;
 }
-/** Add an empty stasis slot, or replace a redundant anchor; retain the deepest and all story/stationary anchors. */
+/** Add an empty stasis slot, or replace a redundant anchor; retain the deepest and all story/stationary anchors.
+ *  The base limit is one link (+1 each for The Broken Wings, The Hammer, The Staff; src/DarkNet/effects/effects.ts).
+ *  A limit-of-1 guard used to return nothing, so most runs never placed a stasis link. With one link the single anchor
+ *  moves only to a strictly deeper, clearly better target: it is also the deepest, which multi-link layouts protect. */
 export function chooseAnchorReplacement(reports,linked,limit,passwords,now,values={}){
- if(!Number.isSafeInteger(limit)||limit<2||linked.length>limit||new Set(linked).size!==linked.length)return null;
+ if(!Number.isSafeInteger(limit)||limit<1||linked.length>limit||new Set(linked).size!==linked.length)return null;
  const fresh=reports.filter(r=>r&&r.at<=now&&now-r.at<=90000&&r.live&&r.busy===false&&typeof r.host==='string'&&Number.isFinite(r.depth)&&r.depth>=0&&Array.isArray(r.neighbours));
  const live=new Set(fresh.map(r=>r.host));
  const evidence=r=>{const v=values[r.host];return v&&v.at<=now&&now-v.at<=90000&&Number.isFinite(v.cashRate)&&v.cashRate>=0&&Number.isFinite(v.discoveryRate)&&v.discoveryRate>=0?v:null;};
@@ -61,7 +64,8 @@ export function chooseAnchorReplacement(reports,linked,limit,passwords,now,value
  }
  if(linked.some(h=>!fresh.some(r=>r.host===h)))return null;
  const anchors=fresh.filter(r=>linked.includes(r.host)),deepest=Math.max(...anchors.map(r=>r.depth));
- const donor=anchors.filter(r=>!protectedAnchor(r)&&r.depth<deepest&&r.maxRam>=32).sort((a,b)=>score(a)-score(b)||a.host.localeCompare(b.host))[0];
+ const donor=limit===1?anchors.find(r=>!protectedAnchor(r)&&target&&target.depth>r.depth):
+  anchors.filter(r=>!protectedAnchor(r)&&r.depth<deepest&&r.maxRam>=32).sort((a,b)=>score(a)-score(b)||a.host.localeCompare(b.host))[0];
  if(!donor||!target||score(target)<score(donor)+20)return null;
  const a=evidence(donor),b=evidence(target),measured=a?.cashKnown&&b?.cashKnown,delta=measured?b.cashRate-a.cashRate:null;
  if(a?.cashKnown&&a.cashRate>0&&!b?.cashKnown)return null;

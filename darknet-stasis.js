@@ -23,8 +23,11 @@ export async function main(ns) {
         const add=phase==='apply'||phase==='rollback';
         if(!add){
           if(ns.ls(self).some(f=>/\.(cache|cct)$/.test(f)||f==='STORM_SEED.exe'))throw Error('Anchor now holds unfinished rewards');
-          if(details.isStationary!==false||linkedNow.length<2||!linkedNow.includes(self)||linkedNow.includes(r.target)||!ns.ps(r.target).some(p=>p.filename==='darknet-node.js'))throw Error('Replacement no longer ready');
-          if(details.depth>=Math.max(...linkedNow.map(h=>ns.dnet.getServerDetails(h).depth)))throw Error('Deepest anchor is protected');
+          // A single link moves to a strictly deeper target (release, then apply; rollback re-links this host).
+          const single=typeof ns.dnet.getStasisLinkLimit==='function'&&ns.dnet.getStasisLinkLimit()===1;
+          if(details.isStationary!==false||(!single&&linkedNow.length<2)||!linkedNow.includes(self)||linkedNow.includes(r.target)||!ns.ps(r.target).some(p=>p.filename==='darknet-node.js'))throw Error('Replacement no longer ready');
+          if(single){if(!(ns.dnet.getServerDetails(r.target).depth>details.depth))throw Error('Single anchor moves only deeper');}
+          else if(details.depth>=Math.max(...linkedNow.map(h=>ns.dnet.getServerDetails(h).depth)))throw Error('Deepest anchor is protected');
         }
         if(add&&linkedNow.includes(self))success=true;
         else{const result=await ns.dnet.setStasisLink(add);success=!!result?.success&&ns.dnet.getStasisLinkedServers().includes(self)===add;message=String(result?.message||phase);}

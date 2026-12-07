@@ -14,7 +14,10 @@ test('a rooted native scout can prepare a replacement without a session tied to 
 });
 test('anchor ranking preserves story, deepest, busy and unobserved anchors',()=>{
  for(const patch of [{isStationary:true},{modelId:'(The Labyrinth)'},{busy:true},{caches:1},{contracts:1},{live:false},{at:now-90001}]){const r=rows();Object.assign(r[0],patch);assert.equal(chooseAnchorReplacement(r,['old','deep'],2,new Map([['new','']]),now),null);}
- assert.equal(chooseAnchorReplacement(rows(),['old','deep'],2,new Map(),now),null);assert.equal(chooseAnchorReplacement(rows(),['old'],1,new Map([['new','']]),now),null);
+ assert.equal(chooseAnchorReplacement(rows(),['old','deep'],2,new Map(),now),null);// One stasis link (the base limit): it moves to a strictly deeper, clearly better target, never shallower.
+ const single=chooseAnchorReplacement(rows(),['old'],1,new Map([['new','']]),now);assert.equal(single.action,'replace');assert.equal(single.source,'old');assert.equal(single.target,'new');
+ assert.equal(chooseAnchorReplacement(rows(),['deep'],1,new Map([['new','']]),now),null);
+ assert.equal(chooseAnchorReplacement(rows(),[],1,new Map([['new','']]),now).action,'add');
 });
 test('manager fills empty stasis slots and drives the addition through prepare and apply',()=>{
  const p=chooseAnchorReplacement(rows(),[],2,new Map([['new','']]),now);
@@ -64,4 +67,17 @@ test('actual helper prepares, releases, applies and restores anchors with native
   await stasis(ns);const receipt=JSON.parse(files.get('tasks/dnet-anchor-receipt.json'));assert.equal(receipt.phase,phase);assert.equal(receipt.success,true);
  }
  assert.equal(mutations,3);
+});
+test('with one stasis link the helper releases the only anchor for a deeper target, never a shallower one',async()=>{
+ const files=new Map();
+ const run=async(targetDepth)=>{
+  let linked=['old'];let mutations=0;
+  const r={id:'single',owner:1,nodeReset:1,augReset:2,source:'old',target:'new',sourceIdentity:anchorIdentity(row('old',2)),targetIdentity:anchorIdentity(row('new',targetDepth)),phase:'release',at:Date.now()-100,expiresAt:Date.now()+180000};
+  files.set('tasks/dnet-anchor-request.json',JSON.stringify(r));files.set('tasks/dnet-cache-context.json',JSON.stringify({nodeReset:1,augReset:2}));
+  const ns={args:['single','release'],getHostname:()=>'old',ls:()=>[],read:f=>files.get(f)||'',fileExists:()=>false,scp:async()=>true,isRunning:()=>true,hasRootAccess:()=>true,ps:()=>[{filename:'darknet-node.js'}],write:async(f,v)=>files.set(f,v),
+   dnet:{getStasisLinkLimit:()=>1,getServerDetails:h=>row(h,h==='old'?2:targetDepth),getStasisLinkedServers:()=>linked,setStasisLink:async add=>{mutations++;linked=add?[...linked,'old']:[];return {success:true};}}};
+  await stasis(ns);return {receipt:JSON.parse(files.get('tasks/dnet-anchor-receipt.json')),mutations};
+ };
+ const deeper=await run(12);assert.equal(deeper.receipt.success,true);assert.equal(deeper.mutations,1);
+ const shallower=await run(1);assert.equal(shallower.receipt.success,false);assert.equal(shallower.mutations,0);assert.match(shallower.receipt.message,/only deeper/);
 });

@@ -1213,7 +1213,7 @@ export async function main(ns) {
     // Development speed no longer blocks buybacks: paired with growth issues they move spare player cash into the
     // corporation at market price while keeping ownership. The shared spending budget still bounds each purchase.
     let buyback = recovering || playerCashBottleneck() || Date.now()-lastShareSaleAt<60*60000 ? 0 : shareBuyback(info, wallet, playerReserve, minOwnership);
-    while (buyback >= 1e5 && !claimSpending(ns,'corporation',buyback*info.sharePrice*1.25)) buyback = Math.floor(buyback/4);
+    while (buyback >= 1e5 && !claimSpending(ns,'shares',buyback*info.sharePrice*1.25)) buyback = Math.floor(buyback/4);
     if (buyback >= 1e5) attempt('Recover public share ownership', () => c.buyBackShares(buyback));
   };
   let lastExpansion = 0, lastBribe = 0;

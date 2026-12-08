@@ -3,8 +3,10 @@ import {gangCorporationCapital} from './gang-safety-policy.js';
 import {augmentationSavingsTarget} from './progression-improvements-policy.js';
 /** One-minute player-cash allowances. Corporation funds and stock capital remain separate. */
 export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),ownerPid,reset,signals={},stocks=0}) {
- const weights = node===10 ? {home:20,servers:5,hacknet:5,gang:5,sleeves:10,graft:15,soa:10,sleeveExpansion:28,corporation:2} :
-  {home:homeRam<128?50:35,servers:15,hacknet:20,gang:5,sleeves:5,graft:15,soa:13,sleeveExpansion:0,corporation:2};
+ const weights = node===10 ? {home:20,servers:5,hacknet:5,gang:5,sleeves:10,graft:15,soa:10,sleeveExpansion:28,corporation:2,shares:2} :
+  {home:homeRam<128?50:35,servers:15,hacknet:20,gang:5,sleeves:5,graft:15,soa:13,sleeveExpansion:0,corporation:2,shares:3};
+ // Share buybacks turn spare player cash back into corporation ownership. They had to share the small corporation
+ // allowance with the corporation's own purchases, which used it up first, so nothing was ever bought back.
  weights.training=signals.route==='bladeburner'?2:0;
  const reasons=[];
  if(Number.isFinite(signals.gangEquipmentPayback)&&signals.gangEquipmentPayback>0&&signals.gangEquipmentPayback<=900){weights.gang*=signals.gangEquipmentPayback<=300?8:4;reasons.push(signals.gangEquipmentPayback<=300?'Prioritize gang equipment repaying within five minutes':'Profitable gang upgrades repay within fifteen minutes');}
@@ -48,10 +50,13 @@ export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),
   reasons.push('Limit Hacknet reinvestment to 5% of unreserved cash while augmentations need money');
  }
 
- const essentialRam=Number.isFinite(signals.essentialHomeRam?.target)&&signals.essentialHomeRam.target>homeRam&&signals.essentialHomeRam.target<=2**30;
+ // A home that may not grow (an achievement challenge denies home RAM) gets no allowance and no RAM shifts: the BN1
+ // 128 GB challenge parked half of all cash there, where nothing could spend it.
+ const homeBlocked=signals.activeCategories?.home===false;
+ const essentialRam=!homeBlocked&&Number.isFinite(signals.essentialHomeRam?.target)&&signals.essentialHomeRam.target>homeRam&&signals.essentialHomeRam.target<=2**30;
  // Bootstrap: with no daemon running, the next home RAM doubling is the only purchase that can
  // start income, so it outranks every discretionary category until the daemon fits.
- const bootstrapTarget=Number.isFinite(signals.bootstrapRam)&&signals.bootstrapRam>homeRam&&signals.bootstrapRam<=2**30?signals.bootstrapRam:0;
+ const bootstrapTarget=!homeBlocked&&Number.isFinite(signals.bootstrapRam)&&signals.bootstrapRam>homeRam&&signals.bootstrapRam<=2**30?signals.bootstrapRam:0;
  if(bootstrapTarget){
    const desired=Math.max(allowances.home,Math.min(free-startupCash,free*.5));
    const others=Object.entries(allowances).filter(([k])=>k!=='home').reduce((sum,[k,v])=>sum+Math.max(0,v-(k==='corporation'?startupCash:0)),0);

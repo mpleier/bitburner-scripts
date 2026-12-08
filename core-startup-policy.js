@@ -25,9 +25,14 @@ export function killsAllScripts(script,args) {
 /** bootstrap-hacking.js is the one-thread cash fallback for when nothing else fits; it uses no helper scripts and
  *  exits as soon as daemon or the casino starts. Holding headroom and controller RAM against it (4.9 GB script, 61 GB
  *  needed on a 128 GB home) left a fresh node with no income at all while the casino was also blocked. */
+// ascend.js either resets (every script restarts, bootstrap-start.js first) or restores what it stopped, so holding
+// headroom and absent-controller RAM against it only blocks the install: on a 128 GB home with autopilot (67.6 GB) and
+// the Remote API agent running it needed 26.3 + 16 + 11.5 GB of the 36 GB free, and reclaimForInstall stopping
+// bootstrap-start.js added its RAM straight back to the reservation. Autopilot retried every few seconds for minutes
+// while every manager stayed down for the pending install.
 export function launchRamNeeded(script,args,required,headroom,core) {
  const name=String(script).replace(/^\//,'').split('/').pop();
- return killsAllScripts(script,args)||name==='bootstrap-hacking.js'?required:required+headroom+core;
+ return killsAllScripts(script,args)||name==='bootstrap-hacking.js'||name==='ascend.js'?required:required+headroom+core;
 }
 /** Make room for a casino that will stop every other script anyway. Once reliability-manager had started on that
  *  128 GB home only 9.85 GB stayed free, so the 19 GB casino still could not launch. Stops home scripts other than

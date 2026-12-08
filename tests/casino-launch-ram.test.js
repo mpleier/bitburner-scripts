@@ -39,6 +39,8 @@ test('autopilot clears room before launching a kill-all casino', () => {
 
 test('the one-thread hacking fallback needs only its own RAM', () => {
  assert.equal(launchRamNeeded('bootstrap-hacking.js', [3], 4.9, 32, 23.95), 4.9);
+ // The install itself needs only its own RAM: it resets or restores everything it stopped.
+ assert.equal(launchRamNeeded('ascend.js', ['--install-augmentations', true, '--on-reset-script', 'bootstrap-start.js'], 26.3, 16, 11.5), 26.3);
  assert.equal(launchRamNeeded('/bootstrap-hacking.js', [], 4.9, 32, 0), 4.9);
 });
 

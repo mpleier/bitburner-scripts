@@ -78,14 +78,19 @@ export function cloudPurchaseRam(ram,budget,cost,maxRam){
  return null;
 }
 /** Files changed on the cloud server since `since` that belong back on home. */
-export function cloudPullFiles(files,{since,outputs=[],mtime}){
+export function cloudPullFiles(files,{since,outputs=[],mtime,homeMtime=null}){
  const wanted=new Set(outputs.map(f=>String(f).replace(/^\//,'')));
- return files.filter(f=>{const p=String(f).replace(/^\//,'');if(!(cloudDataFile(p)||wanted.has(p)))return false;const t=mtime(f);return Number.isFinite(t)&&t>=since;});
+ return files.filter(f=>{const p=String(f).replace(/^\//,'');if(!(cloudDataFile(p)||wanted.has(p)))return false;const t=mtime(f);if(!(Number.isFinite(t)&&t>=since))return false;
+  // Several cloud hosts hold copies of the same file. Only a copy newer than home's may replace it: after a game reload
+  // every copy looked freshly written, and cloud-run-0's stale daemon-readiness.json replaced the one daemon had just
+  // written on cloud-run, so autopilot never started work-for-factions.js.
+  const h=homeMtime?.(f);return !(Number.isFinite(h)&&t<=h);});
 }
 /** Home data files changed since `since` that the cloud copy should see, except ones just pulled from it (their home
  *  mtime is the pull, not a home-side change). */
-export function cloudPushFiles(files,{since,mtime,pulled=new Map()}){
- return files.filter(f=>{const p=String(f).replace(/^\//,'');if(!cloudDataFile(p))return false;const t=mtime(f);if(!(Number.isFinite(t)&&t>=since))return false;const at=pulled.get(p);return !(Number.isFinite(at)&&t<=at+2000);});
+export function cloudPushFiles(files,{since,mtime,pulled=new Map(),hostMtime=null}){
+ return files.filter(f=>{const p=String(f).replace(/^\//,'');if(!cloudDataFile(p))return false;const t=mtime(f);if(!(Number.isFinite(t)&&t>=since))return false;const at=pulled.get(p);if(Number.isFinite(at)&&t<=at+2000)return false;
+  const c=hostMtime?.(f);return !(Number.isFinite(c)&&c>=t);});
 }
 /** Home data files to seed a cloud host with before a launch: ones it lacks or holds an older copy of. Several scripts
  *  share a host, so a copy newer than home's (another script's fresh write, not yet synced home) must not be

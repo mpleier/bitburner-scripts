@@ -154,7 +154,7 @@ export function hashSpendingDecision(ns,action,options={}) {
  const corporateRemaining=Number.isSafeInteger(corporateUsed.purchases)&&corporateUsed.purchases>=0&&Number.isFinite(corporateUsed.spent)&&corporateUsed.spent>=0&&
   (corporateEntries[corporateKey]||Object.keys(corporateEntries).length<128)&&corporatePurchases<=corporateMaxPurchases-corporateUsed.purchases&&corporateTotal<=corporateLimit-corporateUsed.spent;
  const corporateShape=corporate?.schemaVersion===1?corporatePurchases===1:milestone?.purchases===corporatePurchases&&Number.isFinite(milestone.totalHashes)&&milestone.totalHashes>0&&milestone.totalHashes<=corporateLimit;
- const corporatePriority=corporateFresh&&corporateShape&&corporateRemaining&&corporateReward>0&&milestone.reward===corporateReward&&Number.isFinite(milestone.gap)&&milestone.gap>0&&corporatePurchases<=corporateMaxPurchases&&Number.isFinite(corporateCost)&&corporateCost>0&&Number.isFinite(corporateTotal)&&corporateTotal>0&&corporateTotal<=corporateLimit&&corporateTotal<=hashes&&corporateTotal*cashPerHash<=unreserved*.05;
+ const corporatePriority=corporateFresh&&corporateShape&&corporateRemaining&&corporateReward>0&&milestone.reward===corporateReward&&Number.isFinite(milestone.gap)&&milestone.gap>0&&corporatePurchases<=corporateMaxPurchases&&Number.isFinite(corporateCost)&&corporateCost>0&&Number.isFinite(corporateTotal)&&corporateTotal>0&&corporateTotal<=corporateLimit&&corporateTotal<=hashes;
  if(corporatePriority&&!cashPurchasesNeeded&&!rankGateReady&&route?.routes?.[committedRoute]?.etaMs!==0){preferred=corporateAction;priorityCost=corporateTotal;priorityReason='Fund bounded corporation milestone: '+milestone.label;}
  const cost=action==='__capacity__'?0:costOf(action,Number.isSafeInteger(options.quantity)&&options.quantity>1?options.quantity:1);
  const common={preferred,cashGoal:cashAllowed?cashGoal:null,cashTarget,cashPurchasesNeeded,rankHashCost,spHashCost,knownMaximumRank:history?.knownMax?Math.max(rankNow||0,history.maxRank):null,priorityCost:Number.isFinite(priorityCost)?priorityCost:null,priorityReason,rankSpGain,probe,rankNow,rankGap,rankSecondsSaved,rankSpSecondsSaved,spSecondsSaved,rankValuePerHash,spValuePerHash,rankGateReady,
@@ -253,7 +253,10 @@ export function hashSpendingDecision(ns,action,options={}) {
    if(backlog>0||cashCost>free*.001)return result(false,'Solve existing contracts or retain cash first',{...common,contractBacklog:backlog});
   }else if(action==='Sell for Corporation Funds'||action==='Exchange for Corporation Research'){
    if(corporate?.schemaVersion===2&&!corporatePriority)return result(false,'Corporate milestone is stale, unaffordable, or exceeds its bounded quote',common);
-   if(options.corporationUseful!==true||cashCost>free*(corporatePriority&&corporateAction===action ? .05 : .01))return result(false,'No near-term corporate milestone worth the cash opportunity cost',common);
+   // The corporation's own bounded milestone takes the hashes whatever they would sell for: right after an
+   // augmentation install the player's cash is small, and pricing hashes against 5% of it sent 63k hashes to Sell for
+   // Money while a 600-hash research purchase waited all day. The milestone's purchase and hash caps still bound it.
+   if(options.corporationUseful!==true||!(corporatePriority&&corporateAction===action)&&cashCost>free*.01)return result(false,'No near-term corporate milestone worth the cash opportunity cost',common);
   }
  }
  return result(cost<=budget,cost<=budget?'Purchase fits the shared hash budget':'Saving for '+preferred,{...common,budget});

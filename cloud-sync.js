@@ -13,9 +13,10 @@ export async function main(ns){
  const since=new Map(),pulled=new Map();
  const sync=h=>{
   const at=Date.now(),from=since.get(h)??at-60000,mine=pulled.get(h)??new Map();
-  const back=cloudPullFiles(ns.ls(h),{since:from,mtime:f=>ns.getFileMetadata(f,h)?.mtime});
+  const meta=(f,host)=>{try{return ns.getFileMetadata(f,host)?.mtime;}catch{return undefined;}};
+  const back=cloudPullFiles(ns.ls(h),{since:from,mtime:f=>meta(f,h),homeMtime:f=>meta(f,'home')});
   if(back.length&&ns.scp(back,'home',h))for(const f of back)mine.set(String(f).replace(/^\//,''),Date.now());
-  const out=cloudPushFiles(ns.ls('home'),{since:from,pulled:mine,mtime:f=>ns.getFileMetadata(f,'home')?.mtime});
+  const out=cloudPushFiles(ns.ls('home'),{since:from,pulled:mine,mtime:f=>meta(f,'home'),hostMtime:f=>meta(f,h)});
   if(out.length)ns.scp(out,h,'home');
   for(const [f,t]of mine)if(Date.now()-t>60000)mine.delete(f);
   pulled.set(h,mine);since.set(h,at);

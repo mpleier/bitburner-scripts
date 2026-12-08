@@ -112,6 +112,14 @@ test('corporate research is allowed during augmentation preparation while reset-
  assert.equal(hashSpendingDecision(f.ns,'Increase Maximum Money',{target:'n00dles'}).reason,'Augmentation reset pending');
 });
 
+test('a corporation milestone takes hashes even when the player is short of cash',()=>{
+ const f=corporateFixture({money:1e6}),action='Exchange for Corporation Research';
+ f.files['tasks/corporation-hash-goal.json']=JSON.stringify({schemaVersion:2,at:Date.now(),ownerPid:3,nodeReset:1,augReset:1,priority:true,milestone:{action,label:'Tobacco Lab',gap:2500,reward:1000,purchases:3,totalHashes:600}});
+ assert.equal(hashSpendingDecision(f.ns,action,{corporationUseful:true}).allowed,true);
+ assert.equal(hashSpendingDecision(f.ns,'Sell for Corporation Funds',{corporationUseful:true}).allowed,false);
+ assert.equal(hashSpendingDecision(f.ns,action,{corporationUseful:false}).allowed,false);
+});
+
 test('corporate milestone limits persist across renewed quotes, controller restarts and augmentation installs',()=>{
  const f=corporateFixture(),action='Sell for Corporation Funds',key=JSON.stringify([action,'Expand',9e9]);
  const goal={schemaVersion:2,at:Date.now(),ownerPid:3,nodeReset:1,augReset:1,priority:true,milestone:{action,label:'Expand',target:9e9,gap:1e9,reward:1e9,purchases:1,totalHashes:100}};
@@ -128,7 +136,8 @@ test('corporation milestone reserves hashes across consumers but requires a fres
  const d=hashSpendingDecision(f.ns,cash);assert.equal(d.preferred,'Sell for Corporation Funds');assert.equal(d.budget,0);assert.equal(d.allowed,false);
  assert.equal(hashSpendingDecision(f.ns,'Sell for Corporation Funds').allowed,false);
  assert.equal(hashSpendingDecision(f.ns,'Sell for Corporation Funds',{corporationUseful:true}).allowed,true);
- f.state.money=400e6;assert.equal(hashSpendingDecision(f.ns,'Sell for Corporation Funds',{corporationUseful:true}).allowed,false);
+ // The corporation's bounded milestone is no longer priced against the player's cash (prioritise the corporation).
+ f.state.money=400e6;assert.equal(hashSpendingDecision(f.ns,'Sell for Corporation Funds',{corporationUseful:true}).allowed,true);
 });
 test('stale cross-reset malformed paused and wrong-owner corporation goals cannot redirect hashes',()=>{
  for(const mutate of [g=>g.at-=45001,g=>g.at+=60000,g=>g.augReset=2,g=>g.nodeReset=2,g=>g.ownerPid=1,g=>g.priority=false,g=>g.milestone.gap=1e9+1,g=>g.milestone.reward=1,g=>g.milestone.action='Invalid']){

@@ -51,6 +51,10 @@ test('home data changes go out, except files just pulled from the cloud copy', (
  const m={'tasks/spending-plan.json':500,'reserve.txt':500,'tasks/pulled.json':500,'tasks/old.json':10,'Temp/x.txt':500,'helpers.js':500};
  const pulled=new Map([['tasks/pulled.json',499]]);
  assert.deepEqual(cloudPushFiles(Object.keys(m),{since:100,pulled,mtime:f=>m[f]}).sort(),['reserve.txt','tasks/spending-plan.json']);
+ // Only a newer copy moves: a stale copy on another cloud host must not replace home's, nor home's a newer host copy.
+ const host={'tasks/daemon-readiness.json':500,'tasks/old.json':200},home={'tasks/daemon-readiness.json':400,'tasks/old.json':300};
+ assert.deepEqual(cloudPullFiles(Object.keys(host),{since:100,mtime:f=>host[f],homeMtime:f=>home[f]}),['tasks/daemon-readiness.json']);
+ assert.deepEqual(cloudPushFiles(Object.keys(home),{since:100,mtime:f=>home[f],hostMtime:f=>host[f]}),['tasks/old.json']);
 });
 
 test('the daemon runs on whatever host it starts on and keeps helper room there', () => {

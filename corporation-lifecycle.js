@@ -100,14 +100,79 @@ export function shareSale(info,wallet,playerReserve,minOwnership=0.5,targetCash=
  let low=1,high=cap;while(low<high){const mid=Math.floor((low+high)/2);if(estimateShareProceeds(info,mid)>=gap)high=mid;else low=mid+1;}
  return low;
 }
-/** Growth capital from public equity: the largest issue allowed (20% of total shares, multiples of 10M, off cooldown;
- *  src/Corporation/helpers.ts issueNewSharesFailureReason) that keeps ownership at or above minOwnership. Proceeds are
- *  the average of the old and new share price (Actions.ts issueNewShares); buybacks restore ownership from player cash. */
-export function growthShareIssue(info,{minOwnership=0.05,growth=true}={}){
+/** Compare the game's private and public cycle valuation formulas from the same current state.
+ *  Private: (10e9 + funds/3 + max(0, assetDelta)*315e3) * 1.0079741404289038^(offices+warehouses),
+ *  floored to $1m and then $10b. Public: (funds + assetDelta*(1-dividendRate)*85e3) * factor,
+ *  floored at $10b (Corporation.ts determineCycleValuation). assetDelta defaults to revenue-expenses
+ *  because CorporationInfo does not expose totalAssets. */
+export function ipoValuationComparison(info,{cycleSeconds=10,assetDelta=null,officesAndWarehouses=0,valuationMultiplier=1,minRatio=0.95}={}){
+ const funds=Number(info?.funds),revenue=Number(info?.revenue),expenses=Number(info?.expenses),dividendRate=Number(info?.dividendRate)||0;
+ const sites=Number(officesAndWarehouses),multiplier=Number(valuationMultiplier);
+ if(!info||![funds,revenue,expenses,dividendRate,sites,multiplier,minRatio].every(Number.isFinite)||funds<0||sites<0||multiplier<0||!(cycleSeconds>0)||!(minRatio>0&&minRatio<=1))return {privateValuation:0,publicValuation:0,ratio:0,materiallyReduced:true};
+ let delta=assetDelta===null||assetDelta===undefined?revenue-expenses:Number(assetDelta);
+ if(!Number.isFinite(delta))delta=0;
+ const factor=Math.pow(1.0079741404289038,sites);
+ let privateValuation=(10e9+funds/3+(delta>0?delta*315e3:0))*factor;
+ privateValuation-=privateValuation%1e6;
+ privateValuation=Math.max(10e9,privateValuation)*multiplier;
+ const publicDelta=dividendRate>0?delta*(1-dividendRate):delta;
+ let publicValuation=(funds+publicDelta*85e3)*factor;
+ publicValuation=Math.max(10e9,Math.max(0,publicValuation))*multiplier;
+ const ratio=privateValuation>0?publicValuation/privateValuation:0;
+ return {privateValuation,publicValuation,ratio,materiallyReduced:publicValuation<privateValuation*minRatio};
+}
+/** Shares to sell at IPO (goPublic(n)): a fraction of total shares, capped by the ownership floor and by the
+ *  game's post-IPO target price (valuation*(0.5+sqrt(ownership))/totalShares, Actions.ts goPublic /
+ *  Corporation.ts getTargetSharePrice) staying at least minPriceRatio of the no-sale IPO price. */
+export function ipoShareTranche(info,{fraction=0.1,minOwnership=0.5,minPriceRatio=0.95}={}){
+ const numShares=Number(info?.numShares),totalShares=Number(info?.totalShares),valuation=Number(info?.valuation);
+ const frac=Number(fraction),floorOwnership=Number(minOwnership),priceRatio=Number(minPriceRatio);
+ if(!info||info.public||![numShares,totalShares,valuation,frac,floorOwnership,priceRatio].every(Number.isFinite)||numShares<=0||totalShares<=0||numShares>totalShares||valuation<=0||frac<0||frac>1||!(floorOwnership>0&&floorOwnership<=1)||!(priceRatio>0&&priceRatio<=1))return 0;
+ const desired=Math.floor(frac*totalShares);
+ if(!(desired>0))return 0;
+ const ownershipCap=Math.max(0,Math.floor(numShares-totalShares*floorOwnership));
+ const priceAt=shares=>valuation*(0.5+Math.sqrt(Math.max(0,(numShares-shares)/totalShares)))/totalShares;
+ const minPostPrice=priceAt(0)*priceRatio;
+ const cap=Math.min(desired,ownershipCap,numShares);
+ if(priceAt(cap)>=minPostPrice)return cap;
+ let low=0,high=cap;
+ while(low<high){const mid=Math.ceil((low+high)/2);if(priceAt(mid)>=minPostPrice)low=mid;else high=mid-1;}
+ return Math.max(0,low);
+}
+/** Growth capital from public equity only for a named capex gap. The issue is the smallest 10M-share block
+ *  whose proceeds (Actions.ts issueNewShares: count*(oldPrice+newTargetPrice)/2) cover the gap, capped by
+ *  the game's 20% limit and by the ownership floor (exact post-issue ownership check). */
+export function growthShareIssue(info,{minOwnership=0.05,growth=true,gap=0,label=''}={}){
  if(!growth||!info?.public||!(Number(info.issueNewSharesCooldown)<=0)||![info.totalShares,info.numShares,minOwnership].every(Number.isFinite)||!(info.totalShares>0)||!(minOwnership>0&&minOwnership<1))return 0;
- const units=n=>Math.floor(n/10e6)*10e6;
- const max=units(Math.round(info.totalShares*.2)),floor=units(info.numShares/minOwnership-info.totalShares);
- return Math.max(0,Math.min(max,floor));
+ if(typeof label!=='string'||!label.trim()||!Number.isFinite(gap)||gap<=0)return 0;
+ const price=Number(info.sharePrice),valuation=Number(info.valuation);
+ if(!(price>0)||!Number.isFinite(price))return 0;
+ const step=10e6,units=n=>Math.floor(n/step)*step;
+ const max=units(Math.round(info.totalShares*.2));
+ let capUnits=Math.floor(max/step);
+ let low=0,high=capUnits;
+ while(low<high){const mid=Math.ceil((low+high)/2);if(info.numShares/(info.totalShares+mid*step)>=minOwnership)low=mid;else high=mid-1;}
+ capUnits=low;
+ if(capUnits<=0)return 0;
+ const target=count=>valuation>0?valuation*(.5+Math.sqrt(info.numShares/(info.totalShares+count)))/info.totalShares:price*.6;
+ const proceeds=countUnits=>{const count=countUnits*step;return count*(price+target(count))/2;};
+ if(proceeds(capUnits)<gap)return capUnits*step;
+ low=1;high=capUnits;
+ while(low<high){const mid=Math.floor((low+high)/2);if(proceeds(mid)>=gap)high=mid;else low=mid+1;}
+ return low*step;
+}
+/** Value of buying back count shares: extra dividends at the current rate/profit over horizonSeconds, or
+ *  restoring ownership toward minOwnership, compared with the game's 1.1x repurchase cost (Actions.ts
+ *  calculateShareBuyback: cost = -1.1 * calculateShareSale(-count)). */
+export function shareBuybackValue(info,count,{minOwnership=0.5,horizonSeconds=30*24*3600,cycleSeconds=10}={}){
+ const sharePrice=Number(info?.sharePrice),numShares=Number(info?.numShares),totalShares=Number(info?.totalShares);
+ const shares=Number(count),floorOwnership=Number(minOwnership),horizon=Number(horizonSeconds);
+ if(!info?.public||!Number.isFinite(shares)||shares<=0||![sharePrice,numShares,totalShares,floorOwnership,horizon].every(Number.isFinite)||sharePrice<=0||totalShares<=0||numShares<0||numShares+shares>totalShares||!(floorOwnership>0&&floorOwnership<=1)||!(horizon>0)||!(cycleSeconds>0))return {worthwhile:false,cost:0,dividendValue:0,restoring:false};
+ const cost=1.1*sharePrice*shares;
+ const before=numShares/totalShares,after=(numShares+shares)/totalShares;
+ const restoring=before<floorOwnership&&after>before;
+ const dividendValue=Math.max(0,corporationDividendRate({...info,numShares:numShares+shares},cycleSeconds)-corporationDividendRate(info,cycleSeconds))*horizon;
+ return {worthwhile:restoring||dividendValue>cost,cost,dividendValue,restoring};
 }
 export function shareBuyback(info,wallet,playerReserve,minOwnership=0.5) {
  if(![wallet,playerReserve,minOwnership,info.numShares,info.totalShares,info.issuedShares].every(Number.isFinite)||wallet<0||playerReserve<0||!(minOwnership>0&&minOwnership<=1)||!(info.totalShares>0)||!info.public||!(info.sharePrice>0)||!Number.isFinite(info.sharePrice)||!(info.issuedShares>0)||info.numShares/info.totalShares>=minOwnership+0.15)return 0;

@@ -9,7 +9,7 @@ import {achievementActionAllowed} from './achievement-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
 import { divisionBoostGain,expansionGain,corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,secondaryDivisionSavings,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
-import { investmentGrowthBank,investmentQuietHold, researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, growthShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
+import { investmentGrowthBank,investmentQuietHold, researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, growthShareIssue, shareSale, shareBuyback, shareBuybackValue, ipoValuationComparison, ipoShareTranche, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
 /** Standalone corporation controller: recipe-based supply, research, products,
@@ -23,12 +23,15 @@ export async function main(ns) {
     if (isScriptPaused(ns, ns.getScriptName())) return;
     if ([...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(process => process.filename === ns.getScriptName() && process.pid !== ns.pid)) return;
   const options = typeof ns.flags === 'function' ? ns.flags([
-    ['development-speed',true], ['investment-min-ownership',0.1], ['min-ownership', 0.5], ['expand-all-industries', false], ['manage-shares', true], ['bribe-factions', true], ['issue-min-ownership', 0.05],
-  ]) : { 'development-speed':true, 'investment-min-ownership':0.1, 'min-ownership': 0.5, 'expand-all-industries': false, 'manage-shares': true, 'bribe-factions': true, 'issue-min-ownership': 0.05 };
+    ['development-speed',true], ['investment-min-ownership',0.1], ['min-ownership', 0.5], ['expand-all-industries', false], ['manage-shares', true], ['bribe-factions', true], ['issue-min-ownership', 0.05], ['ipo-shares-fraction', 0.1], ['ipo-valuation-check', true],
+  ]) : { 'development-speed':true, 'investment-min-ownership':0.1, 'min-ownership': 0.5, 'expand-all-industries': false, 'manage-shares': true, 'bribe-factions': true, 'issue-min-ownership': 0.05, 'ipo-shares-fraction': 0.1, 'ipo-valuation-check': true };
   const minOwnership = Number(options['min-ownership']);
   if (!(minOwnership > 0 && minOwnership <= 1)) { ns.tprint('min-ownership must be greater than zero and at most one.'); return; }
   const investmentMinOwnership=Number(options['investment-min-ownership']??0.1);
   if(!(investmentMinOwnership>0&&investmentMinOwnership<=1)){ns.tprint('investment-min-ownership must be greater than zero and at most one.');return;}
+  const ipoSharesFraction=Number(options['ipo-shares-fraction']??0.1);
+  if(!(ipoSharesFraction>=0&&ipoSharesFraction<=1)){ns.tprint('ipo-shares-fraction must be between zero and one.');return;}
+  const ipoValuationCheck=![false,0,'false','0'].includes(options['ipo-valuation-check']);
   const c = ns.corporation;
   const cities = ["Sector-12", "Aevum", "Volhaven", "Chongqing", "New Tokyo", "Ishima"];
   const name = "Apex Holdings";
@@ -403,14 +406,40 @@ export async function main(ns) {
   };
 
   // ---- IPO / dividends --------------------------------------------------
+  const countOfficesAndWarehouses = () => {
+    let sites = 0;
+    for (const division of divisions()) {
+      const d = safe(`Read IPO division ${division}`, () => c.getDivision(division));
+      for (const city of Array.isArray(d?.cities) ? d.cities : []) {
+        sites++;
+        if (safe(`Read IPO warehouse ${division}/${city}`, () => c.hasWarehouse(division, city)) === true) sites++;
+      }
+    }
+    return sites;
+  };
   const manageIPO = () => {
     if (!PAY_DIVIDENDS) return;
     const info = corp();
     if (!info || info.public || financeDecision?.holdIPO) return;
     const valuation = Number(info.valuation) || 0;
     if (valuation < IPO_VALUATION) return;
-    if (attempt("Go public", () => c.goPublic(0)))
-      ns.print(`IPO at $${ns.format.number(valuation)} valuation; issued 0 shares.`);
+    if (ipoValuationCheck) {
+      const comparison = ipoValuationComparison(info, {
+        cycleSeconds,
+        assetDelta: (Number(info.revenue) || 0) - (Number(info.expenses) || 0),
+        officesAndWarehouses: countOfficesAndWarehouses(),
+        dividendRate: Number(info.dividendRate) || 0,
+      });
+      const dividendsNeeded = PAY_DIVIDENDS && Number(info.revenue) > Number(info.expenses) && dividendRateFor(funds()) > 0;
+      const liquidityNeeded = Boolean(criticalOfficeFunding()) || dividendsNeeded;
+      if (comparison.materiallyReduced && !liquidityNeeded) {
+        ns.print(`IPO deferred: public valuation $${ns.format.number(comparison.publicValuation)} is ${(comparison.ratio * 100).toFixed(0)}% of private $${ns.format.number(comparison.privateValuation)}.`);
+        return;
+      }
+    }
+    const tranche = ipoShareTranche(info, { fraction: ipoSharesFraction, minOwnership });
+    if (attempt("Go public", () => c.goPublic(tranche)))
+      ns.print(`IPO at $${ns.format.number(valuation)} valuation; issued ${ns.format.number(tranche)} shares.`);
   };
 
   const playerCashBottleneck = () => {
@@ -1227,11 +1256,23 @@ export async function main(ns) {
     if (!info?.public) return;
     const issue = rescueShareIssue(info, reserve, minOwnership);
     if (issue > 0) { attempt('Issue emergency operating capital', () => c.issueNewShares(issue)); return; }
-    // Growth capital whenever an issue is allowed; buybacks below restore ownership from spare player cash.
-    const growthIssue=recovering?0:growthShareIssue(info,{minOwnership:Number(options['issue-min-ownership']),growth:!!(options['development-speed']||growthPhase?.active)});
+    // Growth capital only for a concrete named capex gap; buybacks below must earn their 1.1x cost.
+    const capexGap = (() => {
+      const critical = criticalOfficeFunding();
+      if (critical && critical.gap > 0) return {
+        label: critical.label || (critical.division ? `Grow office ${critical.division}/${critical.city}` : 'Corporation capex'),
+        gap: critical.gap,
+      };
+      const free = Math.max(0, funds() - reserve);
+      if (growthGoal && typeof growthGoal.label === 'string' && growthGoal.label && Number.isFinite(growthGoal.cost) && growthGoal.cost > free)
+        return { label: growthGoal.label, gap: growthGoal.cost - free };
+      return null;
+    })();
+    const issueMinOwnership=Math.max(Number(options['issue-min-ownership']),minOwnership);
+    const growthIssue=recovering||!capexGap?0:growthShareIssue(info,{minOwnership:issueMinOwnership,growth:!!(options['development-speed']||growthPhase?.active),gap:capexGap.gap,label:capexGap.label});
     if(growthIssue>0){const before=funds();if(attempt('Issue shares for growth capital',()=>c.issueNewShares(growthIssue))){
       growthBank=investmentGrowthBank({bank:growthBank,raised:Math.max(0,funds()-before),free:Math.max(0,funds()-reserve)});
-      ns.print(`Issued ${growthIssue} shares for growth capital: +$${Math.round(Math.max(0,funds()-before))}.`);}return;}
+      ns.print(`Issued ${growthIssue} shares to fund ${capexGap.label}: +$${Math.round(Math.max(0,funds()-before))}.`);}return;}
     const wallet = Number(ns.getPlayer().money) || 0;
     const playerReserve = Math.max(0, Number(ns.read('reserve.txt')) || 0);
     const cap=Math.max(0,Math.min(1e12,Math.floor(info.numShares-info.totalShares*minOwnership),Math.floor(info.totalShares*.01),Math.floor(info.numShares)-1));
@@ -1244,7 +1285,13 @@ export async function main(ns) {
     // Development speed no longer blocks buybacks: paired with growth issues they move spare player cash into the
     // corporation at market price while keeping ownership. The shared spending budget still bounds each purchase.
     let buyback = recovering || playerCashBottleneck() || Date.now()-lastShareSaleAt<60*60000 ? 0 : shareBuyback(info, wallet, playerReserve, minOwnership);
-    while (buyback >= 1e5 && !claimSpending(ns,'shares',buyback*info.sharePrice*1.25)) buyback = Math.floor(buyback/4);
+    const buybackOptions = { minOwnership, horizonSeconds: 30 * 24 * 3600, cycleSeconds };
+    const buybackWorthwhile = count => shareBuybackValue(info, count, buybackOptions).worthwhile;
+    if (buyback > 0 && !buybackWorthwhile(buyback)) buyback = 0;
+    while (buyback >= 1e5 && !claimSpending(ns,'shares',buyback*info.sharePrice*1.25)) {
+      buyback = Math.floor(buyback/4);
+      if (!buybackWorthwhile(buyback)) buyback = 0;
+    }
     if (buyback >= 1e5) attempt('Recover public share ownership', () => c.buyBackShares(buyback));
   };
   let lastExpansion = 0, lastBribe = 0;

@@ -24,6 +24,7 @@ test('host choice keeps large cloud-run servers free; purchases start at 1 TB wi
  assert.equal(cloudPurchaseRam(21.45,1e9,cost,1048576),1024);
  assert.equal(cloudPurchaseRam(900,1e9,cost,1048576),2048);
  assert.equal(cloudPurchaseRam(21.45,1e6,cost,1048576),null);
+ assert.equal(cloudPurchaseRam(859,1024*55000,cost,1048576),1024,'an unaffordable 2x still buys the 1 TB it fits');
 });
 
 test('only changed data files and declared outputs come back', () => {
@@ -163,13 +164,23 @@ test('a cloud daemon keeps room on its server for the managers that have not sta
  const ram={'daemon.js':69,'sleeve.js':112,'gangs.js':68,'stockmaster.js':16};
  assert.equal(cloudManagerReserve({ram,running:new Set(),max:1024}),128+112+68+16);
  assert.equal(cloudManagerReserve({ram,running:new Set(['sleeve.js','gangs.js','stockmaster.js']),max:1024}),128,'all running: helper room only');
- assert.equal(cloudManagerReserve({ram:{...ram,'big.js':900},running:new Set(),max:1024}),Math.round(0.6*1024*100)/100,'capped');
+ assert.equal(cloudManagerReserve({ram:{...ram,'big.js':500},running:new Set(),max:1024}),Math.round(0.6*1024*100)/100,'capped');
  assert.equal(cloudManagerReserve({ram,running:new Set(),max:100}),128,'never below the helper room');
  const d=readFileSync(new URL('../daemon.js',import.meta.url),'utf8');
- assert.match(d,/cloudReserveCache=\{at:Date\.now\(\),value:cloudManagerReserve\(\{ram:cloudManagerRam,running,max:ns\.getServerMaxRam\(daemonHost\)\}\)\};/);
+ assert.match(d,/cloudReserveCache=\{at:Date\.now\(\),value:cloudManagerReserve\(\{ram:cloudManagerRam,running,max:ns\.getServerMaxRam\(daemonHost\),notApplicable\}\)\};/);
 });
-test('a script over half a cloud server does not share it', () => {
- assert.equal(chooseCloudHost([{name:'cloud-run',max:1024,used:0}],859),null,'corporation-manager gets its own server');
+test('the cloud reserve skips managers that cannot share the host or do not apply', () => {
+ const ram={'daemon.js':69,'sleeve.js':112,'gangs.js':100,'stockmaster.js':16,'corporation-manager.js':859};
+ assert.equal(cloudManagerReserve({ram,running:new Set(),max:1024}),128+112+100+16,'859 GB cannot share a 1 TB host');
+ assert.equal(cloudManagerReserve({ram,running:new Set(),max:2048}),128+112+100+16+859,'it fits a 2 TB host');
+ const autoOnly={'sleeve.js':112,'gangs.js':100,'stockmaster.js':16,'achievement-manager.js':50,'contract-validation.js':40};
+ assert.equal(cloudManagerReserve({ram:autoOnly,running:new Set(),max:1024,notApplicable:new Set(['sleeve.js'])}),128+100+16+50+40,'a manager absent from the helper list still counts; one whose shouldRun is false does not');
+ assert.equal(cloudManagerReserve({ram:autoOnly,running:new Set(),max:1024,notApplicable:s=>s==='gangs.js'}),128+112+16+50+40,'a predicate can exclude one');
+});
+test('a script over half an empty cloud server gets it to itself, but a shared server still refuses it', () => {
+ assert.equal(chooseCloudHost([{name:'cloud-run',max:1024,used:0}],859),'cloud-run','corporation-manager gets the empty server alone');
  assert.equal(chooseCloudHost([{name:'cloud-run',max:1024,used:0}],512),'cloud-run');
  assert.equal(chooseCloudHost([{name:'cloud-run',max:2048,used:0}],859),'cloud-run');
+ assert.equal(chooseCloudHost([{name:'cloud-run',max:1024,used:16}],859),null,'a server already in use does not take it');
+ assert.equal(chooseCloudHost([{name:'cloud-run',max:1024,used:16}],513),null,'nor a script over half');
 });

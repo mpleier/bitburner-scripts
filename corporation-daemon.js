@@ -51,20 +51,20 @@ import { createCorporationOptimizer, clearOptimizerBuyRates } from './corporatio
 export const DAEMON_STATUS_FILE = 'tasks/corporation-daemon-status.json';
 export const DAEMON_STATE_FILE = 'tasks/corporation-daemon-state.json';
 export const DAEMON_DRY_RUN_FILE = 'tasks/corporation-dry-run.json';
-export const DAEMON_SCHEMA_VERSION = 1;
-export const DAEMON_STATUS_SCHEMA_VERSION = 2;
+const DAEMON_SCHEMA_VERSION = 1;
+const DAEMON_STATUS_SCHEMA_VERSION = 2;
 export const MAX_STATUS_ACTIONS = 40;
-export const MAX_LOG_LINES = 60;
+const MAX_LOG_LINES = 60;
 export const MAX_FAILURES = 16;
 export const MAX_DECISIONS = 128;
-export const MAX_FINDINGS = 32;
+const MAX_FINDINGS = 32;
 export const CRASH_BACKOFF_CYCLES = 5;
-export const CRASH_BACKOFF_MS = 600000;
+const CRASH_BACKOFF_MS = 600000;
 /** A persistent failure count at or above this pauses the loop instead of retrying every tick. */
-export const PERSISTENT_FAILURE_BACKOFF = 5;
+const PERSISTENT_FAILURE_BACKOFF = 5;
 
 /** Scripts that also write corporation state. While one runs, this daemon only reports. */
-export const PEER_WRITER_SCRIPTS = Object.freeze(['autopilot.js', 'corporation-manager.js', 'corporation-bootstrap-daemon.js']);
+const PEER_WRITER_SCRIPTS = Object.freeze(['autopilot.js', 'corporation-manager.js', 'corporation-bootstrap-daemon.js']);
 
 /** Finance calls this daemon never makes; listed so the guard is testable, not just documented. */
 export const FINANCE_ACTIONS = Object.freeze([
@@ -80,7 +80,7 @@ const finite = (value, fallback = 0) => (typeof value === 'number' && Number.isF
 const text = (error) => String(error?.message || error).slice(0, 240);
 
 /** Flags this entrypoint consumes itself; the config loader must not report them as unknown. */
-export const DAEMON_ONLY_FLAGS = Object.freeze(['--ticks', '--cycles', '--interval', '--quiet']);
+const DAEMON_ONLY_FLAGS = Object.freeze(['--ticks', '--cycles', '--interval', '--quiet']);
 
 /**
  * Drop the entrypoint's own flags (and their separate values) before handing argv to the config
@@ -299,7 +299,7 @@ export function readDaemonState(ns, { path = DAEMON_STATE_FILE, identity = {} } 
 }
 
 /** Bounded logger: `ns.print` for the tail window, `tprint` for warnings/errors, ring buffer for the status doc. */
-export function createDaemonLogger(ns, { quiet = false, debug = false, limit = MAX_LOG_LINES } = {}) {
+function createDaemonLogger(ns, { quiet = false, debug = false, limit = MAX_LOG_LINES } = {}) {
   const lines = [];
   const emit = (level, message) => {
     lines.push(`${level}: ${message}`);
@@ -787,7 +787,7 @@ export function buildDaemonStatus(report) {
 }
 
 /** Dry-run plan (spec §9.5): every intended action with its guard, no mutation. */
-export function buildDaemonDryRun(report) {
+function buildDaemonDryRun(report) {
   const actions = report.actions || [];
   return {
     schemaVersion: 1,

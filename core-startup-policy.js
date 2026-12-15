@@ -3,7 +3,7 @@ const startupControllers=['bootstrap-start.js','autopilot.js','reliability-manag
 /** Home RAM at which reliability-manager starts. On a fresh 128 GB home the four controllers took 118 GB, leaving no room
  *  for the casino, hacking or any manager. Until home grows, bootstrap-start restarts autopilot, and autopilot itself
  *  watches the casino, so the 24 GB supervisor waits for the first RAM upgrade. */
-export const supervisorHomeRam=256;
+const supervisorHomeRam=256;
 export function supervisorDeferred(maximum) {
  return Number.isFinite(maximum)&&maximum>0&&maximum<supervisorHomeRam;
 }

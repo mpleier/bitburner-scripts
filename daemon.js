@@ -2056,7 +2056,6 @@ export async function main(ns) {
             log(ns, `${keepItQuiet ? 'WARN' : 'ERROR'}: Ran out of RAM to run ${tool.name} on ${splitThreads ? 'all servers (split)' : `${targetServer?.name} `}- ` +
                 `${threads - remainingThreads} of ${threads} threads were spawned.`, false, keepItQuiet ? undefined : 'error');
         }
-        // if (splitThreads && !tool.isThreadSpreadingAllowed) return false; // TODO: Don't think this is needed anymore. We allow overriding with "allowThreadSplitting" in some cases, doesn't mean this is an error
         if(remainingThreads===0&&capacityJobs){
             const worker=hackingWorker({filename:tool.name,args});
             if(worker?.loop&&worker.meta?.capacityVersion===1)capacityJobs.push({jobId:worker.meta.jobId,target:worker.target,tool:worker.tool,expectedThreads:worker.meta.expectedThreads});

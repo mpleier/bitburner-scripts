@@ -8,7 +8,7 @@ function fragmentCells(f,definition) {
 /** Fragment weights by what the node is working towards. Combat fragments (10 str, 12 def, 14 dex, 16 agi) multiply
  *  both the stat's level and its exp gain (src/CotMG/StaneksGift.ts), so they compound for gym, crime and Bladeburner
  *  work; the hacking layout left BN14 with none while its route was Bladeburner and its gang needed 300 combat. */
-export function stanekFragmentWeights(node=1,focus='hacking') {
+function stanekFragmentWeights(node=1,focus='hacking') {
  if(focus==='combat'||focus==='combat-crime')return {10:10,12:10,14:10,16:10,30:8,28:focus==='combat-crime'?6:1,25:8,0:2,1:2,5:1,20:1,21:1,6:1,7:1,18:1,27:0.5};
  return {0:[6,7].includes(node)?2:12,1:11,25:13,5:3,20:2,21:2,6:2,7:2,30:[6,7].includes(node)?14:1.5,16:1,14:1,18:1,10:0.5,12:0.5,27:0.5,28:0.5};
 }

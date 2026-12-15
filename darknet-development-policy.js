@@ -1,4 +1,4 @@
-export const anchorValueFile='tasks/dnet-anchor-values.json',mazeLeaseFile='tasks/dnet-maze-leases.json';
+const anchorValueFile='tasks/dnet-anchor-values.json'; export const mazeLeaseFile='tasks/dnet-maze-leases.json';
 /** Exact cache cash and newly observed neighbours only; phishing text is not priced. */
 export function observeAnchorValue(previous,report,reset,now){
  const r=report;if(!r||typeof r.host!=='string'||!r.host||r.host.length>100)return null;const cache=r.cacheRewards;

@@ -334,13 +334,3 @@ export function applyAdVert(api, plan, { allowed = () => true, reserve = 0 } = {
     return { state: 'rejected', reason: String(error) };
   }
 }
-
-/** Telemetry row per office. */
-export function officeTelemetry(plan) {
-  if (!plan) return null;
-  return {
-    division: plan.division, city: plan.city, size: plan.size, employees: plan.employees,
-    target: plan.target, jobs: plan.counts ? Object.fromEntries(OFFICE_JOBS.map((job, index) => [job, plan.counts[index] || 0])) : null,
-    starvation: !!plan.starvation, sizeUpgrade: plan.sizeUpgrade, upkeep: plan.upkeep,
-  };
-}

@@ -19,19 +19,17 @@
 
 export const CONFIG_PATH = 'corporation-config.json';
 export const CORPORATION_CONFIG_PATH = CONFIG_PATH;
-export const CONFIG_SCHEMA_VERSION = 1;
-export const CORPORATION_CONFIG_VERSION = CONFIG_SCHEMA_VERSION;
+const CONFIG_SCHEMA_VERSION = 1;
 
 export const CITY_NAMES = Object.freeze(['Sector-12', 'Aevum', 'Volhaven', 'Chongqing', 'New Tokyo', 'Ishima']);
-export const CORPORATION_CITIES = CITY_NAMES;
-export const INDUSTRY_CHAIN = Object.freeze(['Agriculture', 'Chemical', 'Tobacco']);
+const INDUSTRY_CHAIN = Object.freeze(['Agriculture', 'Chemical', 'Tobacco']);
 
 /** Unlocks the bootstrap module buys, in order (spec §6.1). */
 export const UNLOCK_ORDER = Object.freeze(['Warehouse API', 'Office API', 'Smart Supply']);
 
 /** Cash thresholds that select an office-size target; one fewer entry than the target array. */
-export const DEFAULT_MATERIAL_CASH_TIERS = Object.freeze([1e9, 1e10, 1e11, 1e12, 5e12, 1e13]);
-export const DEFAULT_PRODUCT_CASH_TIERS = Object.freeze([1e12, 1e13, 1e14, 1e15]);
+const DEFAULT_MATERIAL_CASH_TIERS = Object.freeze([1e9, 1e10, 1e11, 1e12, 5e12, 1e13]);
+const DEFAULT_PRODUCT_CASH_TIERS = Object.freeze([1e12, 1e13, 1e14, 1e15]);
 
 /**
  * Defaults, merged from the bootstrap and optimiser modules. Every leaf is validated below;
@@ -133,7 +131,7 @@ export const DEFAULT_CONFIG = {
 const isPlainObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 
-export function cloneConfig(value) {
+function cloneConfig(value) {
   if (Array.isArray(value)) return value.map(cloneConfig);
   if (isPlainObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneConfig(item)]));
   return value;
@@ -144,7 +142,7 @@ export function defaultCorporationConfig() {
   return cloneConfig(DEFAULT_CONFIG);
 }
 
-export function getConfigPath(config, path) {
+function getConfigPath(config, path) {
   let node = config;
   for (const key of String(path).split('.')) {
     if (!isPlainObject(node) || !(key in node)) return undefined;
@@ -441,7 +439,7 @@ function repairCrossFields(config, issues) {
 }
 
 /** Legacy CLI flags -> config path (spec §8). The bare names are what the optimiser uses. */
-export const FLAG_DEFINITIONS = Object.freeze([
+const FLAG_DEFINITIONS = Object.freeze([
   { flag: 'development-speed', path: 'product.developmentSpeed' },
   { flag: 'min-ownership', path: 'finance.minOwnership' },
   { flag: 'investment-min-ownership', path: 'finance.investmentMinOwnership' },
@@ -452,11 +450,11 @@ export const FLAG_DEFINITIONS = Object.freeze([
 ]);
 
 /** `--flag` -> path (argv parsing). */
-export const FLAG_MAP = Object.freeze(Object.fromEntries(FLAG_DEFINITIONS.map((entry) => [`--${entry.flag}`, entry.path])));
+const FLAG_MAP = Object.freeze(Object.fromEntries(FLAG_DEFINITIONS.map((entry) => [`--${entry.flag}`, entry.path])));
 /** `flag` -> path (flag objects handed in by a caller). */
-export const CORPORATION_FLAG_MAP = Object.freeze(Object.fromEntries(FLAG_DEFINITIONS.map((entry) => [entry.flag, entry.path])));
+const CORPORATION_FLAG_MAP = Object.freeze(Object.fromEntries(FLAG_DEFINITIONS.map((entry) => [entry.flag, entry.path])));
 
-export function coerceFlagValue(value) {
+function coerceFlagValue(value) {
   if (typeof value === 'boolean' || typeof value === 'number') return value;
   if (typeof value !== 'string') return true;
   const text = value.trim();

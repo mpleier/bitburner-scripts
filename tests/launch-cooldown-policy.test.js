@@ -75,6 +75,13 @@ test('an exit note is only trusted for the attempt just watched',()=>{
  for (const reason of ['duplicate-instance','superseded-owner','paused','invalid-options-or-help']) assert.ok(benignExitReasons.has(reason));
 });
 
+test('a cloud-run-launched worker\'s note is accepted despite the runner pid launch history holds',()=>{
+ const note={at:5000,pid:800,reason:'paused',args:['--x']};
+ assert.deepEqual(benignExitNote(note,{pid:900,startedAt:1000,cloudRun:true}),{reason:'paused',at:5000,pid:800});
+ assert.equal(benignExitNote(note,{pid:900,startedAt:1000}),null,'without the cloud-run marker a different pid is another copy');
+ assert.equal(benignExitNote(note,{pid:900,startedAt:6000,cloudRun:true}),null,'a note written before the launch started is stale');
+});
+
 test('a bare relaunch inherits the recorded arguments of the current reset',()=>{
  const history=new Map();
  history.set('a',{script:'spend-hacknet-hashes.js',args:['--spend-on-server','phantasy'],at:1000});

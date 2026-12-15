@@ -83,10 +83,18 @@ test('the real manual resolver inherits faction work and handles missing Source 
  assert.match(source,/let faction = infiltrationRewardFaction\(options,player,work\)/);
 });
 test('pausing work-for-factions for an infiltration leaves a benign exit note for autopilot', async () => {
- const {benignExitNote}=await import('../launch-cooldown-policy.js');
- const src=readFileSync(new URL('../infiltration-manager.js',import.meta.url),'utf8');
- const m=src.match(/if \(previousWorker && ns\.kill\(previousWorker\.pid\)\) try \{ ns\.write\('tasks\/work-for-factions-exit\.json', JSON\.stringify\((\{[^}]*\})\), 'w'\);/);
- assert.ok(m,'note written when the kill succeeds');
- const previousWorker={pid:42,args:['--x']},note=new Function('previousWorker','return '+m[1])(previousWorker);
+ const [{pauseWorkForFactionsWorker},{benignExitNote}]=await Promise.all([import('../infiltration-manager.js'),import('../launch-cooldown-policy.js')]);
+ const files=new Map(),host='home',ns={getHostname:()=>host,write:(f,v)=>files.set(f,v),kill:()=>true,scp:()=>{throw Error('a home note needs no copy');}};
+ assert.equal(await pauseWorkForFactionsWorker(ns,{pid:42,args:['--x']}),true);
+ const note=JSON.parse(files.get('tasks/work-for-factions-exit.json'));
  assert.deepEqual(benignExitNote(note,{pid:42,startedAt:note.at-1000}),{reason:'paused',at:note.at,pid:42});
+});
+test('a cloud-run pause publishes the exit note to home before killing the worker', async () => {
+ const {pauseWorkForFactionsWorker}=await import('../infiltration-manager.js');
+ const order=[],files=new Map(),host='cloud-run-1';
+ const ns={getHostname:()=>host,write:(f,v)=>{order.push('write');files.set(f,v);},kill:()=>{order.push('kill');return true;},
+   scp:async(file,dest,src)=>{order.push('scp');assert.equal(file,'tasks/work-for-factions-exit.json');assert.equal(dest,'home');assert.equal(src,host);return true;}};
+ assert.equal(await pauseWorkForFactionsWorker(ns,{pid:77,args:['--x']}),true);
+ assert.deepEqual(order,['write','scp','kill'],'autopilot must see the note on home before the worker can be seen as gone');
+ assert.equal(JSON.parse(files.get('tasks/work-for-factions-exit.json')).pid,77);
 });

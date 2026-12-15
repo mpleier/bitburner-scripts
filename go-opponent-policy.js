@@ -59,7 +59,7 @@ export function planGoOpponents(stats={},options={},node=1,buckets={},context={}
  const cap=[100000,200000,300000,400000][Math.min(3,Math.max(0,Math.floor(Number(context.sourceFileLevel)||0)))];
  const fixed=options['adaptive-boards']===false||context.boardSizeExplicit||context.protectStreak;
  let ranked=goOpponents.map(name=>{
-  const size=fixed?(options['board-size']??13):chooseGoBoardSize(name,buckets,cheats,false,now);
+  const size=name==='????????????'?19:fixed?(options['board-size']??13):chooseGoBoardSize(name,buckets,cheats,false,now);
   const recent=recentResults(name,size,buckets,cheats,now),s=stats[name]||{};
   const wins=Number.isFinite(Number(s.wins))?Math.max(0,Number(s.wins)):0;
   const losses=Number.isFinite(Number(s.losses))?Math.max(0,Number(s.losses)):0;
@@ -86,7 +86,7 @@ export function planGoOpponents(stats={},options={},node=1,buckets={},context={}
  if(incumbent&&ranked[0]!==incumbent&&incumbent.score>0&&incumbent.samples>=3&&ranked[0].score<incumbent.score*1.15)
   ranked=[incumbent,...ranked.filter(r=>r!==incumbent)];
  const finish=(rows,source)=>({goal,source,trial:!!rows[0]?.trial,ranked:rows.map(r=>{
-  const size=fixed||r.trial?r.size:chooseGoBoardSize(r.name,buckets,cheats,true,now);
+  const size=r.name==='????????????'?19:fixed||r.trial?r.size:chooseGoBoardSize(r.name,buckets,cheats,true,now);
   return {...r,comparisonSize:r.size,size,boardTrial:size!==r.size};
  })});
  if(options.opponent)return finish(ranked.filter(r=>r.name===options.opponent),'explicit opponent');

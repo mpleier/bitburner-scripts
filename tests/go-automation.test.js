@@ -66,6 +66,8 @@ test('ordinary moves revalidate coordinates and passes respect newly set pauses'
 test('board size options reject unsupported values and native board validation catches failed resets',()=>{
  const options={goal:'auto',opponent:'','cheat-chance-threshold':.9};
  for(const size of [5,7,9,13])assert.equal(policy.goOptionsError({...options,'board-size':size}),null);
+ assert.equal(policy.goOptionsError({...options,opponent:'????????????','board-size':19}),null);
+ assert.ok(policy.goOptionsError({...options,opponent:'Netburners','board-size':19}));
  for(const size of [0,19,'13',NaN])assert.ok(policy.goOptionsError({...options,'board-size':size}));
  assert.equal(policy.validGoBoard(['X.','.O']),true);
  for(const board of [undefined,[],['...','..'],['??','..']])assert.equal(policy.validGoBoard(board),false);

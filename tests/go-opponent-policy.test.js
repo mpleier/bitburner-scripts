@@ -8,7 +8,7 @@ const opts={goal:'auto','board-size':13};
 const ctx={now,cheats:false,bottleneck:'hacking',source:'test planner',sourceFileLevel:1};
 function bucket(opponent,extra={}) {
  const history=Array.from({length:3},(_,i)=>({at:now-i*1000,ms:60000,win:1,bonus:1,logGain:.01}));
- return {opponent,size:13,cheats:false,games:3,wins:3,completed:8,totalMs:180000,totalBonus:3,totalReward:100,history,at:now,...extra};
+ return {opponent,size:opponent==='????????????'?19:13,cheats:false,games:3,wins:3,completed:8,totalMs:180000,totalBonus:3,totalReward:100,history,at:now,...extra};
 }
 function mock(files={},extra={}) {
  return {read:f=>JSON.stringify(files[f]??null),getResetInfo:()=>({lastAugReset:100,lastNodeReset:10}),
@@ -64,8 +64,14 @@ test('streak achievements disable opponent and board trials',()=>{
 test('explicit board size and disabled adaptation are authoritative for trials too',()=>{
  for(const context of [{...ctx,boardSizeExplicit:true},ctx]) {
   const p=planGoOpponents({Netburners:{wins:3}},{...opts,'board-size':9,'adaptive-boards':false},9,{},context);
-  assert.ok(p.ranked.every(r=>r.size===9&&r.comparisonSize===9));
+  assert.ok(p.ranked.every(r=>r.name==='????????????'?r.size===19&&r.comparisonSize===19:r.size===9&&r.comparisonSize===9));
  }
+});
+test('w0r1d always plans a 19x19 board while other opponents keep native sizes',()=>{
+ const p=planGoOpponents({},opts,9,{},ctx);
+ assert.equal(row(p,'????????????').size,19);assert.equal(row(p,'Netburners').size,13);
+ const q=planGoOpponents({}, {...opts,goal:'hacking',opponent:'????????????','board-size':9,'adaptive-boards':false},9,{},ctx);
+ assert.equal(q.ranked[0].size,19);assert.equal(q.ranked[0].comparisonSize,19);
 });
 test('measurements match established board, cheat mode, and a thirty-minute window',()=>{
  const b=bucket('Illuminati'),history=b.history;

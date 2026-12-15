@@ -14,7 +14,8 @@ import {achievementActionAllowed} from './achievement-policy.js';
 import { augmentationCashReserve,claimSpending } from './spending-policy.js';
 import { chooseSleeveCrime } from './automation-policy.js';
 import { isScriptPaused } from './automation-control.js';
-import { factionWorkScores,bestFactionWork,sleeveFactionRepScore, sleeveReputationReservations,sleeveReputationTask, sleeveStartupPlan, bestSleeveCrime, sleeveCrimeChance, sleeveRepAssignments, purchaseSleeveAugBatch, sleeveTaskMatches, sleeveReserves, sleeveControlAllowed, sleeveOptionsError, sleeveAugSpendingBudget, sleeveBladeburnerTasks, sleeveBladeburnerSupport, sleeveRecoveryPerSecond } from './sleeve-policy.js';
+import { factionWorkScores,bestFactionWork,sleeveFactionRepScore, sleeveReputationReservations,sleeveReputationTask, sleeveStartupPlan, bestSleeveCrime, sleeveCrimeChance, sleeveRepAssignments, purchaseSleeveAugBatch, sleeveTaskMatches, sleeveReserves, sleeveControlAllowed, sleeveOptionsError, sleeveAugSpendingBudget, sleeveBladeburnerTasks, sleeveBladeburnerSupport, sleeveRecoveryPerSecond, readAugmentationRepTargets } from './sleeve-policy.js';
+import { companyFactionConfigs, companyFactionTargets } from './company-faction-policy.js';
 import { log, getConfiguration, instanceCount, disableLogs, getActiveSourceFiles, getNsDataThroughFile, formatMoney, formatDuration, tryGetBitNodeMultipliers } from './helpers.js'
 
 const argsSchema = [
@@ -319,8 +320,15 @@ async function mainLoop(ns) {
             followPlayerSleeve ??= i; // Skips assignment if previously assigned
     followPlayerSleeve ??= 0; // If all have shock, use the first sleeve
     if ((4 in ownedSourceFiles) && !options['disable-auto-reputation'] && Date.now() >= nextRepRefresh) {
-        try { reputationTargets = await getNsDataThroughFile(ns,
-            '(() => { const p=ns.getPlayer(), owned=new Set(ns.singularity.getOwnedAugmentations(true)), targets=[]; let gang=null; try{gang=ns.gang.inGang()?ns.gang.getGangInformation().faction:null;}catch{} for(const name of p.factions){if(name===gang)continue; const types=ns.singularity.getFactionWorkTypes(name); if(!types.length)continue; const augs=ns.singularity.getAugmentationsFromFaction(name).filter(a=>a!=="NeuroFlux Governor"&&!owned.has(a)); const rep=ns.singularity.getFactionRep(name), needed=Math.max(0,...augs.map(a=>ns.singularity.getAugmentationRepReq(a))); if(needed>rep)targets.push({type:"FACTION",name,workTypes:types,deficit:needed-rep,requiredRep:needed,priority:augs.includes("The Red Pill")?0:1});} for(const name of Object.keys(p.jobs)){const rep=ns.singularity.getCompanyRep(name);if(rep<400000)targets.push({type:"COMPANY",name,deficit:400000-rep,priority:2});} return targets.sort((a,b)=>a.priority-b.priority||a.deficit-b.deficit); })()', '/Temp/sleeve-reputation-targets.txt'); } catch { reputationTargets = []; }
+        const plannedTargets = readAugmentationRepTargets(ns, reset);
+        const configuredCompanies = companyFactionConfigs();
+        try {
+            const scan = await getNsDataThroughFile(ns,
+                '(() => { const p=ns.getPlayer(), owned=new Set(ns.singularity.getOwnedAugmentations(true)), plan=JSON.parse(ns.args[0]), companyConfigs=JSON.parse(ns.args[1]), targets=[], companyReps={}, backdoors={}; let gang=null; try{gang=ns.gang.inGang()?ns.gang.getGangInformation().faction:null;}catch{} for(const name of p.factions){if(name===gang)continue; const types=ns.singularity.getFactionWorkTypes(name); if(!types.length)continue; const augs=ns.singularity.getAugmentationsFromFaction(name).filter(a=>a!=="NeuroFlux Governor"&&!owned.has(a)); const rep=ns.singularity.getFactionRep(name); let needed=plan.hasPlan?(Number.isFinite(plan.targets[name])?plan.targets[name]:null):Math.max(0,...augs.map(a=>ns.singularity.getAugmentationRepReq(a))); if(needed===null)continue; if(needed>rep)targets.push({type:"FACTION",name,workTypes:types,deficit:needed-rep,requiredRep:needed,priority:augs.includes("The Red Pill")?0:1});} const jobs=Object.keys(p.jobs); for(const name of jobs){const config=companyConfigs[name]; if(!config)continue; try{companyReps[name]=ns.singularity.getCompanyRep(name); backdoors[config.server]=!!ns.getServer(config.server).backdoorInstalled;}catch{}} return {targets,jobs,companyReps,backdoors,joined:p.factions,invited:Array.isArray(p.factionInvitations)?p.factionInvitations:[]}; })()',
+                '/Temp/sleeve-reputation-targets.txt', [JSON.stringify(plannedTargets), JSON.stringify(configuredCompanies)]);
+            const companies = companyFactionTargets({ jobs: scan.jobs, companyReps: scan.companyReps, backdoors: scan.backdoors, joined: scan.joined, invited: scan.invited, companyConfigs: configuredCompanies });
+            reputationTargets = [...(scan.targets || []), ...companies].sort((a, b) => a.priority - b.priority || a.deficit - b.deficit);
+        } catch { reputationTargets = []; }
         nextRepRefresh = Date.now() + 60000;
     }
     let actualTasks = await getNsDataThroughFile(ns, 'ns.args.map(i=>ns.sleeve.getTask(i))', '/Temp/sleeve-tasks.txt', [...Array(numSleeves).keys()]);

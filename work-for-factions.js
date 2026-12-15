@@ -1,4 +1,5 @@
 import {captureAugmentationOwnership} from './augmentation-ownership-policy.js';
+import {companyFactionConfig, companyFactionRepRequirement} from './company-faction-policy.js';
 import {hashSpendingDecision,spendHashesWithPolicy} from './hash-spending-policy.js';
 import {observeFactionMembership,acknowledgeFactionMembership,augmentationFundingWorkTargets} from './faction-reassessment-policy.js';
 import {ensureFactionJoinPlan} from './faction-joining.js';
@@ -1610,7 +1611,7 @@ function jobPerformanceScore(player, entry) {
  * @param {NS} ns
  * @returns {Promise<boolean>} True if the company is backdoored */
 async function checkForBackdoor(ns, companyName) {
-    return await getNsDataThroughFile(ns, `ns.getServer(ns.args[0]).backdoorInstalled`, null, [serverByCompany[companyName]]);
+    return await getNsDataThroughFile(ns, `ns.getServer(ns.args[0]).backdoorInstalled`, null, [serverByCompany[companyName] || companyFactionConfig(companyName)?.server]);
 }
 
 /** Check the backdoor status of every server.
@@ -1637,7 +1638,7 @@ async function workForMegacorpFactionInvite(ns, factionName, waitForInvite) {
     let lastStatus = "", lastStatusUpdateTime = 0;
     let isStudying = false, isWorking = false, decidedNotToStudy = false;
     let backdoored = await checkForBackdoor(ns, companyName);
-    let repRequiredForFaction = (companyConfig?.repRequiredForFaction || 400_000) - (backdoored ? 100_000 : 0);
+    let repRequiredForFaction = companyFactionRepRequirement(backdoored, companyConfig?.repRequiredForFaction || 400_000);
     while (((currentReputation = (await getCompanyReputation(ns, companyName))) < repRequiredForFaction) && !player.factions.includes(factionName)) {
         if (breakToMainLoop()) return ns.print('INFO: Interrupting corporation work to check on high-level priorities.');
         const eligibility = entry => {

@@ -59,12 +59,22 @@ test('game measurements record elapsed time and reward once and keep twenty rece
 test('partial, ambiguous, reset, invalid and paused-long games do not become throughput evidence',()=>{
  const buckets={};for(const g of [game({wins:0}),game({startedAt:62000}),game({startedAt:-2e6}),game({size:19}),game({bonus:NaN})])assert.equal(recordGoPerformance(buckets,g,stats,61000),buckets);
 });
+test('w0r1d 19x19 measurements and interruptions record while other opponents reject 19',()=>{
+ const w=game({opponent:'????????????',size:19}),st={'????????????':{wins:6,losses:1,bonusPercent:11}};
+ const b=recordGoPerformance({},w,st,61000);assert.equal(b['????????????:19:normal'].games,1);assert.equal(b['????????????:19:normal'].size,19);
+ const rejected={};assert.equal(recordGoPerformance(rejected,game({opponent:'Netburners',size:19}),stats,61000),rejected);
+ const session=checkpoint({record:{opponent:'????????????',size:19,cheats:false,configuration:'test',startedAt:engineNow-5000}});
+ const interrupted=recordGoInterruptedTime({},session,checkpointReset,engineNow+60000);assert.equal(Object.values(interrupted)[0].size,19);
+ const original={},foreign=checkpoint({record:{...session.record,opponent:'Netburners'}});assert.equal(recordGoInterruptedTime(original,foreign,checkpointReset,engineNow+60000),original);
+});
 function bucket(size,extra={}){return {opponent:'Netburners',size,cheats:false,games:3,completed:3,wins:3,totalMs:180000,totalBonus:3,rewardVersion:2,...extra};}
 test('adaptive boards establish a 13x13 baseline and sample alternatives gradually',()=>{
  assert.equal(chooseGoBoardSize('Netburners',{}),13);
  assert.equal(chooseGoBoardSize('Netburners',{a:bucket(13,{games:2,completed:2})}),13);
  assert.equal(chooseGoBoardSize('Netburners',{a:bucket(13)}),7);
  assert.equal(chooseGoBoardSize('Illuminati',{a:bucket(13,{opponent:'Illuminati'})}),5);
+ assert.equal(chooseGoBoardSize('????????????',{}),19);
+ assert.equal(chooseGoBoardSize('????????????',{a:bucket(13,{opponent:'????????????'}),b:bucket(7,{opponent:'????????????'})}),19);
 });
 test('board selection favors measured reward per minute while rejecting unreliable sizes and other cheat modes',()=>{
  const rows={a:bucket(13,{completed:8}),b:bucket(7,{totalMs:30000,completed:8}),c:bucket(5,{totalMs:1000,wins:0,completed:8}),d:bucket(9,{totalMs:1,cheats:true})};
@@ -102,6 +112,10 @@ test('actual controller honors explicit board-size and disabled adaptive setting
   const h=await controller();h.set({goal:'hacknet',opponent:'Netburners','board-size':9,'adaptive-boards':explicit}, {},explicit);
   await h.checkNewGame(h.ns,{type:'gameOver'});assert.deepEqual(h.resets,[['Netburners',9]]);
  }
+});
+test('actual controller starts w0r1d on a 19x19 board',async()=>{
+ const h=await controller();h.set({goal:'hacking',opponent:'????????????','board-size':13,'adaptive-boards':false},{});
+ await h.checkNewGame(h.ns,{type:'gameOver'});assert.deepEqual(h.resets,[['????????????',19]]);
 });
 test('actual controller preserves the default board during streak achievements',async()=>{
  const h=await controller({liveGoGoals:()=>({goStreak:true})});h.set({goal:'speed',opponent:'Illuminati'}, {a:bucket(13,{opponent:'Illuminati'})});

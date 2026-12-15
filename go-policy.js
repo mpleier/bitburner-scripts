@@ -1,4 +1,5 @@
 export const goOpponents=['Netburners','Slum Snakes','The Black Hand','Tetrads','Daedalus','Illuminati','????????????'];
+const goBoardSizeAllowed=(opponent,size)=>[5,7,9,13].includes(size)||size===19&&opponent==='????????????';
 export function rankGoOpponents(stats={},goal='auto',node=1,performance={}) {
  const priorities={hacknet:{Netburners:5},crime:{'Slum Snakes':5},combat:{Tetrads:5},reputation:{Daedalus:5},
   money:{'The Black Hand':5},speed:{Illuminati:5},hacking:{'????????????':5}};
@@ -19,7 +20,7 @@ export function goOptionsError(o) {
  if(o['search-ms']!==undefined&&(!Number.isFinite(o['search-ms'])||o['search-ms']<1||o['search-ms']>50))return 'search-ms must be between 1 and 50.';
  if(o['search-nodes']!==undefined&&(!Number.isSafeInteger(o['search-nodes'])||o['search-nodes']<16||o['search-nodes']>1024))return 'search-nodes must be an integer between 16 and 1024.';
  try{rankGoOpponents({},o.goal);}catch{return 'Unknown Go goal: '+o.goal;}
- if(o['board-size']!==undefined&&![5,7,9,13].includes(o['board-size']))return 'board-size must be 5, 7, 9, or 13.';
+ if(o['board-size']!==undefined&&!goBoardSizeAllowed(o.opponent,o['board-size']))return 'board-size must be 5, 7, 9, or 13 (19 only for ????????????).';
  if(o.opponent&&!goOpponents.includes(o.opponent))return 'Unknown Go opponent: '+o.opponent;
  if(!Number.isFinite(o['cheat-chance-threshold'])||o['cheat-chance-threshold']<0||o['cheat-chance-threshold']>1)return 'cheat-chance-threshold must be between 0 and 1.';
  return null;
@@ -60,7 +61,7 @@ function goGroup(board,x,y,neighbors,at,id) {
  return {stones,liberties};
 }
 // Private, read-only after construction; no mutable geometry escapes this module.
-// Only native sizes persist, keeping the cache bounded at four tables.
+// Only native sizes persist, keeping the cache bounded at five tables.
 const goNeighborTables=new Map();
 function goNeighborTable(size){
  if(goNeighborTables.has(size))return goNeighborTables.get(size);
@@ -70,7 +71,7 @@ function goNeighborTable(size){
   if(x>0)table[offset]=id-size;if(x+1<size)table[offset+1]=id+size;
   if(y>0)table[offset+2]=id-1;if(y+1<size)table[offset+3]=id+1;
  }
- if([5,7,9,13].includes(size))goNeighborTables.set(size,table);
+ if([5,7,9,13,19].includes(size))goNeighborTables.set(size,table);
  return table;
 }
 /** Reuse connected groups and liberties for every hypothetical move in this immutable snapshot. */
@@ -209,7 +210,7 @@ export function goAliveChains(board,analysis=analyzeGoBoard(board)) {
 export function recordGoPerformance(buckets,game,stats,now=Date.now(),finalState=null) {
  const current=stats?.[game?.opponent];if(!game||!current||game.measurementExcluded)return buckets;
  const elapsed=now-game.startedAt,wins=Number(current.wins)-game.wins,losses=Number(current.losses)-game.losses;
- if(![5,7,9,13].includes(game.size)||!Number.isFinite(elapsed)||elapsed<1000||elapsed>1800000||wins+losses!==1||![0,1].includes(wins)||![0,1].includes(losses))return buckets;
+ if(!goBoardSizeAllowed(game.opponent,game.size)||!Number.isFinite(elapsed)||elapsed<1000||elapsed>1800000||wins+losses!==1||![0,1].includes(wins)||![0,1].includes(losses))return buckets;
  const bonus=Math.max(0,Number(current.bonusPercent)-game.bonus);if(!Number.isFinite(bonus))return buckets;
  const configuration=typeof game.configuration==='string'&&game.configuration.length<=80?game.configuration:null;
  const key=game.opponent+':'+game.size+':'+(game.cheats?'cheats':'normal')+(configuration?'|'+configuration:'');
@@ -221,7 +222,8 @@ export function recordGoPerformance(buckets,game,stats,now=Date.now(),finalState
 }
 
 export function chooseGoBoardSize(opponent,buckets={},cheats=false,explore=true,now=Date.now()) {
- const validRows=Object.values(buckets).filter(r=>r&&r.opponent===opponent&&r.cheats===cheats&&[5,7,9,13].includes(r.size)&&Number.isFinite(r.games)&&r.games>0&&Number.isFinite(r.wins)&&r.wins>=0&&r.wins<=r.games&&Number.isFinite(r.totalMs)&&r.totalMs>0);
+ if(opponent==='????????????')return 19;
+ const validRows=Object.values(buckets).filter(r=>r&&r.opponent===opponent&&r.cheats===cheats&&goBoardSizeAllowed(opponent,r.size)&&Number.isFinite(r.games)&&r.games>0&&Number.isFinite(r.wins)&&r.wins>=0&&r.wins<=r.games&&Number.isFinite(r.totalMs)&&r.totalMs>0);
  const games=validRows.reduce((s,r)=>s+(Number.isSafeInteger(r.completed)&&r.completed>=r.games?r.completed:r.games),0);
  // Compare a bounded two-hour window; refresh alternatives every thirty minutes.
  // Three trials spaced eight games apart must have time to accumulate evidence.
@@ -368,7 +370,7 @@ export function recordGoInterruptedTime(buckets,session,reset,now=Date.now(),rea
  const g=session?.record;
  if(!Number.isFinite(reset?.lastNodeReset)||!Number.isFinite(reset?.lastAugReset)||session?.schemaVersion!==1||session.state!=='active'||session.nodeReset!==reset?.lastNodeReset||session.augReset!==reset?.lastAugReset||
   !['tactical','search-v1'].includes(session.engine)||typeof session.id!=='string'||!session.id.length||session.id.length>160||!g||g.measurementExcluded||
-  typeof g.opponent!=='string'||!goOpponents.includes(g.opponent)||![5,7,9,13].includes(g.size)||typeof g.cheats!=='boolean'||typeof g.configuration!=='string'||!g.configuration.length||g.configuration.length>80)return buckets;
+  typeof g.opponent!=='string'||!goOpponents.includes(g.opponent)||!goBoardSizeAllowed(g.opponent,g.size)||typeof g.cheats!=='boolean'||typeof g.configuration!=='string'||!g.configuration.length||g.configuration.length>80)return buckets;
  const ms=session.at-g.startedAt;
  if(![now,session.at,g.startedAt,ms].every(Number.isFinite)||session.at>now||now-session.at>7200000||ms<=0||ms>1800000)return buckets;
  const key=g.opponent+':'+g.size+':'+(g.cheats?'cheats':'normal')+'|'+g.configuration,old=buckets[key];

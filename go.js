@@ -31,7 +31,7 @@ const argsSchema = [
     ['allow-self-atari',false], // Permit non-capturing moves that leave the played group with only one liberty.
     ['adaptive-boards',true], // Measure bonus per minute and gradually compare board sizes unless board-size is explicit.
     ['early-pass',true], // Pass only when territory is settled and every friendly group has two vital regions.
-    ['board-size',13], // Supported native sizes: 5, 7, 9, 13.
+    ['board-size',13], // Supported native sizes: 5, 7, 9, 13 (19 for ????????????).
     ['opponent',''], // Optional explicit opponent override
     ['cheats', true], // (Now true by default - but still an option for backwards compatibility) This is only possible if you have BN14.2
     ['disable-cheats', false], // Set to true if you want to *not* use cheats for some reason.

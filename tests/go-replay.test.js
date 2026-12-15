@@ -25,6 +25,12 @@ test('replay validation rejects malformed, sparse, oversized and out-of-order da
  for(const mutate of [c=>{c.samples=[];},c=>{c.source='synthetic';},c=>{c.samples[0].valid[0][0]=true;},c=>{delete c.samples[0].valid[0][1];},c=>{delete c.samples[0].board[1];},c=>{c.samples[0].currentPlayer='None';},c=>{c.samples[0].historyLength=-1;},c=>{c.samples[0].opponent='unknown';},c=>{c.extra='x'.repeat(60001);},c=>{c.samples.push({...c.samples[0],at:c.at-1});}]){const c=corpus();mutate(c);assert.equal(validGoReplay(c),false);}
  assert.equal(Function('return ('+validGoReplay.toString()+')')()(corpus()),true);
 });
+test('replay accepts 19x19 only for the w0r1d opponent',()=>{
+ const good=appendGoReplay(null,diverseSnapshot(19,'????????????',100),reset,1000000);assert.equal(validGoReplay(good),true);assert.equal(good.samples[0].board.length,19);
+ assert.equal(validGoReplay(appendGoReplay(null,diverseSnapshot(19,'Tetrads',100),reset,1000000)),false);
+ const forged=JSON.parse(JSON.stringify(good));forged.samples[0].opponent='Tetrads';assert.equal(validGoReplay(forged),false);
+ assert.equal(Function('return ('+validGoReplay.toString()+')')()(good),true);
+});
 test('replay benchmark respects native false flags and verifies evaluator equality without mutations',()=>{
  const c=corpus(),before=JSON.stringify(c);let time=0;const result=benchmarkGoReplay(c,{rounds:3,iterations:2,clock:()=>++time});assert.equal(result.samples,1);assert.equal(result.cases[0].legalMoves,23);assert.equal(result.cases[0].excludedEmptyPoints,1);assert.equal(result.cases[0].identical,true);assert.equal(JSON.stringify(c),before);
  const noMoves=corpus();noMoves.samples[0].valid=noMoves.samples[0].valid.map(r=>r.map(()=>false));assert.equal(benchmarkGoReplay(noMoves,{rounds:3,iterations:1}).cases[0].legalMoves,0);

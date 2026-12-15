@@ -5,7 +5,7 @@ export function validGoReplay(corpus){
   let prior=-Infinity;
   for(const s of corpus.samples){
    if(!s||!Number.isFinite(s.at)||s.at<0||s.at<prior||!['Netburners','Slum Snakes','The Black Hand','Tetrads','Daedalus','Illuminati','????????????'].includes(s.opponent)||s.currentPlayer!=='Black'||!Number.isSafeInteger(s.historyLength)||s.historyLength<0)return false;
-   const n=s.board?.length;if(!Array.isArray(s.board)||![5,7,9,13].includes(n)||!Array.isArray(s.valid)||s.valid.length!==n)return false;
+   const n=s.board?.length;if(!Array.isArray(s.board)||!([5,7,9,13].includes(n)||n===19&&s.opponent==='????????????')||!Array.isArray(s.valid)||s.valid.length!==n)return false;
    for(let x=0;x<n;x++){if(typeof s.board[x]!=='string'||s.board[x].length!==n||!/^[XO.#]+$/.test(s.board[x])||!Array.isArray(s.valid[x])||s.valid[x].length!==n)return false;for(let y=0;y<n;y++)if(typeof s.valid[x][y]!=='boolean'||s.valid[x][y]&&s.board[x][y]!=='.')return false;}
    prior=s.at;
   }

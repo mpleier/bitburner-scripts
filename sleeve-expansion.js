@@ -29,27 +29,38 @@ export function expandSleeves(ns, fraction = 1) {
       if (ns.sleeve.getNumSleeves() > before) { remaining -= cost; bought++; }
     }
   }
-  const candidates = [];
-  let nextMemoryCost = Infinity;
+  // Memory only sets the starting sync after a BitNode reset (Sleeve.prestige -> max(memory,1)).
+  // In BN10 that value is clamped to at least 25, so upgrades that do not raise max(25, memory) are wasted.
+  const startSync = memory => reset.currentNode === 10 ? Math.max(25, memory) : Math.max(1, memory);
+  const marginalCost = (index, memory) => {
+    const cost = typeof ns.sleeve.getMemoryUpgradeCost === 'function' ? ns.sleeve.getMemoryUpgradeCost(index, 1) : NaN;
+    return Number.isFinite(cost) && cost > 0 ? cost : 1e12 * Math.pow(1.02, memory - 1);
+  };
+  const candidates = new Map();
   for (let index = 0; index < ns.sleeve.getNumSleeves(); index++) {
     const memory = ns.sleeve.getSleeve(index).memory;
-    if (!Number.isFinite(memory) || memory >= 100) continue;
-    let amount = Math.min(10, 100 - memory);
-    while (amount > 1 && ns.sleeve.getMemoryUpgradeCost(index, amount) > remaining) amount--;
-    const cost = ns.sleeve.getMemoryUpgradeCost(index, amount);
-    if (Number.isFinite(cost) && cost > 0) nextMemoryCost = Math.min(nextMemoryCost, cost);
-    candidates.push({ index, amount, cost, memory });
+    if (!Number.isFinite(memory) || memory >= 100 || startSync(memory + 1) <= startSync(memory)) continue;
+    const cost = marginalCost(index, memory);
+    if (Number.isFinite(cost) && cost > 0) candidates.set(index, { index, memory, cost });
   }
-  for (const item of candidates.sort((a, b) => a.cost - b.cost)) {
-    while (item.amount > 1 && item.cost > remaining) {
-      item.amount--;
-      item.cost = ns.sleeve.getMemoryUpgradeCost(item.index, item.amount);
-    }
-    if (!affordable(item.cost)||!claimSpending(ns,"sleeveExpansion",item.cost)) continue;
-    ns.sleeve.upgradeMemory(item.index, item.amount);
-    if (ns.sleeve.getSleeve(item.index).memory > item.memory) { remaining -= item.cost; upgraded++; }
+  const nextMemoryCost = () => {
+    let cheapest = Infinity;
+    for (const item of candidates.values()) if (item.cost < cheapest) cheapest = item.cost;
+    return cheapest;
+  };
+  while (candidates.size) {
+    let best = null;
+    for (const item of candidates.values()) if (!best || item.cost < best.cost) best = item;
+    if (!best || !affordable(best.cost) || !claimSpending(ns, "sleeveExpansion", best.cost)) break;
+    const before = ns.sleeve.getSleeve(best.index).memory;
+    ns.sleeve.upgradeMemory(best.index, 1);
+    const after = ns.sleeve.getSleeve(best.index).memory;
+    if (after > before) { remaining -= best.cost; upgraded++; }
+    if (after >= 100 || startSync(after + 1) <= startSync(after)) candidates.delete(best.index);
+    else candidates.set(best.index, { index: best.index, memory: after, cost: marginalCost(best.index, after) });
   }
-  return { available: true, bought, upgraded, remaining, nextMemoryCost: Number.isFinite(nextMemoryCost) ? nextMemoryCost : null };
+  let nextCost = nextMemoryCost();
+  return { available: true, bought, upgraded, remaining, nextMemoryCost: Number.isFinite(nextCost) ? nextCost : null };
 }
 
 export async function main(ns) {

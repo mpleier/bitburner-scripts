@@ -1,3 +1,4 @@
+import {corporationArtifactFresh} from './overview-safety-policy.js';
 /** Fixed, read-only performance views. Self-contained for the command worker.
  * Stale data is labelled instead of silently presenting it as live state. */
 export function readAutomationPerformance(ns,section='hacking',now=Date.now()) {
@@ -28,7 +29,7 @@ export function readAutomationPerformance(ns,section='hacking',now=Date.now()) {
  }
  if(section==='managers'){
   const paths=[['infiltration-manager.js','tasks/infiltration-status.json'],['go.js','tasks/go-status.json'],['sleeve.js','tasks/sleeve-status.json'],['corporation-manager.js','tasks/corporation-status.json']];
-  return {...result,managers:paths.map(([script,path])=>{const r=read(path),p=processes.find(p=>p.filename.replace(/^\//,'')===script);
+  return {...result,managers:paths.map(([script,path])=>{const raw=read(path),current=corporationArtifactFresh(raw,reset),r=current?raw:null,p=processes.find(p=>p.filename.replace(/^\//,'')===script);
    return {script,pid:p?.pid??null,state:p?(r&&(r.pid??r.ownerPid)===p.pid&&Number.isFinite(r.at)&&r.at>=Math.max(reset.lastNodeReset,reset.lastAugReset)&&r.at<=now&&now-r.at<=120000?(r.state??r.status??r.mode??'running'):'awaiting-current-status'):'not-running',at:r?.at??null,reason:r?.reason??r?.error??null};})};
  }
  throw Error('Choose hacking, progression or managers');

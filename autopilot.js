@@ -1033,7 +1033,7 @@ export async function main(ns) {
                 corporationReady = corporationControllerReady({hasCorporation, sourceFiles:unlockedSFs, node:resetInfo.currentNode,
                     money:player.money, stocks, reserve, planAllowance, allowed:achievementActionAllowed(ns, 'corporation'),
                     disabled:!!options['disable-corporation'], nodeDisabled:resetInfo.bitNodeOptions?.disableCorporation===true, multipliers:bitNodeMults, devMode:options['corporation-dev-mode']===true});
-                if (options['corporation-dev-mode']===true && !corporationWorthCreating(bitNodeMults))
+                if (options['corporation-dev-mode']===true && corporationWorthCreating(bitNodeMults, {devMode:true}) && !corporationWorthCreating(bitNodeMults))
                     log_once(ns, `WARNING: TEMPORARY corporation dev mode is on: running a corporation in BN${resetInfo.currentNode} for script development although valuation x${bitNodeMults?.CorporationValuation} cannot repay its $150b. Turn off --corporation-dev-mode when done.`);
                 if (!hasCorporation && !corporationWorthCreating(bitNodeMults, {devMode:options['corporation-dev-mode']===true}))
                     log_once(ns, `INFO: Not creating a corporation in BN${resetInfo.currentNode}: valuation x${bitNodeMults?.CorporationValuation} and dividend exponent ${formatNumber((bitNodeMults?.CorporationSoftcap ?? 0) - 0.15)} cannot repay its $150b.`);
@@ -1104,12 +1104,17 @@ export async function main(ns) {
             // If we have SF4, but not level 3, instruct daemon.js to reserve additional home RAM
             let daemonReservedRam = (4 in unlockedSFs) && unlockedSFs[4] < 3
                 ? Math.min(homeRam*.25, 32 * ((unlockedSFs[4] ?? 0) == 2 ? 4 : 16)) : 0;
-            // The corporation manager is large and home-only; leave it enough RAM to start even
-            // while the daemon is filling home with hack batches.
+            // The corporation manager is large; reserve its RAM plus launch headroom when it will run on home.
+            // A cloud-eligible manager that cannot fit on home is placed on cloud by launchScriptHelper instead.
             const corporationRam = ns.getScriptRam(getFilePath('corporation-manager.js'), 'home');
+            const corporationHeadroom = homeRamReserve(ns);
+            const corporationHomePlacement = Number.isFinite(corporationRam) && corporationRam > 0 &&
+                corporationRam + corporationHeadroom <= homeRam &&
+                !cloudPreferred('corporation-manager.js', {homeMaxRam: homeRam, cloudHosts: cloudRunHosts(ns)});
             if (!options['disable-corporation'] && (corporationReady || findScript('corporation-manager.js')) &&
-                Number.isFinite(corporationRam) && corporationRam > 0)
-                daemonReservedRam = Math.max(daemonReservedRam, corporationRam + 64);
+                Number.isFinite(corporationRam) && corporationRam > 0 &&
+                (corporationHomePlacement || !Object.hasOwn(cloudEligible, 'corporation-manager.js')))
+                daemonReservedRam = Math.max(daemonReservedRam, corporationRam + Math.max(64, corporationHeadroom));
             if (daemonReservedRam > 0) daemonArgs.push('--reserved-ram', daemonReservedRam);
         }
 
@@ -1318,14 +1323,13 @@ export async function main(ns) {
             else {
                 const requiredRam = ns.getScriptRam(script, 'home');
                 const otherManagersRam = managerStatus.filter(item => item.script !== 'corporation-manager.js' && item.state === 'waiting-for-ram').reduce((sum, item) => sum + item.ram, 0);
-                // Reclaiming only cancels disposable workers, so a controller larger than the resident fleet's
-                // remainder can never be launched; do not churn reclamation attempts every cycle for it.
-                if (requiredRam > 0 && requiredRam + homeRamReserve(ns) + protectedRam > homeRam)
+                const cloudEligibleManager = Object.hasOwn(cloudEligible, 'corporation-manager.js');
+                const homeFits = requiredRam > 0 && requiredRam + homeRamReserve(ns) + protectedRam <= homeRam;
+                // Reclaiming only cancels disposable workers; a controller that cannot fit home still runs on a
+                // cloud host when cloud-run-policy allows it, and launchScriptHelper performs that fallback.
+                if (requiredRam > 0 && !homeFits && !cloudEligibleManager)
                     log_once(ns, `INFO: corporation-manager.js needs ${formatNumber(requiredRam)} GB but the resident fleet leaves ${formatNumber(Math.max(0, homeRam - protectedRam))} GB on home; waiting for a home RAM upgrade.`, false);
-                else if (requiredRam > 0 && reclaimHomeRam(ns,requiredRam+homeRamReserve(ns)+otherManagersRam))
-                    launchScriptHelper(ns, 'corporation-manager.js');
-                // launchScriptHelper runs it on a cloud server when home cannot hold it.
-                if (requiredRam > 0 && !findScript('corporation-manager.js') && Object.hasOwn(cloudEligible, 'corporation-manager.js') && requiredRam + homeRamReserve(ns) + protectedRam > homeRam)
+                if (requiredRam > 0 && (reclaimHomeRam(ns, requiredRam + homeRamReserve(ns) + otherManagersRam) || cloudEligibleManager))
                     launchScriptHelper(ns, 'corporation-manager.js');
             }
         }

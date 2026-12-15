@@ -1,11 +1,12 @@
 import {quoteCorporationAdvertisingCandidate,planCorporationAdvertisingGroups,executeCorporationAdvertisingGroup,refreshCorporationAdvertisingRecovery} from './corporation-advert-bundle-policy.js';
 import {corporationDevelopmentDelay,corporationAdvertisingDelay,planCorporationDelayedReturns} from './corporation-delayed-return-policy.js';
 import {captureCorporationCalibration,observeCorporationCalibration,calibrateCorporationGrowth} from './corporation-calibration-policy.js';
-import {corporationGrowthPhase,corporationFundingGoal,corporationFundingDiagnostics,corporationHashMilestone,corporationHashBudgetReset} from './corporation-priority-policy.js';
+import {corporationGrowthPhase,corporationFundingGoal,corporationFundingDiagnostics,corporationHashMilestone,corporationHashBudgetReset,pruneCorporationHashBudgetEntries} from './corporation-priority-policy.js';
 import {hashSpendingDecision,spendHashesWithPolicy} from './hash-spending-policy.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
 import {registerAutomation,automationHeartbeat,maintenanceRequested} from './runtime-policy.js';
 import {achievementActionAllowed} from './achievement-policy.js';
+import {corporationArtifactFresh} from './overview-safety-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
 import { divisionBoostGain,expansionGain,corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,secondaryDivisionSavings,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
@@ -177,7 +178,7 @@ export async function main(ns) {
     ns.tprint("Corporation manager stopped: requires BitNode 3 or Source-File 3 access.");
     return;
   }
-  try{const saved=JSON.parse(ns.read(financeFile));if(saved.nodeReset===resetInfo.lastNodeReset&&saved.corporation===corp()?.name){financeHistory=saved.history;lastShareSaleAt=Number(saved.lastShareSaleAt)||0;}}catch{}
+  try{const saved=JSON.parse(ns.read(financeFile));if(corporationArtifactFresh(saved,resetInfo)&&saved.corporation===corp()?.name){financeHistory=saved.history;lastShareSaleAt=Number(saved.lastShareSaleAt)||0;}}catch{}
   const hasHacknetServers = () =>
     resetInfo.currentNode === 9 || Number(sf(9)) > 0;
 
@@ -305,8 +306,9 @@ export async function main(ns) {
   };
   const growthPlans=new Map();let growthDecisions=[];let advertisingRecovery=new Map();const marketRows=new Map();let growthMarket=null;
   const calibrationScope=JSON.stringify([resetInfo.lastNodeReset,resetInfo.lastAugReset,corp()?.name]),calibrationFile='tasks/corporation-upgrade-calibration.json';let calibrationState=null;
+  const routineCalibrationDecision=d=>typeof d?.label==='string'&&(/^Boost inventory /.test(d.label)||/^Achievement production storage$/.test(d.label)||/(?:^|\b)(?:supply|tea|party|boost order)(?:\b|$)/i.test(d.label));
   try{calibrationState=JSON.parse(ns.read(calibrationFile));}catch{}
-  try{const m=JSON.parse(ns.read('tasks/corporation-growth-market.json'));if(m.scope===JSON.stringify([resetInfo.lastNodeReset,corp()?.name])&&Number.isFinite(m.at)&&m.at<=Date.now()&&Date.now()-m.at<=120000)growthMarket=m;}catch{}
+  try{const m=JSON.parse(ns.read('tasks/corporation-growth-market.json'));if(corporationArtifactFresh(m,resetInfo)&&m.scope===JSON.stringify([resetInfo.lastNodeReset,corp()?.name])&&Number.isFinite(m.at)&&m.at<=Date.now()&&Date.now()-m.at<=120000)growthMarket=m;}catch{}
   // Valuation quiet window before accepting an investment round (see investmentQuietHold).
   let lastValuationSpendAt=0,fundingQuietUntil=0;
   const fundingQuiet=()=>Date.now()<fundingQuietUntil;
@@ -440,21 +442,30 @@ export async function main(ns) {
   // same budget or it publishes a milestone the spender rejects while its reserve still blocks every other sink.
   const corporateHashBudget=(key,limit,maxPurchases)=>{
     let saved;try{saved=JSON.parse(ns.read('tasks/corporation-hash-budget.json'));}catch{}
-    const entries=saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset?saved.entries||{}:{};
+    const entriesRaw=saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset?saved.entries||{}:{};
+    const pruned=pruneCorporationHashBudgetEntries(entriesRaw,{currentKeys:[key],nodeReset:resetInfo.lastNodeReset});
+    const entries=pruned.entries;
+    if(pruned.changed&&saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset){
+      try{ns.write('tasks/corporation-hash-budget.json',JSON.stringify({schemaVersion:1,nodeReset:resetInfo.lastNodeReset,entries}),'w');}catch{}
+    }
     const used=entries[key]||{purchases:0,spent:0};
     const valid=Number.isSafeInteger(used.purchases)&&used.purchases>=0&&Number.isFinite(used.spent)&&used.spent>=0;
     return {remainingPurchases:valid?maxPurchases-used.purchases:0,remainingHashes:valid?limit-used.spent:0,canAdd:!!entries[key]||Object.keys(entries).length<128};
   };
-  const quoteCorporateHashes=(funding,research=[],limit=5000,maxPurchases=16)=>{
+  const quoteCorporateHashes=(funding,research=[],limit=5000,maxPurchases=16,extraKeys=[])=>{
     let saved;try{saved=JSON.parse(ns.read('tasks/corporation-hash-budget.json'));}catch{}
-    const entries=saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset?saved.entries||{}:{};
+    const entriesRaw=saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset?saved.entries||{}:{};
     // A funding milestone's budget restarts only when its real cash gap has grown since the budget was granted;
     // see corporationHashBudgetReset. The cap is the hash spender's fixed per-milestone limit, not the balance.
     const currentGap=funding&&Number.isFinite(funding.cost)?Math.max(0,funding.cost-Math.max(0,funds()-reserve)):null;
     const currentKey=funding?JSON.stringify(['Sell for Corporation Funds',funding.label,Number.isFinite(funding.cost)?funding.cost:null]):null;
+    const activeKeys=[...(Array.isArray(extraKeys)?extraKeys:[]),...(currentKey?[currentKey]:[]),
+      ...(Array.isArray(research)?research:[]).filter(r=>typeof r?.division==='string'&&typeof r.name==='string').map(r=>JSON.stringify(['Exchange for Corporation Research',r.division+': '+r.name,null]))];
+    const pruned=pruneCorporationHashBudgetEntries(entriesRaw,{currentKeys:activeKeys,nodeReset:resetInfo.lastNodeReset});
+    const entries=pruned.entries;
     const replacement=currentKey&&entries[currentKey]?corporationHashBudgetReset(entries[currentKey],currentGap,funding.staged===true?20000:5000):null;
-    if(replacement&&saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset){
-      entries[currentKey]=replacement;
+    if(replacement&&currentKey)entries[currentKey]=replacement;
+    if((replacement||pruned.changed)&&saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset){
       try{ns.write('tasks/corporation-hash-budget.json',JSON.stringify({schemaVersion:1,nodeReset:resetInfo.lastNodeReset,entries}),'w');}catch{}
     }
     return corporationHashMilestone(funding,research,{funds:funds(),reserve,quote:cSafeHashCost,maxPurchases,
@@ -528,8 +539,11 @@ export async function main(ns) {
       liveFunding={...liveFunding,cashGap:Math.min(liveFunding.cashGap,receipts*1e9),staged:true};
     }
     const hashBudget=Math.max(1,Math.min(available,liveFunding?.staged?20000:5000));
-    const researchMilestone=research.length?quoteCorporateHashes(null,research,hashBudget,liveFunding?.staged?32:16):null;
-    hashMilestone=researchMilestone||quoteCorporateHashes(liveFunding,!growthGoal&&expansionFunding?[]:research,hashBudget,liveFunding?.staged?32:16);
+    const researchKeys=research.map(r=>JSON.stringify(['Exchange for Corporation Research',r.division+': '+r.name,null]));
+    const fundingKey=liveFunding?JSON.stringify(['Sell for Corporation Funds',liveFunding.label,Number.isFinite(liveFunding.cost)?liveFunding.cost:null]):null;
+    const activeHashKeys=[...(fundingKey?[fundingKey]:[]),...researchKeys];
+    const researchMilestone=research.length?quoteCorporateHashes(null,research,hashBudget,liveFunding?.staged?32:16,activeHashKeys):null;
+    hashMilestone=researchMilestone||quoteCorporateHashes(liveFunding,!growthGoal&&expansionFunding?[]:research,hashBudget,liveFunding?.staged?32:16,activeHashKeys);
     // If the current hash balance is below the next receipt, still publish the target so
     // other consumers reserve hashes instead of spending the corporation's ramp.
     if(!hashMilestone&&liveFunding?.staged){
@@ -768,7 +782,7 @@ export async function main(ns) {
   const researchContexts=new Map(),researchSamples=new Map(),researchDecisions={},upkeepHistory=new Map(),upkeepPaid=new Map();
   const recordUpkeep=(division,kind,cost)=>{const paid=upkeepPaid.get(division)||{tea:0,party:0};paid[kind]+=cost;upkeepPaid.set(division,paid);};
   const researchStateFile='tasks/corporation-research-state.json';
-  try{const saved=JSON.parse(ns.read(researchStateFile));if(saved.nodeReset===resetInfo.lastNodeReset&&saved.corporation===corp()?.name){for(const [division,sample]of Object.entries(saved.divisions||{}))researchSamples.set(division,sample);for(const [division,samples]of Object.entries(saved.upkeep||{}))upkeepHistory.set(division,samples);}}catch{}
+  try{const saved=JSON.parse(ns.read(researchStateFile));if(corporationArtifactFresh(saved,resetInfo)&&saved.corporation===corp()?.name){for(const [division,sample]of Object.entries(saved.divisions||{}))researchSamples.set(division,sample);for(const [division,samples]of Object.entries(saved.upkeep||{}))upkeepHistory.set(division,samples);}}catch{}
   const researchContext=(division,d)=>{
     if(researchContexts.has(division))return researchContexts.get(division);
     const rate=corporationResearchRate(researchSamples.get(division),d.researchPoints);
@@ -1160,7 +1174,7 @@ export async function main(ns) {
   };
 
   const productMetricsFile='tasks/corporation-product-metrics.json';let productMetrics={},productHistory={};
-  try{const saved=JSON.parse(ns.read(productMetricsFile));if(saved.nodeReset===resetInfo.lastNodeReset&&saved.corporation===corp()?.name){productMetrics=saved.divisions||{};productHistory=saved.productsByDivision||{};}}catch{}
+  try{const saved=JSON.parse(ns.read(productMetricsFile));if(corporationArtifactFresh(saved,resetInfo)&&saved.corporation===corp()?.name){productMetrics=saved.divisions||{};productHistory=saved.productsByDivision||{};}}catch{}
   const productScienceHold=new Set();
   const manageProductDevelopment=division=>{
     const d=safe('Read product cycle',()=>c.getDivision(division));if(!d?.cities?.length||recovering)return;
@@ -1300,7 +1314,7 @@ export async function main(ns) {
   const lifecycleFile = 'tasks/corporation-lifecycle.json';
   try {
     const saved = JSON.parse(ns.read(lifecycleFile) || '{}');
-    if (saved.nodeReset === resetInfo.lastNodeReset && saved.corporation === corp()?.name) {
+    if (corporationArtifactFresh(saved,resetInfo) && saved.corporation === corp()?.name) {
       if (Number.isFinite(saved.growthBank)) growthBank = Math.max(0, saved.growthBank);
       lastExpansion = Number(saved.lastExpansion) || 0;
       advertisingRecovery=refreshCorporationAdvertisingRecovery(saved.advertisingRecovery,divisions().map(name=>safe('Restore advertising recovery',()=>c.getDivision(name))||{name}));
@@ -1308,12 +1322,12 @@ export async function main(ns) {
   } catch { /* No previous lifecycle state. */ }
   try {
     const saved = JSON.parse(ns.read(otherProductStateFile) || '{}');
-    if (saved.nodeReset === resetInfo.lastNodeReset && saved.corporation === corp()?.name)
+    if (corporationArtifactFresh(saved,resetInfo) && saved.corporation === corp()?.name)
       otherProductTimes = saved.divisions || {};
   } catch { }
   try {
     const previous = JSON.parse(ns.read(productStateFile) || '{}');
-    if (previous.nodeReset === resetInfo.lastNodeReset && previous.corporation === corp()?.name)
+    if (corporationArtifactFresh(previous,resetInfo) && previous.corporation === corp()?.name)
       lastProductAt = Number(previous.at) || 0;
   } catch { /* First run: start with a fresh product cycle. */ }
   if (typeof ns.atExit === 'function') ns.atExit(() => clearCorporationBuyRates(c));
@@ -1322,7 +1336,7 @@ export async function main(ns) {
     try {
       if(!canManage()){
         clearCorporationBuyRates(c);
-        await ns.write('tasks/corporation-status.json',JSON.stringify({at:Date.now(),pid:ns.pid,mode:'suspended'}),'w');
+        await ns.write('tasks/corporation-status.json',JSON.stringify({at:Date.now(),pid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,mode:'suspended'}),'w');
         await ns.sleep(1000);continue;
       }
       const info = corp();
@@ -1333,7 +1347,7 @@ export async function main(ns) {
       advertisingRecovery=refreshCorporationAdvertisingRecovery([...advertisingRecovery],divisions().map(name=>safe('Refresh advertising recovery',()=>c.getDivision(name))||{name}));
       const completedCycle=managedOnce;
       if(completedCycle)researchCycle++;
-      const calibrationEvents=calibrationState?.events||[];
+      const calibrationEvents=(calibrationState?.events||[]).filter(d=>!routineCalibrationDecision(d));
       const calibrationReading=completedCycle&&Array.isArray(calibrationEvents)&&(!calibrationEvents.length||calibrationEvents.length===1&&calibrationEvents[0]?.calibrationQuote)?captureCorporationCalibration(c,info,constants):null;
       calibrationState=observeCorporationCalibration(calibrationState,{scope:calibrationScope,at:Date.now(),snapshot:calibrationReading,events:calibrationEvents});
       managedOnce = true;
@@ -1602,18 +1616,18 @@ export async function main(ns) {
         ns.print(`Spent hashes on "${spentOn}" (${ns.format.number(hashCount)} hashes remaining).`);
       }
 
-      calibrationState.events=growthDecisions.filter(d=>['purchased','ordered'].includes(d.state)||d.state==='rejected'&&d.cost>0).slice(0,128);
+      calibrationState.events=growthDecisions.filter(d=>!routineCalibrationDecision(d)&&(['purchased','ordered'].includes(d.state)||d.state==='rejected'&&d.cost>0)).slice(0,128);
       if(spentOn==='Exchange for Corporation Research')calibrationState.events.push({state:'changed',label:'Corporate hash research'});
       await ns.write(calibrationFile,JSON.stringify(calibrationState),'w');
       const liveStatus = corp() || info;
       for(const division of divisions())upkeepHistory.set(division,observeCorporationUpkeep(upkeepHistory.get(division),upkeepPaid.get(division)||{tea:0,party:0}));
-      await ns.write(researchStateFile,JSON.stringify({upkeep:Object.fromEntries(upkeepHistory),nodeReset:resetInfo.lastNodeReset,corporation:info.name,divisions:Object.fromEntries(researchSamples)}),'w');
-      if(growthMarket)await ns.write('tasks/corporation-growth-market.json',JSON.stringify(growthMarket),'w');
-      await ns.write(productMetricsFile,JSON.stringify({nodeReset:resetInfo.lastNodeReset,corporation:info.name,divisions:productMetrics,productsByDivision:productHistory}),'w');
-      await ns.write(productStateFile,JSON.stringify({at:lastProductAt,nodeReset:resetInfo.lastNodeReset,corporation:info.name}),'w');
-      await ns.write(otherProductStateFile,JSON.stringify({nodeReset:resetInfo.lastNodeReset,corporation:info.name,divisions:otherProductTimes}),'w');
-      await ns.write(financeFile,JSON.stringify({at:Date.now(),pid:ns.pid,nodeReset:resetInfo.lastNodeReset,corporation:info.name,history:financeHistory,lastShareSaleAt,decision:financeDecision&&{accept:financeDecision.accept,holdIPO:financeDecision.holdIPO,reason:financeDecision.reason,capitalBlocked:financeDecision.capitalBlocked,stageFunded:financeDecision.stageFunded,stageCapital:financeDecision.stageCapital,stageDivision:financeDecision.stageDivision}}),'w');
-      await ns.write(lifecycleFile, JSON.stringify({nodeReset: resetInfo.lastNodeReset, corporation: info.name, growthBank, lastExpansion, advertisingRecovery:[...advertisingRecovery]}), 'w');
+      await ns.write(researchStateFile,JSON.stringify({upkeep:Object.fromEntries(upkeepHistory),nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,corporation:info.name,divisions:Object.fromEntries(researchSamples)}),'w');
+      if(growthMarket)await ns.write('tasks/corporation-growth-market.json',JSON.stringify({...growthMarket,augReset:resetInfo.lastAugReset}),'w');
+      await ns.write(productMetricsFile,JSON.stringify({nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,corporation:info.name,divisions:productMetrics,productsByDivision:productHistory}),'w');
+      await ns.write(productStateFile,JSON.stringify({at:lastProductAt,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,corporation:info.name}),'w');
+      await ns.write(otherProductStateFile,JSON.stringify({nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,corporation:info.name,divisions:otherProductTimes}),'w');
+      await ns.write(lifecycleFile, JSON.stringify({nodeReset: resetInfo.lastNodeReset, augReset: resetInfo.lastAugReset, corporation: info.name, growthBank, lastExpansion, advertisingRecovery:[...advertisingRecovery]}), 'w');
+      await ns.write(financeFile,JSON.stringify({at:Date.now(),pid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,corporation:info.name,history:financeHistory,lastShareSaleAt,decision:financeDecision&&{accept:financeDecision.accept,holdIPO:financeDecision.holdIPO,reason:financeDecision.reason,capitalBlocked:financeDecision.capitalBlocked,stageFunded:financeDecision.stageFunded,stageCapital:financeDecision.stageCapital,stageDivision:financeDecision.stageDivision}}),'w');
       const boughtThisCycle=growthDecisions.some(d=>['purchased','ordered'].includes(d.state));
       if(boughtThisCycle)lastCorpPurchaseAt=Date.now();
       const stallNotice=corporationGrowthStallNotice({lastPurchaseAt:lastCorpPurchaseAt,lastAlertAt:lastCorpStallAlertAt,now:Date.now(),

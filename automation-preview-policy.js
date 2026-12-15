@@ -1,5 +1,6 @@
 import {moduleManifest,priorityManagerPlan,corporationControllerReady} from './automation-manifest.js';
 import {homeRamLaunchReserve,homeRamWorkerKind} from './home-ram-policy.js';
+import {corporationArtifactFresh} from './overview-safety-policy.js';
 
 /** Honor a saved inspection mode before autopilot can register or persist configuration. */
 export function previewRequested(ns){
@@ -16,13 +17,13 @@ export function previewOptions(ns,schema){
 }
 
 /** Read-only observation. Does not invoke gameplay APIs, claim budgets, launch or write files. */
-export function collectAutomationPreview(ns,options=null,now=Date.now(),manifest=moduleManifest,managerPlan=priorityManagerPlan,headroom=homeRamLaunchReserve,workerKind=homeRamWorkerKind,controllerReady=corporationControllerReady){
+export function collectAutomationPreview(ns,options=null,now=Date.now(),manifest=moduleManifest,managerPlan=priorityManagerPlan,headroom=homeRamLaunchReserve,workerKind=homeRamWorkerKind,controllerReady=corporationControllerReady,artifactFresh=corporationArtifactFresh){
  const read=file=>{try{return JSON.parse(ns.read(file));}catch{return null;}};
  if(options===null){options=read('autopilot.js.config.txt')||{};if(Array.isArray(options))options=Object.fromEntries(options);if(typeof options!=='object')throw Error('Invalid autopilot configuration');}
  const reset=ns.getResetInfo(),player=ns.getPlayer(),homeRam=ns.getServerMaxRam('home'),homeUsed=ns.getServerUsedRam('home');
  const processes=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],alive=pid=>processes.some(p=>p.pid===pid);
  const fresh=(record,age=120000)=>record&&Number.isFinite(record.at)&&record.at<=now&&now-record.at<=age&&record.at>=reset.lastAugReset&&
-  (record.augReset===undefined||record.augReset===reset.lastAugReset)&&(record.nodeReset===undefined||record.nodeReset===reset.lastNodeReset);
+  artifactFresh(record,reset);
  const entries=value=>value instanceof Map?[...value]:Object.entries(value||{});
  const sources=Object.fromEntries(entries(reset.ownedSF).filter(([,v])=>Number(v)>0));
  if(reset.currentNode>0)sources[reset.currentNode]=Math.max(Number(sources[reset.currentNode])||0,[4,8].includes(reset.currentNode)?3:1);

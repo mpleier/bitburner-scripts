@@ -4,7 +4,7 @@ import { main } from '../corporation-manager.js';
 
 /** Run a real manager cycle against a minimal game API, then stop at nextUpdate. */
 async function cycle({ hashCapacity = 10000, exportCost = 20e9, cash = 3e12, wallet = 100, nodeCost = 3,
-    products = [], upgradeCosts = {}, lastProductAt = 0, playerReserve = 0, office = null, expenses = 0, revenue = 0, phases = [], advertCost = Infinity, salePrice = 'MP', extraDivision = null, material = {}, warehouse = {}, warehouseCost = Infinity, smartSupply = true, researchPoints = 40000, researchCost = Infinity, researched = [], researchNames = [],industryCosts = {}, maintaining = false, industryNames = [], savedGrowthBank = null, officeStepCost=Infinity, omitDivisions=[],divisionProfit=0,productData={},scienceFactor=undefined,researchSample=null,marketSample=null,researchCosts={},researchFail=null,upkeepSample=null, publicCompany=false, valuation=0, ownedShares=1e9, offer=null, dividendRate=0, managerOptions={}, hashes=0, hashCosts={}, hashBudget=null, calibrationSample=null, productMetricSample=null, initialUpgradeLevels={}, advertFailure=false, recoverySample=null, divisionAwareness=0, divisionPopularity=0, advertCostAfterWilsonQuote=null, initialAdvertCounts={}, warehouseAvailable=null, productHistorySample=null } = {}) {
+    products = [], upgradeCosts = {}, lastProductAt = 0, playerReserve = 0, office = null, expenses = 0, revenue = 0, phases = [], advertCost = Infinity, salePrice = 'MP', extraDivision = null, material = {}, warehouse = {}, warehouseCost = Infinity, smartSupply = true, researchPoints = 40000, researchCost = Infinity, researched = [], researchNames = [],industryCosts = {}, maintaining = false, industryNames = [], savedGrowthBank = null, officeStepCost=Infinity, omitDivisions=[],divisionProfit=0,productData={},scienceFactor=undefined,researchSample=null,marketSample=null,researchCosts={},researchFail=null,upkeepSample=null, publicCompany=false, valuation=0, ownedShares=1e9, offer=null, dividendRate=0, managerOptions={}, hashes=0, hashCosts={}, hashBudget=null, calibrationSample=null, productMetricSample=null, initialUpgradeLevels={}, advertFailure=false, recoverySample=null, divisionAwareness=0, divisionPopularity=0, advertCostAfterWilsonQuote=null, initialAdvertCounts={}, warehouseAvailable=null, productHistorySample=null, resetAugReset=null, extraFiles=null } = {}) {
   const stop = new Error('test cycle complete');
   const files={};
   if (hashBudget) files['tasks/corporation-hash-budget.json'] = JSON.stringify({schemaVersion: 1, nodeReset: 1, entries: hashBudget});
@@ -79,10 +79,10 @@ async function cycle({ hashCapacity = 10000, exportCost = 20e9, cash = 3e12, wal
   };
   const ns = {
     corporation: c, pid: 1, ps: () => [{pid:1,filename:'corporation-manager.js',args:[]}], flags:schema=>({...Object.fromEntries(schema),...managerOptions}),
-    getResetInfo: () => ({ currentNode: 3, ownedSF: new Map([[9, 1]]), lastNodeReset: 1 }),
+    getResetInfo: () => ({ currentNode: 3, ownedSF: new Map([[9, 1]]), lastNodeReset: 1, ...(resetAugReset !== null ? { lastAugReset: resetAugReset } : {}) }),
     getScriptName: () => 'corporation-manager.js',
     isRunning: () => true,
-    read: file => files[file]??(file==='tasks/corporation-product-metrics.json'&&productMetricSample?JSON.stringify({nodeReset:1,corporation:'Test Corp',divisions:productMetricSample,productsByDivision:productHistorySample}):file==='tasks/corporation-upgrade-calibration.json'&&calibrationSample?JSON.stringify(calibrationSample):file==='tasks/corporation-research-state.json'&&(researchSample||upkeepSample)?JSON.stringify({nodeReset:1,corporation:'Test Corp',upkeep:Object.fromEntries(Object.keys(divisions).map(name=>[name,upkeepSample])),divisions:Object.fromEntries(Object.keys(divisions).map(name=>[name,researchSample]))}):file==='tasks/corporation-growth-market.json'&&marketSample?JSON.stringify(marketSample):file==='tasks/corporation-lifecycle.json'&&(savedGrowthBank!==null||recoverySample)?JSON.stringify({nodeReset:1,corporation:'Test Corp',growthBank:savedGrowthBank,advertisingRecovery:recoverySample}):file === 'tasks/automation-maintenance.json' && maintaining ? JSON.stringify({ownerPid:2,expiresAt:Date.now()+10000}) : file === 'reserve.txt' ? String(playerReserve) : JSON.stringify({ at: lastProductAt, nodeReset: 1, corporation: 'Test Corp' })),
+    read: file => files[file]??extraFiles?.[file]??(file==='tasks/corporation-product-metrics.json'&&productMetricSample?JSON.stringify({nodeReset:1,corporation:'Test Corp',divisions:productMetricSample,productsByDivision:productHistorySample}):file==='tasks/corporation-upgrade-calibration.json'&&calibrationSample?JSON.stringify(calibrationSample):file==='tasks/corporation-research-state.json'&&(researchSample||upkeepSample)?JSON.stringify({nodeReset:1,corporation:'Test Corp',upkeep:Object.fromEntries(Object.keys(divisions).map(name=>[name,upkeepSample])),divisions:Object.fromEntries(Object.keys(divisions).map(name=>[name,researchSample]))}):file==='tasks/corporation-growth-market.json'&&marketSample?JSON.stringify(marketSample):file==='tasks/corporation-lifecycle.json'&&(savedGrowthBank!==null||recoverySample)?JSON.stringify({nodeReset:1,corporation:'Test Corp',growthBank:savedGrowthBank,advertisingRecovery:recoverySample}):file === 'tasks/automation-maintenance.json' && maintaining ? JSON.stringify({ownerPid:2,expiresAt:Date.now()+10000}) : file === 'reserve.txt' ? String(playerReserve) : JSON.stringify({ at: lastProductAt, nodeReset: 1, corporation: 'Test Corp' })),
     write: async (file,data) => {files[file]=data;},
     getPlayer: () => ({ money }),
     format: { number: String },
@@ -184,6 +184,41 @@ test('real controller applies learned immediate-upgrade evidence and persists un
  assert.equal(status.calibration.learnedUpgrades,1);
  const saved=JSON.parse(files['tasks/corporation-upgrade-calibration.json']);assert.ok(saved.events.some(d=>d.calibrationQuote?.key===key));assert.equal(saved.pending,null);
 });
+test('saved upgrade calibration events exclude routine boost and upkeep orders',async()=>{
+ const {files}=await cycle({cash:8e9,wallet:1e12,revenue:1e7,expenses:0,material:{stored:0},
+  office:{size:30,numEmployees:30,avgEnergy:95.5,avgMorale:95.5,employeeJobs:{Intern:8}}});
+ const status=JSON.parse(files['tasks/corporation-status.json']);
+ assert.ok(status.growthDecisions.some(d=>/^Boost inventory /.test(d.label)&&['purchased','ordered'].includes(d.state)),'routine boost order exists');
+ const saved=JSON.parse(files['tasks/corporation-upgrade-calibration.json']);
+ assert.ok(!saved.events.some(d=>/^Boost inventory /.test(d.label)||/^(Achievement production storage|.*(?:supply|tea|party))/i.test(d.label)));
+});
+
+test('obsolete hash ledger entries are pruned so research milestones still fit',async()=>{
+ const target='Exchange for Corporation Research',oldLabel='Upgrade office Tobacco/Sector-12';
+ const oldEntries=Object.fromEntries(Array.from({length:128},(_,i)=>[JSON.stringify(['Sell for Corporation Funds',oldLabel,2.30e9+i*1e6]),{purchases:1,spent:100,at:1}]));
+ const {files}=await cycle({cash:100e9,wallet:1e12,researchPoints:0,researchCost:5000,hashes:150,hashCapacity:700,hashCosts:{[target]:200},hashBudget:oldEntries});
+ const goal=JSON.parse(files['tasks/corporation-hash-goal.json']);
+ assert.equal(goal.milestone?.action,target);
+ const ledger=JSON.parse(files['tasks/corporation-hash-budget.json']);
+ assert.ok(Object.keys(ledger.entries).length<128);
+ assert.ok(!Object.keys(ledger.entries).some(key=>key.includes(oldLabel)));
+});
+
+test('corporation artifacts from an older augmentation reset are ignored',async()=>{
+ const {files,calls}=await cycle({resetAugReset:2,cash:2e9,divisionProfit:0,upkeepSample:[30000,20000,10000].map(age=>({at:Date.now()-age,tea:30000,party:0})),
+  extraFiles:{
+   'tasks/corporation-lifecycle.json':JSON.stringify({nodeReset:1,augReset:1,corporation:'Test Corp',growthBank:999e9,advertisingRecovery:[]}),
+   'tasks/corporation-research-state.json':JSON.stringify({nodeReset:1,augReset:1,corporation:'Test Corp',upkeep:{},divisions:{Dining:{at:Date.now()-1000,points:39990,spent:0}}}),
+  }});
+ const status=JSON.parse(files['tasks/corporation-status.json']);
+ assert.notEqual(status.growthBank,999e9);
+ const lifecycle=JSON.parse(files['tasks/corporation-lifecycle.json']);
+ assert.equal(lifecycle.augReset,2);
+ const research=JSON.parse(files['tasks/corporation-research-state.json']);
+ assert.equal(research.augReset,2);
+ assert.notEqual(research.divisions.Dining?.points,39990);
+});
+
 test('real manager retains profit while developing and releases dividends after maturity',async()=>{
  const active=await cycle({publicCompany:true,dividendRate:.2,cash:1e15,revenue:1e9});assert.deepEqual(active.calls.dividends,[0]);
  const mature=await cycle({publicCompany:true,cash:1e15,wallet:100e9,revenue:1e9,products:['Dining-1'],researched:['Market-TA.II'],managerOptions:{'manage-shares':false}});

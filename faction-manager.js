@@ -6,7 +6,7 @@ import {readCombatGrowthContext} from './combat-growth-policy.js';
 import {augmentationBatchFunded,captureAugmentationEconomics,augmentationEconomicsChange,invalidateAugmentationFunding} from './augmentation-economics-policy.js';
 import {captureAugmentationOwnership} from './augmentation-ownership-policy.js';
 import {augmentationCashReserve} from './spending-policy.js';
-import {ensureStanekFirst} from './stanek-first-policy.js';
+import {ensureStanekFirst, stanekAccess} from './stanek-first-policy.js';
 import {ensureFactionJoinPlan} from './faction-joining.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
 import {redPillHoldsAugmentationPurchases} from './red-pill-policy.js';
@@ -230,7 +230,7 @@ export async function main(ns) {
     }
     await manageUnownedAugmentations(ns, omitAugs);
 
-    if (options.purchase && 13 in effectiveSourceFiles && !ownedAugmentations.includes(staneksGift) && !options['ignore-stanek']) {
+    if (options.purchase && 13 in effectiveSourceFiles && stanekAccess(resetInfo).eligible && !ownedAugmentations.includes(staneksGift) && !options['ignore-stanek']) {
         const first=ensureStanekFirst(ns);
         if(first.accepted)
             log(ns, "SUCCESS: Accepted Stanek's Gift before purchasing any other augmentation.",printToTerminal);

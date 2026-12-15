@@ -300,14 +300,25 @@ export async function solveFeedbackPassword(details, authenticate, readLogs, sta
       if (details.modelId === '(The Labyrinth)') return { feedback: result };
       state.pendingPassword=password;state.pendingMisses=0;
     }
-    const scraped = await readLogs();
+    const findFeedback = scraped => {
+      for (const line of scraped?.logs || []) {
+        try {
+          const record = typeof line === 'string' ? JSON.parse(line) : line;
+          if (Number(record?.code) === 401 && record.passwordAttempted === password) return record;
+        } catch { /* unrelated log */ }
+      }
+      return null;
+    };
+    let scraped = await readLogs();
     if (!scraped?.success) return { success: false, reason: 'Heartbleed unavailable', code: scraped?.code };
-    for (const line of scraped.logs || []) {
-      try {
-        const record = typeof line === 'string' ? JSON.parse(line) : line;
-        if (Number(record?.code) === 401 && record.passwordAttempted === password) { delete state.pendingPassword;delete state.pendingMisses;return { feedback: record }; }
-      } catch { /* unrelated log */ }
+    let record = findFeedback(scraped);
+    if (!record) {
+      // Re-read once before treating the pending guess as lost, so a miss never re-authenticates.
+      scraped = await readLogs();
+      if (!scraped?.success) return { success: false, reason: 'Heartbleed unavailable', code: scraped?.code };
+      record = findFeedback(scraped);
     }
+    if (record) { delete state.pendingPassword;delete state.pendingMisses;return { feedback: record }; }
     if(++state.pendingMisses>=3)delete state.pendingPassword;
     return { success: false, reason: 'matching authentication feedback not found; progress retained' };
   };

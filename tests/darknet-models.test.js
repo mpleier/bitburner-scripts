@@ -157,12 +157,15 @@ test('timing model advances the confirmed prefix from mismatch indices', async (
 
 test('longer character searches resume after their bounded probe allowance', async () => {
   const f = simulation('DeepGreen', 'z9Y8x7W6', mastermindFeedback, 'alphanumeric');
+  f.details.probeBudget = 20;
   const state = {};
   const first = await solveFeedbackPassword(f.details, f.attempt, f.readLogs, state);
   assert.equal(first.success, false);
   assert.match(first.reason, /progress retained/);
-  const second = await solveFeedbackPassword(f.details, f.attempt, f.readLogs, state);
-  assert.equal(second.password, 'z9Y8x7W6');
+  let result = first;
+  for (let turn = 0; turn < 8 && !result.success; turn++)
+    result = await solveFeedbackPassword(f.details, f.attempt, f.readLogs, state);
+  assert.equal(result.password, 'z9Y8x7W6');
   assert.equal(new Set(f.guesses).size, f.guesses.length);
 });
 

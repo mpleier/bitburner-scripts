@@ -150,7 +150,7 @@ test('the darknet manager feeds heartbleed logs into the candidate list', async 
   assert.match(source,/import \{statedPasswordFromLogs\} from '\.\/darknet-feedback\.js';/);
   assert.match(source,/const bleedLogs = new Map\(\);/);
   assert.match(source,/candidatePasswords\(details, words, \{ stated: statedPasswordFromLogs\(host \? bleedLogs\.get\(host\) : null, details\) \}\);/);
-  assert.match(source,/bleedLogs\.set\(host, result\.logs\.slice\(-20\)\)/);
+  assert.match(source,/bleedLogs\.set\(host, result\.logs\.slice\(-200\)\)/);
   assert.match(source,/candidatesFor\(details, candidates, host\)/);
 });
 

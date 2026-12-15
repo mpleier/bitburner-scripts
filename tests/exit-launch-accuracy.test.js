@@ -82,7 +82,7 @@ function nativeFixture(){let tasks=[{type:'FACTION',factionName:'F',factionWorkT
  const ns={getPlayer:()=>({jobs:{C:'Intern'}}),sleeve:{getNumSleeves:()=>tasks.length,getTask:i=>tasks[i],getSleeve:()=>person},singularity:{getCurrentWork:()=>current,getFactionFavor:()=>1,getFactionRep:()=>300,getCompanyFavor:()=>2,getCompanyRep:()=>400},gang:{inGang:()=>!!gang,getGangInformation:()=>({faction:gang})},formulas:{work:{factionGains:()=>({reputation:2}),companyGains:()=>({reputation:3})}}};
  return {ns,person,setTasks:t=>tasks=t,setCurrent:t=>current=t,setGang:g=>gang=g};}
 test('native reputation sampler quotes faction and company work in per second units',()=>{
- const f=nativeFixture();assert.equal(sampleSleeveReputation(f.ns)[0].rate,10);f.setTasks([{type:'COMPANY',companyName:'C'}]);assert.equal(sampleSleeveReputation(f.ns)[0].rate,15);
+ const f=nativeFixture();assert.ok(Math.abs(sampleSleeveReputation(f.ns)[0].rate-10.1)<1e-9);f.setTasks([{type:'COMPANY',companyName:'C'}]);assert.ok(Math.abs(sampleSleeveReputation(f.ns)[0].rate-15.3)<1e-9);
 });
 test('native reputation sampler excludes shared player, sleeve and gang producers',()=>{
  const f=nativeFixture();const task=f.ns.sleeve.getTask(0);

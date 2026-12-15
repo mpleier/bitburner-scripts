@@ -5,7 +5,7 @@ import {sleeveKarmaTrainingPlan,shockedKarmaRoute,observeSleeveGymRate} from './
 import {combatXpValue,quoteSleeveCombatGyms,chooseSleeveCombatGym,combatCrimeCompleted} from './combat-growth-policy.js';
 import {blackOpMetadata} from './bladeburner-action-data.js';
 import {observeSleeveXp,incomingSleeveXp} from './sleeve-xp-policy.js';
-import {sampleSleeveReputation,observeSleeveReputation,sleeveWorkOutput,planSleeveWorkAugPurchase} from './sleeve-work-policy.js';
+import {sampleSleeveReputation,observeSleeveReputation,sleeveWorkOutput,planSleeveWorkAugPurchase,sleeveAugmentationHorizon} from './sleeve-work-policy.js';
 import {hashSpendingDecision,spendHashesWithPolicy} from './hash-spending-policy.js';
 import { allocateSleeveAugBudget,sleeveCombatCrime,planSleeveAugPurchase,sleeveAugRecoveryPlan,sleeveCombatWorkers, sleeveRecoveryObservation, sleeveDevelopmentActive, sleeveShockRecoveryWorthwhile } from './sleeve-development-policy.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
@@ -80,7 +80,7 @@ let bladeburnerSupportSleeves = new Set();
 let adaptiveBladeburnerTasks={},bladeburnerDevelopmentPlan=null,combatGymQuotes=[],combatGymProgress={},combatGymAt=0,combatGymKey=null;
 let karmaRecoveryWorker=null;
 let startupPlan={stage:'normal',assignments:{},workers:[]};
-let sleeveXpObservation=null,sleeveReputationObservation=null;
+let sleeveXpObservation=null,sleeveReputationObservation=null,sleeveAugmentationHorizonState=null;
 const recoveryForecastCache=new Map(),recoverySearches=new Map(),recoveryPlanningState={cursor:0};
 let recoveryOffers=null,recoveryOffersAt=0,combatCompletionHolds={},sleevePurchasePlans={},sleevePurchaseCheckedAt={};
 
@@ -156,7 +156,7 @@ async function quoteSleeveAugs(ns, i, budget, reserve, sleeve, actualTask) {
     if (lastPurchaseStatusUpdate[i] != purchaseUpdate)
         log(ns, `INFO: With budget ${formatMoney(budget)}, ${(lastPurchaseStatusUpdate[i] = purchaseUpdate)} ` +
             `(Min batch size: ${options['min-aug-batch']}, Cooldown: ${formatDuration(cooldownLeft)})`);
-    if (cooldownLeft == 0 && batchCount > 0 && ((batchCount >= availableAugs[i].length - 1) || batchCount >= options['min-aug-batch'])) { // Don't require the last aug it's so much more expensive
+    if (cooldownLeft == 0 && batchCount > 0 && ((batchCount >= availableAugs[i].length - 1) || batchCount >= options['min-aug-batch'] || (sleeveAugmentationHorizonState?.installImminent && batchCount > 0))) { // Don't require the last aug it's so much more expensive
         if(!options['disable-adaptive-augmentations']&&Date.now()-(sleevePurchaseCheckedAt[i]||0)<30000)return 0;
         let offers=availableAugs[i];
         if(!options['disable-adaptive-augmentations']){
@@ -170,13 +170,17 @@ async function quoteSleeveAugs(ns, i, budget, reserve, sleeve, actualTask) {
         const burstFactor=crime?.time>0?Math.max(1,...(sleeveXpObservation?.samples||[]).filter(s=>s.seconds>0).map(s=>(Math.ceil(s.seconds/(crime.time/1000))+1)*(crime.time/1000)/s.seconds)):1;
         const ownXp=crime?.time>0?Object.fromEntries(xpKeys.map(k=>[k,Math.max(0,crime[k+'_exp']||0)*(sleeve.mults[k+'_exp']??1)*crimeExpMultiplier*burstFactor/(crime.time/1000)])):
             !actualTask||['RECOVERY','SYNCHRO'].includes(actualTask.type)?Object.fromEntries(xpKeys.map(k=>[k,0])):null;
-        const externalXpPerSecond=incomingSleeveXp(sleeveXpObservation,sleeve,ownXp,ns.getResetInfo(),ns.pid);
+        const resetInfo=ns.getResetInfo();
+        const externalXpPerSecond=incomingSleeveXp(sleeveXpObservation,sleeve,ownXp,resetInfo,ns.pid);
         const externalXpSeconds=Math.max(0,Math.min(90,((sleeveXpObservation?.observedAt??0)+90000-Date.now())/1000));
+        const calibrationRecord=sleeveReputationObservation?.nodeReset===resetInfo.lastNodeReset&&sleeveReputationObservation?.augReset===resetInfo.lastAugReset&&sleeveReputationObservation?.pid===ns.pid?sleeveReputationObservation.calibrations?.[i]:null;
+        const reputationCalibration=calibrationRecord&&Number.isFinite(calibrationRecord.factor)?calibrationRecord.factor:1;
         let plan=planSleeveAugPurchase({sleeve,offers,budget,crimes:crimeChoices,objective,nodeMultiplier:crimeNodeMultiplier,
-            context:{crimeExpMultiplier,crimeMoneyMultiplier,levelMultipliers:combatLevelMultipliers,externalXpPerSecond,externalXpSeconds},minBatch:options['min-aug-batch'],manual:options['disable-adaptive-augmentations'],includeAlternatives:true});
+            context:{crimeExpMultiplier,crimeMoneyMultiplier,levelMultipliers:combatLevelMultipliers,externalXpPerSecond,externalXpSeconds},minBatch:options['min-aug-batch'],manual:options['disable-adaptive-augmentations'],includeAlternatives:true,
+            horizon:sleeveAugmentationHorizonState?.horizonSeconds,installImminent:sleeveAugmentationHorizonState?.installImminent===true});
         if(objective==='unpriced'&&!options['disable-adaptive-augmentations']){
             try{plan=await getNsDataThroughFile(ns,`(() => { const sleeveWorkOutput=${sleeveWorkOutput.toString()}; const incomingSleeveXp=${incomingSleeveXp.toString()}; const planSleeveAugPurchase=${planSleeveAugPurchase.toString()}; return (${planSleeveWorkAugPurchase.toString()})(ns,ns.args[0],JSON.parse(ns.args[1]),ns.args[2],JSON.parse(ns.args[3]),planSleeveAugPurchase,sleeveWorkOutput,incomingSleeveXp); })()`,
-                '/Temp/sleeve-work-purchase-plan.txt',[i,JSON.stringify(offers),budget,JSON.stringify({task:actualTask,ownerPid:ns.pid,xpObservation:sleeveXpObservation,levelMultipliers:combatLevelMultipliers,minBatch:options['min-aug-batch'],includeAlternatives:true})]);}
+                '/Temp/sleeve-work-purchase-plan.txt',[i,JSON.stringify(offers),budget,JSON.stringify({task:actualTask,ownerPid:ns.pid,xpObservation:sleeveXpObservation,levelMultipliers:combatLevelMultipliers,minBatch:options['min-aug-batch'],includeAlternatives:true,horizonSeconds:sleeveAugmentationHorizonState?.horizonSeconds,installImminent:sleeveAugmentationHorizonState?.installImminent===true,reputationCalibration})]);}
             catch(error){plan={names:[],cost:0,reason:'Work forecast unavailable; preserving sleeve skills: '+String(error)};}
         }
         sleevePurchasePlans[i]=plan;sleevePurchaseCheckedAt[i]=Date.now();
@@ -249,6 +253,7 @@ async function mainLoop(ns) {
     const playerInfo = await getPlayerInfo(ns);
     const reset=await getNsDataThroughFile(ns,'ns.getResetInfo()');
     invalidateSleeveCachesOnAugReset(reset);
+    sleeveAugmentationHorizonState=sleeveAugmentationHorizon(ns,{reset});
     const previousWdPriority=worldDaemonPriority;
     worldDaemonPriority=readNodeRoutePlan(ns)?.selected==='hacking';
     if(previousWdPriority!==worldDaemonPriority)nextRepRefresh=0;
@@ -540,7 +545,7 @@ async function mainLoop(ns) {
         if(upgraded){combatGymAt=0;log(ns,'SUCCESS: Improved gym training for native-confirmed sleeve sessions.');}
     }catch{}
     await ns.write('tasks/sleeve-recovery-observation.json',JSON.stringify({...recoveryObservation,sleeves:recoveryObservation.sleeves.map((s,i)=>({...s,recovering:currentTasks[i]?.type==='RECOVERY'}))}),'w');
-    await ns.write('tasks/sleeve-status.json', JSON.stringify({at:Date.now(),pid:ns.pid,state:'managing',reputationAccuracy:sleeveReputationObservation,reputationAssignments,xpObservation:{reason:sleeveXpObservation?.reason,observedAt:sleeveXpObservation?.observedAt,pool:sleeveXpObservation?.pool},startup:{externalKarmaPerSecond,recoveryWorker:karmaRecoveryWorker,karmaTraining:startupPlan.karmaTraining||null,stage:startupPlan.stage,workers:startupPlan.workers,assignments:startupPlan.assignments,shockedRoute:startupPlan.shockedRoute||null,gymExpPerSecond:gymRateObserved||null,combatWorker:startupPlan.combatWorker||null,combatWorkers:startupPlan.combatWorkers||[],augmentationRecovery:startupPlan.augmentationRecovery||{}},route:worldDaemonPriority?'hacking':'normal',bladeburnerSupport:[...bladeburnerSupportSleeves],sleeves:sleeveInfo.map((s,i)=>({index:i,shock:s.shock,sync:s.sync,memory:s.memory,task:task[i]||'waiting',actualTask:currentTasks[i]})),purchaseAllocation:{cost:augmentationAllocation.cost,gain:augmentationAllocation.gain,metric:augmentationAllocation.metric,states:augmentationAllocation.states,selected:Object.keys(augmentationAllocation.plan)},purchasePlans:sleevePurchasePlans,remainingAugBudget:budget,sharedAugBudgetRemaining:sleeveAugSpendingBudget(ns,budget)}), 'w');
+    await ns.write('tasks/sleeve-status.json', JSON.stringify({at:Date.now(),pid:ns.pid,state:'managing',reputationAccuracy:sleeveReputationObservation,reputationAssignments,xpObservation:{reason:sleeveXpObservation?.reason,observedAt:sleeveXpObservation?.observedAt,pool:sleeveXpObservation?.pool},startup:{externalKarmaPerSecond,recoveryWorker:karmaRecoveryWorker,karmaTraining:startupPlan.karmaTraining||null,stage:startupPlan.stage,workers:startupPlan.workers,assignments:startupPlan.assignments,shockedRoute:startupPlan.shockedRoute||null,gymExpPerSecond:gymRateObserved||null,combatWorker:startupPlan.combatWorker||null,combatWorkers:startupPlan.combatWorkers||[],augmentationRecovery:startupPlan.augmentationRecovery||{}},route:worldDaemonPriority?'hacking':'normal',bladeburnerSupport:[...bladeburnerSupportSleeves],sleeves:sleeveInfo.map((s,i)=>({index:i,shock:s.shock,sync:s.sync,memory:s.memory,task:task[i]||'waiting',actualTask:currentTasks[i]})),purchaseAllocation:{cost:augmentationAllocation.cost,gain:augmentationAllocation.gain,metric:augmentationAllocation.metric,states:augmentationAllocation.states,selected:Object.keys(augmentationAllocation.plan)},purchasePlans:sleevePurchasePlans,remainingAugBudget:budget,sharedAugBudgetRemaining:sleeveAugSpendingBudget(ns,budget),augmentationHorizon:sleeveAugmentationHorizonState}), 'w');
 }
 
 /** Picks the best task for a sleeve, and returns the information to assign and give status updates for that task.

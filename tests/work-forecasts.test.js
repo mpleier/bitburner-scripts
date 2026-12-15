@@ -75,7 +75,7 @@ test('work XP and reputation use native cycles, shock, and sync rules',()=>{
  assert.equal(sleeveWorkOutput(s,{},100,xp),1000);assert.equal(sleeveWorkOutput({...s,sync:50}, {},100,xp),500);
  assert.equal(sleeveWorkOutput({...s,shock:50}, {},100,xp),500);
  assert.equal(sleeveWorkOutput({...s,sync:50}, {},100,rep),1000);
- assert.equal(sleeveWorkOutput(s,{},10000,xp),9000);
+ assert.equal(sleeveWorkOutput(s,{},10000,xp),100000);
 });
 test('unknown XP, negative or nonfinite native work rates cannot authorize purchases',()=>{
  const s=sleeve();delete s.exp.hacking;

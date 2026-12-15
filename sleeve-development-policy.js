@@ -110,7 +110,7 @@ export function sleeveAugmentedOutput(sleeve,stats,crimes,seconds,nodeMultiplier
  const keys=['hacking','strength','defense','dexterity','agility','charisma'];
  for(const key of Object.keys(stats))if(Number.isFinite(stats[key])&&stats[key]>0)clone.mults[key]=(clone.mults[key]??1)*stats[key];
  for(const key of keys){if(resetXp){clone.exp[key]=0;clone.skills[key]=Math.max(1,Math.floor((32*Math.log(534.6)-200)*(clone.mults[key]??1)*(context?.levelMultipliers?.[key]??1)));}else clone.exp[key]=Math.max(0,clone.exp[key]||0);}
- let total=0,left=Math.min(900,Math.max(0,seconds));
+ let total=0,left=Math.max(0,seconds);
  while(left>0){
   const choices=Object.fromEntries(Object.entries(crimes).filter(([,c])=>c&&Number.isFinite(c.time)&&c.time>0&&c.time<=left*1000));
   let best;
@@ -121,7 +121,7 @@ export function sleeveAugmentedOutput(sleeve,stats,crimes,seconds,nodeMultiplier
    if(rate>(best?.rate||0))best={name,rate};
   }
   if(!best)break;
-  const crime=choices[best.name],step=Math.min(left,Math.max(30,crime.time/1000)),incomingSeconds=Math.max(0,Math.min(step,(context?.externalXpSeconds??0)-(Math.min(900,Math.max(0,seconds))-left)));
+  const crime=choices[best.name],step=Math.min(left,Math.max(30,crime.time/1000)),incomingSeconds=Math.max(0,Math.min(step,(context?.externalXpSeconds??0)-(Math.max(0,seconds)-left)));
   const paid=Math.floor(step/(crime.time/1000))*(crime.time/1000),chance=sleeveCrimeChance(clone,crime,nodeMultiplier);
   total+=best.rate*paid;
   for(const key of keys){
@@ -255,13 +255,13 @@ export function selectSleeveAugBundles(groups,budget,{maxStates=128,canEvaluate=
 }
 
 /** Price an actual batch against doing the same work without erasing existing sleeve XP. */
-export function planSleeveAugPurchase({sleeve,offers,budget,crimes={},objective='xp',context=null,nodeMultiplier=1,horizon=900,minBatch=1,manual=false,workForecast=null,canEvaluate=null,resumeState=null,includeAlternatives=false}) {
+export function planSleeveAugPurchase({sleeve,offers,budget,crimes={},objective='xp',context=null,nodeMultiplier=1,horizon=900,minBatch=1,manual=false,workForecast=null,canEvaluate=null,resumeState=null,includeAlternatives=false,installImminent=false,minMargin=.01}) {
  const invalid={names:[],cost:0,reason:'No affordable beneficial augmentation batch'};
  // Keep evaluated bundles and the best result across cooperative time slices.
  // Replaying the small beam uses memoized outputs; expensive projections are not repeated.
  const state=resumeState&&typeof resumeState==='object'?resumeState:null;
  if(state){
-  const fingerprint=JSON.stringify([budget,horizon,minBatch,manual,objective,nodeMultiplier,
+  const fingerprint=JSON.stringify([budget,horizon,minBatch,manual,objective,nodeMultiplier,installImminent,minMargin,
    {skills:sleeve?.skills,exp:sleeve?.exp,mults:sleeve?.mults,sync:sleeve?.sync,shock:sleeve?.shock},offers,crimes,context],
    (k,v)=>typeof v==='number'&&!Number.isFinite(v)?String(v):v);
   if(state.version!==2||state.fingerprint!==fingerprint||state.forecast!==workForecast||(!(state.seen instanceof Map)||!(state.outputs instanceof Map)))
@@ -271,7 +271,7 @@ export function planSleeveAugPurchase({sleeve,offers,budget,crimes={},objective=
  const hasTime=()=>{if(typeof canEvaluate==='function'&&!canEvaluate()){timeLimited=true;return false;}return true;};
  if(!hasTime())return {...invalid,search:{timeLimited:true}};
  if(!Number.isFinite(budget)||budget<=0||!Number.isFinite(horizon)||horizon<=0)return invalid;
- horizon=Math.min(900,horizon);
+ horizon=Math.min(86400,horizon);
  const available=(offers||[]).filter(a=>typeof a.name==='string'&&Number.isFinite(a.cost)&&a.cost>0).filter((a,i,all)=>all.findIndex(b=>b.name===a.name)===i).slice().sort((a,b)=>a.cost-b.cost||a.name.localeCompare(b.name));
  const minimum=Math.min(minBatch,Math.max(1,available.length-1));
  if(manual){let cost=0;const names=[];for(const a of available){if(cost+a.cost>budget)break;cost+=a.cost;names.push(a.name);}return names.length>=minimum?{names,cost,reason:'Explicit budget-only purchases'}:invalid;}
@@ -279,14 +279,16 @@ export function planSleeveAugPurchase({sleeve,offers,budget,crimes={},objective=
  const relevant=a=>a.stats&&Object.values(a.stats).every(v=>Number.isFinite(v)&&v>0)&&Object.entries(a.stats).some(([key,value])=>Number.isFinite(value)&&value>1&&(
   !!workForecast&&['faction_rep','company_rep','work_money','bladeburner_analysis'].includes(key)||objective==='money'&&key==='crime_money'||!workForecast&&key==='crime_success'||['hacking','strength','defense','dexterity','agility','charisma'].includes(key)||(objective==='xp'||!!workForecast)&&key.endsWith('_exp')));
  const useful=available.filter(relevant),batches=[];let cost=0,batch=[];
+ const effectiveMinimum=installImminent?1:minimum;
  for(const a of useful){if(cost+a.cost>budget)continue;cost+=a.cost;batch.push(a);}
- if(batch.length>=minimum)batches.push(batch);
+ if(batch.length>=effectiveMinimum)batches.push(batch);
  const promise=a=>Object.values(a.stats).reduce((sum,m)=>sum+(Number.isFinite(m)&&m>1?Math.log(m):0),0)/a.cost;
- if(minimum===1)for(const a of useful.filter(a=>a.cost<=budget).slice().sort((a,b)=>promise(b)-promise(a)||a.cost-b.cost).slice(0,8))batches.push([a]);
+ if(effectiveMinimum===1)for(const a of useful.filter(a=>a.cost<=budget).slice().sort((a,b)=>promise(b)-promise(a)||a.cost-b.cost).slice(0,8))batches.push([a]);
  const project=workForecast||((s,stats,seconds,reset)=>sleeveAugmentedOutput(s,stats,crimes,seconds,nodeMultiplier,context,reset,objective));
  const baseline=state?.hasBaseline?state.baseline:project(sleeve,{},horizon,false);
  if(!Number.isFinite(baseline)||baseline<0)return {...invalid,reason:'Work baseline is unavailable; preserving sleeve skills'};
  if(state){state.baseline=baseline;state.hasBaseline=true;}
+ const margin=Number.isFinite(minMargin)&&minMargin>=0&&minMargin<=.5?minMargin:.01,effectiveMargin=installImminent?Math.min(margin,.002):margin,floor=Math.max(1e-12,baseline*effectiveMargin);
  let best=state?.best||null,evaluations=state?.evaluations||0;const searchLimit=workForecast?64:128,seen=state?.seen||new Map();
  const outputs=state?.outputs||new Map();let projections=state?.projections||0,projectionHits=state?.projectionHits||0;
  const evaluate=selected=>{
@@ -301,9 +303,9 @@ export function planSleeveAugPurchase({sleeve,offers,budget,crimes={},objective=
   const cost=selected.reduce((n,a)=>n+a.cost,0),gain=output-baseline;
   if(!Number.isFinite(output)||cost<=0){seen.set(key,null);return null;}
   const candidate={selected,cost,gain,output};seen.set(key,candidate);
-  if(selected.length>=minimum&&output>0&&gain>Math.max(1e-12,baseline*.1)&&!(objective==='money'&&gain<cost)&&
-   (!best||gain/cost>best.gain/best.cost||gain/cost===best.gain/best.cost&&cost<best.cost))
-   best={names:selected.map(a=>a.name),cost,baseline,output,gain,objective,horizon,reason:objective==='money'?'Additional income repays the batch within the forecast horizon':'Projected progression gain exceeds sleeve skill rebuilding within the forecast horizon'};
+  if(selected.length>=effectiveMinimum&&output>0&&gain>floor&&!(objective==='money'&&gain<cost)&&
+   (!best||gain>best.gain||gain===best.gain&&cost<best.cost))
+   best={names:[...selected].sort((a,b)=>promise(b)-promise(a)||a.cost-b.cost||a.name.localeCompare(b.name)).map(a=>a.name),cost,baseline,output,gain,objective,horizon,installImminent,reason:objective==='money'?'Additional income repays the batch within the forecast horizon':'Projected progression gain exceeds sleeve skill rebuilding within the forecast horizon'};
   return candidate;
  };
  for(const batch of batches){evaluate(batch);if(timeLimited)break;}
@@ -327,7 +329,7 @@ export function planSleeveAugPurchase({sleeve,offers,budget,crimes={},objective=
  if(state){state.best=best;state.evaluations=evaluations;state.projections=projections;state.projectionHits=projectionHits;state.done=!timeLimited;}
  let alternatives;
  if(includeAlternatives){
-  const eligible=[...seen.values()].filter(c=>c&&c.selected.length>=minimum&&c.output>0&&c.gain>Math.max(1e-12,baseline*.1)&&!(objective==='money'&&c.gain<c.cost))
+  const eligible=[...seen.values()].filter(c=>c&&c.selected.length>=effectiveMinimum&&c.output>0&&c.gain>floor&&!(objective==='money'&&c.gain<c.cost))
    .sort((a,b)=>a.cost-b.cost||b.gain-a.gain);
   let high=-Infinity;const frontier=[];
   for(const c of eligible)if(c.gain>high){frontier.push(c);high=c.gain;}
@@ -340,7 +342,7 @@ export function planSleeveAugPurchase({sleeve,offers,budget,crimes={},objective=
   alternatives=[...chosen].sort((a,b)=>a.cost-b.cost).map(c=>({names:c.selected.map(a=>a.name),cost:c.cost,baseline,output:c.output,gain:c.gain,objective,horizon}));
  }
  if(best)return {...best,names:[...best.names],...(alternatives?{alternatives}:{}),search:{evaluations,projections,projectionHits,limit:searchLimit,pool:pool.length,exhaustive:false,timeLimited,budgetExhausted:evaluations>=searchLimit}};
- return best||{...invalid,baseline,...(timeLimited?{search:{timeLimited:true,evaluations,limit:searchLimit}}:{}),reason:timeLimited?'Planning time allowance exhausted; forecast deferred':'Batch does not repay sleeve skill rebuilding within fifteen minutes'};
+ return best||{...invalid,baseline,...(timeLimited?{search:{timeLimited:true,evaluations,limit:searchLimit}}:{}),reason:timeLimited?'Planning time allowance exhausted; forecast deferred':'Batch does not repay sleeve skill rebuilding within the forecast horizon'};
 }
 
 /** Compare same-unit gains directly; mixed objectives use fractional output gains.
@@ -351,7 +353,7 @@ export function allocateSleeveAugBudget(quotes,budget) {
  const sameUnits=objectives.size===1&&['money','xp','karma','reputation'].includes(rows[0]?.plan.objective);
  const metric=sameUnits?'projected-'+rows[0].plan.objective:'fractional-output-gain';
  const groups=rows.map(({index,plan})=>({index,choices:[plan,...(Array.isArray(plan.alternatives)?plan.alternatives:[])].filter(p=>
-  p.objective===plan.objective&&Number.isFinite(p.horizon)&&p.horizon>0&&p.horizon<=900&&Number.isFinite(p.baseline)&&p.baseline>=0&&Number.isFinite(p.output)&&p.output>0&&Number.isFinite(p.gain)&&p.gain>0&&p.horizon===plan.horizon).map(p=>({...p,reason:plan.reason,extra:sameUnits?p.gain:p.gain/Math.max(p.output,p.baseline,1e-12)}))}));
+  p.objective===plan.objective&&Number.isFinite(p.horizon)&&p.horizon>0&&p.horizon<=86400&&Number.isFinite(p.baseline)&&p.baseline>=0&&Number.isFinite(p.output)&&p.output>0&&Number.isFinite(p.gain)&&p.gain>0&&p.horizon===plan.horizon).map(p=>({...p,reason:plan.reason,extra:sameUnits?p.gain:p.gain/Math.max(p.output,p.baseline,1e-12)}))}));
  const selected=selectSleeveAugBundles(groups,budget);
  return {...selected,metric};
 }

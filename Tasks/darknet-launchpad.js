@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Starts the darkweb scout from home. ns.exec on a darknet host needs a direct connection, and only home connects to
  * darkweb, so a darknet-manager.js running on a cloud server (cloud-run.js) starts this one-shot instead.
  * args[0]: JSON list of the files to copy (the manager's deployment set; must include darknet-node.js).

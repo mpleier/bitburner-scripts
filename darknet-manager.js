@@ -384,12 +384,12 @@ export async function main(ns) {
           const launchpadRunning = ns.ps('home').some(p => p.filename === launchpadFile);
           let launchpadResult = null;
           if (launchpadPending && !launchpadRunning) { try { launchpadResult = JSON.parse(ns.read(launchpadResultFile)); } catch { } }
-          const launchDecision = darknetLaunchpadAction({ codeSignature, launchpadSignature, pending: launchpadPending, scouting, launchpadRunning, result: launchpadResult });
+          const launchDecision = darknetLaunchpadAction({ codeSignature, launchpadSignature, pending: launchpadPending, scouting, launchpadRunning, result: launchpadResult, now: Date.now() });
           launchpadSignature = launchDecision.signature;
           launchpadPending = launchDecision.pending;
           if (launchDecision.action === 'launch') {
             const pid = ns.exec(launchpadFile, 'home', 1, JSON.stringify(syncFiles));
-            if (pid) launchpadPending = { signature: codeSignature, pid };
+            if (pid) launchpadPending = { signature: codeSignature, pid, at: Date.now() };
             note('darkweb:scout', pid ? 'darkweb: scout launch handed to home (' + launchpadFile + ').' : 'darkweb: home could not run ' + launchpadFile + '; will retry.');
           } else if (launchDecision.action === 'confirmed') note('darkweb:scout', 'darkweb: home launchpad confirmed the scout started.');
         }

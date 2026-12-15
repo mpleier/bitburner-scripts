@@ -142,13 +142,18 @@ export function portOps(ns){
  return {peek:n=>ns.peek(n),clear:n=>ns.clearPort(n),write:(n,v)=>ns.writePort(n,v)};
 }
 export const launchpadResultFile='tasks/dnet-launchpad-result.json';
+export const darknetLaunchpadGraceMs=30000;
 /** One off-home darkweb hand-off step. A signature is only accepted after the home launchpad reports that the
- *  requested launch actually succeeded; a failed or vanished launchpad leaves the old scout unconfirmed and retries. */
-export function darknetLaunchpadAction({codeSignature,launchpadSignature,pending,scouting,launchpadRunning,result}){
+ *  requested launch actually succeeded. Since the result is written on home and synced to cloud hosts every ~10s,
+ *  a missing or stale result waits out a grace period after the exec before treating the launch as failed. */
+export function darknetLaunchpadAction({codeSignature,launchpadSignature,pending,scouting,launchpadRunning,result,now=Date.now()}){
  if(pending){
   if(launchpadRunning)return {action:'wait',signature:launchpadSignature,pending};
-  if(result&&result.pid===pending.pid&&result.ok===true)return {action:'confirmed',signature:pending.signature,pending:null};
-  pending=null;
+  if(result&&result.pid===pending.pid){
+   if(result.ok===true)return {action:'confirmed',signature:pending.signature,pending:null};
+   pending=null;
+  }else if(Number.isFinite(pending.at)&&now-pending.at<darknetLaunchpadGraceMs)return {action:'wait',signature:launchpadSignature,pending};
+  else pending=null;
  }
  if((!scouting||launchpadSignature!==codeSignature)&&!launchpadRunning)return {action:'launch',signature:launchpadSignature,pending};
  return {action:'none',signature:launchpadSignature,pending};

@@ -157,7 +157,7 @@ export async function main(ns) {
     if (!cached || now - cached.at > 120000) {
       let data = '', hint = '';
       try {
-        const scraped = await readLogs(host, { peek: true, logsToCapture: 20 });
+        const scraped = await readLogs(host, { peek: true, logsToCapture: 200 });
         for (const line of [...(scraped?.logs || [])].reverse()) {
           const record = typeof line === 'string' ? JSON.parse(line) : line;
           if (!data && typeof record?.data === 'string' && record.data.trim()) data = record.data;
@@ -376,7 +376,7 @@ export async function main(ns) {
         }
         if (Number(result?.code) !== AUTH_FAILURE) return false;
       }
-      const solution=await withLootPaused(()=>solveFeedbackPassword({...info,hostname:host,probeBudget:8},password=>tryPassword(host,password,info),()=>readLogs(host,{peek:true,logsToCapture:20}),progress,null,null,passwords=>tryPasswordBatch(host,passwords,info)));
+      const solution=await withLootPaused(()=>solveFeedbackPassword({...info,hostname:host,probeBudget:8},password=>tryPassword(host,password,info),()=>readLogs(host,{peek:true,logsToCapture:200}),progress,null,null,passwords=>tryPasswordBatch(host,passwords,info)));
       if (!solution.success) {
         note(`${host}:nil`, `${host}: ${info.modelId} waiting: ${solution.reason}${solution.code ? ` (${solution.code})` : ""}.`);
         return false;
@@ -521,7 +521,7 @@ export async function main(ns) {
           if (info.modelId!=='(The Labyrinth)'&&charisma >= required && Date.now() - lastPeek > 10 * 60_000 && await targetLogOwned(host)) {
             heartbleedAt.set(host, Date.now());
             try {
-              const result = await readLogs(host, { peek: true, logsToCapture: 8 });
+              const result = await readLogs(host, { peek: true, logsToCapture: 200 });
               if (result?.logs?.length) ns.print(`${host}: heartbleed log clue: ${JSON.stringify(result.logs)}`);
             } catch (error) { ns.print(`${host}: heartbleed unavailable: ${String(error)}`); }
           }

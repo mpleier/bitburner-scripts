@@ -3,7 +3,7 @@
  * loot helper keeps its RAM. Args: target, options JSON, output file. */
 export async function main(ns) {
   const target = String(ns.args[0] || '');
-  let options = { peek: true, logsToCapture: 20 };
+  let options = { peek: true, logsToCapture: 200 };
   try { if (typeof ns.args[1] === 'string' && ns.args[1]) options = { ...options, ...JSON.parse(ns.args[1]) }; } catch { }
   const output = String(ns.args[2] || '');
   let result;

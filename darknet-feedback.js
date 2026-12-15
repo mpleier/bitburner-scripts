@@ -50,12 +50,18 @@ export function nilFeedbackFromLogs(logs, length) {
 }
 
 export function mastermindFeedbackFromLogs(logs, length) {
-  return feedbackRecords(logs, length).flatMap(record => {
+  const result = [];
+  for (const line of logs || []) try {
+    const record = typeof line === 'string' ? JSON.parse(line) : line;
+    if (Number(record?.code) !== 401 || typeof record.passwordAttempted !== 'string' ||
+        !record.passwordAttempted.length || typeof record.data !== 'string') continue;
     const match = record.data.trim().match(/^(\d+)\s*,\s*(\d+)$/);
-    if (!match) return [];
+    if (!match) continue;
     const exact = Number(match[1]), misplaced = Number(match[2]);
-    return exact + misplaced <= length ? [{password:record.passwordAttempted, exact, misplaced}] : [];
-  });
+    if (exact + misplaced <= Math.min(length, record.passwordAttempted.length))
+      result.push({password:record.passwordAttempted, exact, misplaced});
+  } catch { /* Lore and heartbeats are not authentication feedback. */ }
+  return result;
 }
 
 function feedbackSignature(details) {
@@ -80,7 +86,14 @@ async function feedbackProbe(password, authenticate, readLogs, parse, length, st
   }
   const scraped = await readLogs();
   if (!scraped?.success) return {success:false, reason:'Heartbleed unavailable', code:scraped?.code};
-  const feedback = parse(scraped.logs, length).find(record => record.password === password);
+  let feedback = parse(scraped.logs, length).find(record => record.password === password);
+  if (!feedback) {
+    // The bounded server log can still receive the record between two peeks. Re-read before
+    // treating the guess as lost, so a miss never re-authenticates while feedback is pending.
+    const again = await readLogs();
+    if (!again?.success) return {success:false, reason:'Heartbleed unavailable', code:again?.code};
+    feedback = parse(again.logs, length).find(record => record.password === password);
+  }
   if (!feedback) {
     // A lost packet can disappear from the bounded native log. Allow a later re-probe after three reads.
     if (++state.pendingMisses >= 3) delete state.pendingPassword;
@@ -134,11 +147,45 @@ export async function solveMastermindPassword(details, authenticate, readLogs, s
     return {success:false, reason:'unsupported Mastermind details'};
   if (length === 0) return authenticateEmptyPassword(authenticate);
   const alphabet = feedbackAlphabet(details), signature = feedbackSignature(details);
-  if (state.signature !== signature || !Array.isArray(state.known)) {
-    Object.assign(state, {signature, phase:'counts', counts:{}, charIndex:0, known:Array(length).fill(null), groups:[]});
+  if (state.signature !== signature || !Array.isArray(state.known) || !['counts', 'positions'].includes(state.phase)) {
+    Object.assign(state, {signature, phase:'counts', counts:{}, charIndex:0, known:Array(length).fill(null), groups:[],
+      present:[], groupTasks:[{symbols:[...alphabet], count:null}]});
     delete state.pendingPassword;
   }
+  if (!state.counts || typeof state.counts !== 'object') state.counts = {};
+  if (!Array.isArray(state.present)) state.present = [];
+  if (!Array.isArray(state.groupTasks)) {
+    // Migrate older count-phase checkpoints: count entries are exact multiplicities already probed.
+    const remaining = state.phase === 'counts' ? [...alphabet].filter(char => state.counts[char] === undefined) : [];
+    state.groupTasks = remaining.length ? [{symbols:remaining, count:null}] : [];
+  }
   const reset = reason => { state.signature = null; return {success:false, reason:reason+'; resetting progress'}; };
+  const removeFromTasks = (char, present) => {
+    for (let i = state.groupTasks.length-1; i >= 0; i--) {
+      const task = state.groupTasks[i], at = task.symbols.indexOf(char);
+      if (at < 0) continue;
+      task.symbols.splice(at, 1);
+      if (typeof task.count === 'number' && present) task.count--;
+      if (!task.symbols.length) state.groupTasks.splice(i, 1);
+      else if (typeof task.count === 'number' && (task.count < 0 || task.count > task.symbols.length)) return false;
+    }
+    return true;
+  };
+  const markAbsent = symbols => {
+    for (const char of symbols) {
+      if (state.counts[char] !== undefined) { if (state.counts[char] !== 0) return false; continue; }
+      if (state.present.includes(char)) return false;
+      state.counts[char] = 0;
+    }
+    return true;
+  };
+  const markPresent = symbols => {
+    for (const char of symbols) {
+      if (state.counts[char] !== undefined) { if (state.counts[char] === 0) return false; continue; }
+      if (!state.present.includes(char)) state.present.push(char);
+    }
+    return true;
+  };
   const scraped = await readLogs();
   if (!scraped?.success) return {success:false, reason:'Heartbleed unavailable', code:scraped?.code};
   // Uniform manual guesses reveal multiplicities and can save new network requests.
@@ -147,30 +194,97 @@ export async function solveMastermindPassword(details, authenticate, readLogs, s
     if (!alphabet.includes(char) || record.password !== char.repeat(length)) continue;
     if (record.misplaced !== 0 || state.counts[char] !== undefined && state.counts[char] !== record.exact)
       return reset('contradictory Mastermind feedback');
+    const present = record.exact > 0, at = state.present.indexOf(char);
+    if (at >= 0) {
+      if (!present) return reset('contradictory Mastermind feedback');
+      state.present.splice(at, 1);
+    }
     state.counts[char] = record.exact;
+    if (!removeFromTasks(char, present)) return reset('contradictory Mastermind feedback');
     if (state.pendingPassword === record.password) delete state.pendingPassword;
   }
   for (let attempts = 0; attempts < feedbackTurnBudget(details); attempts++) {
     if (state.phase === 'counts') {
-      const total = Object.values(state.counts).reduce((sum, count) => sum+count, 0);
-      if (total > length) return reset('invalid character counts');
-      if (total === length) {
-        const positions = Array.from({length}, (_, i) => i);
-        state.groups = Object.entries(state.counts).filter(([,count]) => count > 0)
-          .map(([char,count]) => ({char,count,positions}));
-        state.phase = 'positions';
+      if (state.groupTasks.length) {
+        const task = state.groupTasks[state.groupTasks.length-1];
+        if (task.count === null || task.count === undefined) {
+          if (!task.symbols.length) { state.groupTasks.pop(); attempts--; continue; }
+          // A guess of distinct symbols reports how many of them appear anywhere in the password.
+          const guess = task.symbols.join('');
+          if (state.pendingPassword !== undefined && state.pendingPassword !== guess) delete state.pendingPassword;
+          const result = await feedbackProbe(guess, authenticate, readLogs, mastermindFeedbackFromLogs, length, state);
+          if (!result.feedback) return result;
+          const total = result.feedback.exact + result.feedback.misplaced;
+          if (!Number.isInteger(total) || total < 0 || total > Math.min(task.symbols.length, length))
+            return reset('invalid group feedback');
+          task.count = total;
+          if (task.parentTotal !== undefined) {
+            const siblingCount = task.parentTotal - total, sibling = {symbols:task.sibling, count:siblingCount};
+            if (siblingCount < 0 || siblingCount > task.sibling.length) return reset('inconsistent group feedback');
+            delete task.parentTotal; delete task.sibling;
+            state.groupTasks.push(sibling);
+          }
+          continue;
+        }
+        const count = task.count, symbols = task.symbols;
+        if (count === 0) {
+          if (!markAbsent(symbols)) return reset('contradictory group feedback');
+          state.groupTasks.pop();
+          attempts--;
+          continue;
+        }
+        if (count === symbols.length) {
+          if (!markPresent(symbols)) return reset('contradictory group feedback');
+          state.groupTasks.pop();
+          attempts--;
+          continue;
+        }
+        if (symbols.length === 1) return reset('invalid group feedback');
+        const half = Math.ceil(symbols.length/2);
+        state.groupTasks[state.groupTasks.length-1] = {symbols:symbols.slice(0, half), count:null,
+          parentTotal:count, sibling:symbols.slice(half)};
+        attempts--;
         continue;
       }
-      while (state.charIndex < alphabet.length && state.counts[alphabet[state.charIndex]] !== undefined) state.charIndex++;
-      if (state.charIndex >= alphabet.length) return reset('character alphabet exhausted');
-      const char = alphabet[state.charIndex], password = char.repeat(length);
-      // If Heartbleed supplied the pending uniform guess, consume it before moving to the next character.
-      if (state.pendingPassword !== undefined && state.pendingPassword !== password) delete state.pendingPassword;
-      const result = await feedbackProbe(password, authenticate, readLogs, mastermindFeedbackFromLogs, length, state);
-      if (!result.feedback) return result;
-      if (result.feedback.misplaced !== 0) return reset('invalid uniform feedback');
-      state.counts[char] = result.feedback.exact;
-      state.charIndex++;
+      const knownTotal = Object.values(state.counts).reduce((sum, count) => sum+Number(count || 0), 0);
+      if (knownTotal > length) return reset('invalid character counts');
+      state.present = state.present.filter(char => state.counts[char] === undefined);
+      const remaining = length - knownTotal;
+      if (state.present.length) {
+        if (remaining < state.present.length) return reset('invalid character counts');
+        if (remaining === state.present.length) {
+          for (const char of state.present) state.counts[char] = 1;
+          state.present = [];
+          attempts--;
+          continue;
+        }
+        if (state.present.length === 1) {
+          // The last present symbol's multiplicity is inferred from the password length.
+          state.counts[state.present[0]] = remaining;
+          state.present = [];
+          attempts--;
+          continue;
+        }
+        const char = state.present[0], password = char.repeat(length);
+        // If Heartbleed supplied the pending uniform guess, consume it before moving to the next character.
+        if (state.pendingPassword !== undefined && state.pendingPassword !== password) delete state.pendingPassword;
+        const result = await feedbackProbe(password, authenticate, readLogs, mastermindFeedbackFromLogs, length, state);
+        if (!result.feedback) return result;
+        if (result.feedback.misplaced !== 0) return reset('invalid uniform feedback');
+        const count = result.feedback.exact;
+        if (!Number.isInteger(count) || count < 1 || count > remaining - (state.present.length - 1))
+          return reset('invalid uniform feedback');
+        state.counts[char] = count;
+        state.present.shift();
+        continue;
+      }
+      const total = Object.values(state.counts).reduce((sum, count) => sum+Number(count || 0), 0);
+      if (total !== length) return reset(total > length ? 'invalid character counts' : 'character alphabet exhausted');
+      const positions = Array.from({length}, (_, i) => i);
+      state.groups = Object.entries(state.counts).filter(([,count]) => count > 0)
+        .map(([char,count]) => ({char,count,positions}));
+      state.phase = 'positions';
+      attempts--;
       continue;
     }
     const group = state.groups[0];

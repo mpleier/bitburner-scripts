@@ -209,7 +209,7 @@ export async function main(ns) {
       }
       const solution = await solveFeedbackPassword({ ...details, hostname: host, probeBudget: 8 },
         password => tryPassword(host, password),
-        () => nativeCall(host,'darknet-heartbleed',()=>ns.dnet.heartbleed(host, { peek: true, logsToCapture: 20 })), progress);
+        () => nativeCall(host,'darknet-heartbleed',()=>ns.dnet.heartbleed(host, { peek: true, logsToCapture: 200 })), progress);
       if (!solution.success) {
         note(`${host}:nil`, `${host}: ${details.modelId} waiting: ${solution.reason}${solution.code ? ` (${solution.code})` : ""}.`);
         return false;
@@ -469,9 +469,9 @@ export async function main(ns) {
             if (details.modelId!=='(The Labyrinth)'&&charisma >= required && Date.now() - lastPeek > 10 * 60_000) {
               heartbleedAt.set(host, Date.now());
               try {
-                const result = await nativeCall(host,'darknet-heartbleed',()=>ns.dnet.heartbleed(host, { peek: true, logsToCapture: 8 }));
+                const result = await nativeCall(host,'darknet-heartbleed',()=>ns.dnet.heartbleed(host, { peek: true, logsToCapture: 200 }));
                 // heartbleed returns { success, code, message, logs: string[] }.
-                if (result?.logs?.length) { bleedLogs.set(host, result.logs.slice(-20)); ns.print(`${host}: heartbleed log clue: ${JSON.stringify(result.logs)}`); }
+                if (result?.logs?.length) { bleedLogs.set(host, result.logs.slice(-200)); ns.print(`${host}: heartbleed log clue: ${JSON.stringify(result.logs)}`); }
               } catch (error) {
                 ns.print(`${host}: heartbleed unavailable: ${String(error)}`);
               }

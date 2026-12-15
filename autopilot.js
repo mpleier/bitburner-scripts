@@ -2394,7 +2394,7 @@ export async function main(ns) {
             if(required>0&&Object.hasOwn(cloudEligible,scriptName)&&runnerRam>0&&reclaimHomeRam(ns,runnerRam+4)){
                 const runner=ns.run(cloudRunFile,1,JSON.stringify({script:scriptName,args}));
                 if(runner){
-                    if(track)launchHistory.set(launchKey,{...recordLaunch(prior,runner,Date.now()),script:scriptName,path:script,args:[...args]});
+                    if(track)launchHistory.set(launchKey,{...recordLaunch(prior,runner,Date.now()),cloudRun:true,script:scriptName,path:script,args:[...args]});
                     log(ns,`INFO: ${baseScriptName} does not fit on home (${formatNumber(needed)} GB); running it on a cloud server via ${cloudRunFile} (pid: ${runner}).`,false);
                     return runner;
                 }
@@ -2407,7 +2407,7 @@ export async function main(ns) {
         try { pid = ns.run(convertFileName ? getFilePath(baseScriptName) : baseScriptName, 1, ...args); }
         catch (e) { err = e; }
         if(track&&launchHistory.size>=64&&!launchHistory.has(launchKey))launchHistory.delete([...launchHistory].sort((a,b)=>a[1].startedAt-b[1].startedAt)[0][0]);
-        if(track)launchHistory.set(launchKey,{...recordLaunch(prior,pid,Date.now()),script:baseScriptName.replace(/^\//,''),path:script,args:[...args]});
+        if(track)launchHistory.set(launchKey,{...recordLaunch(prior,pid,Date.now()),cloudRun:false,script:baseScriptName.replace(/^\//,''),path:script,args:[...args]});
         if (pid)
             log(ns, `INFO: Launched ${baseScriptName} (pid: ${pid}) with args: [${args.join(", ")}]`, false);
         else

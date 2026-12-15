@@ -110,6 +110,18 @@ export async function playInfiltration(ns, document, state, faction = null, minD
   return { status: 'cancelled' };
 }
 
+/** Write the benign pause note before the kill. Autopilot reads it from home, so a cloud run must publish it there
+ *  immediately; waiting for cloud-sync.js (every ~10 s) lets the script check first and count a crash strike. */
+export async function pauseWorkForFactionsWorker(ns, previousWorker) {
+  if (!previousWorker) return false;
+  const file = 'tasks/work-for-factions-exit.json';
+  try {
+    await ns.write(file, JSON.stringify({at:Date.now(), pid:previousWorker.pid, reason:'paused', args:previousWorker.args}), 'w');
+    if (ns.getHostname() !== 'home') await ns.scp(file, 'home', ns.getHostname());
+  } catch { }
+  return ns.kill(previousWorker.pid);
+}
+
 /** Resolve manual rewards at victory; a missing Source File never blocks puzzle assistance. */
 export async function resolveInfiltrationReward(ns,options,sourceFiles,location){
   let work=null;
@@ -209,7 +221,7 @@ export async function main(ns) {
       if(!infiltrationEntryAllowed(ns,ns.pid,!options['ignore-node-route'])){result.status='priority-changed';continue;}
       // Pausing the worker is not a crash: leave the benign exit note autopilot's launch cooldown reads, so it does not
       // strike work-for-factions ("exited repeatedly") or back off relaunching it. This script resumes it afterwards.
-      if (previousWorker && ns.kill(previousWorker.pid)) try { ns.write('tasks/work-for-factions-exit.json', JSON.stringify({at:Date.now(), pid:previousWorker.pid, reason:'paused', args:previousWorker.args}), 'w'); } catch { }
+      await pauseWorkForFactionsWorker(ns, previousWorker);
       await ns.sleep(500);
       const entered = await getNsDataThroughFile(ns,
         `(() => { if(!(${infiltrationEntryAllowed.toString()})(ns,ns.args[3],!ns.args[4]))return false; if(["GRAFTING","CREATE_PROGRAM"].includes(ns.singularity.getCurrentWork()?.type) || (${bladeburnerBusy.toString()})(ns)) return false; ns.singularity.stopAction(); const p=ns.getPlayer(); if(p.city!==ns.args[0] && (p.money<200000 + Math.max(0,Number(ns.read("reserve.txt"))||0) || !ns.singularity.travelToCity(ns.args[0]))) return false; return ns.singularity.goToLocation(ns.args[1]); })()`,

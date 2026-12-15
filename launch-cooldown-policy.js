@@ -27,10 +27,12 @@ export function launchCooldownKey(script,args=[]){return script.replace(/^\//,''
 export const benignExitReasons=new Set(['duplicate-instance','superseded-owner','paused','invalid-options-or-help']);
 /** Scripts that arbitrate single-instance ownership themselves and exit on purpose while another copy holds the job. */
 export const singleInstanceScripts=new Set(['work-for-factions.js','spend-hacknet-hashes.js']);
-/** Accept a recorded exit note only when it describes the attempt we just watched: same pid, written after it started. */
-export function benignExitNote(note,{pid=0,startedAt=0}={}){
+/** Accept a recorded exit note only when it describes the attempt we just watched: same pid, written after it started.
+ * A cloud-run-launched worker has the runner's pid in launch history, so there the file name plus the timestamp is
+ * what ties the note to the attempt. */
+export function benignExitNote(note,{pid=0,startedAt=0,cloudRun=false}={}){
  if(!note||!benignExitReasons.has(note.reason))return null;
- if(pid&&Number(note.pid)!==Number(pid))return null;
+ if(pid&&Number(note.pid)!==Number(pid)&&!cloudRun)return null;
  if(startedAt&&Number(note.at)<Number(startedAt))return null;
  return {reason:note.reason,at:Number(note.at),pid:Number(note.pid)};
 }

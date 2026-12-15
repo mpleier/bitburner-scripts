@@ -17,7 +17,7 @@ import {collectHackingIncome} from './hacking-income-policy.js';
 import {factionBackdoorServers,observeBackdoorUnlocks,acknowledgeBackdoorUnlocks,observeBackdoorCompletions,acknowledgeBackdoorCompletions} from './backdoor-unlock-policy.js';
 import {daemonHomeReserve,infrastructureCashBand,infrastructureAffordable,torProgramsHandoff} from './early-game-policy.js';
 import {homeRamReserve,reclaimHomeRam} from './home-ram-policy.js';
-import {hackThreadsForFraction,canFitHackingJob,launchHackingBatch} from './hacking-policy.js';
+import {hackThreadsForFraction,canFitHackingJob,launchHackingBatch,unpaddedGrowThreadsAfterTheft,weakenThreadsAfterGrowth} from './hacking-policy.js';
 import {registerAutomation,automationHeartbeat,maintenanceRequested} from './runtime-policy.js';
 import {achievementActionAllowed} from './achievement-policy.js';
 import { canLaunchFactionWorker, studyCommand } from './automation-policy.js';
@@ -1523,7 +1523,8 @@ export async function main(ns) {
         }
         getWeakenThreadsNeededAfterGrowth() {
             // Note: If recovery thread padding > 1.0, require a minimum of 2 recovery threads, no matter how scaled stats are
-            return Math.max(recoveryThreadPadding > 1 ? 2 : 1, Math.ceil((this.getGrowThreadsNeededAfterTheft() * growthThreadHardening / actualWeakenPotency() * recoveryThreadPadding).toPrecision(14)));
+            const unpaddedGrowThreads = unpaddedGrowThreadsAfterTheft(this.getMaxMoney(), this.cyclesNeededForGrowthCoefficientAfterTheft(), this.serverGrowthPercentage());
+            return weakenThreadsAfterGrowth(unpaddedGrowThreads, growthThreadHardening, actualWeakenPotency(), recoveryThreadPadding);
         }
         hasRoot() { return this._hasRootCached ??= this.ns.hasRootAccess(this.name); }
         isHost() { return this.name == daemonHost; }
@@ -2290,16 +2291,16 @@ export async function main(ns) {
                     server.getSecurity() - server.getMinSecurity()); // If the current security level is higher than this, add enough weaken threads to correct it
                 weakenThreadsNeeded = Math.ceil(securityHardeningToCombat / actualWeakenPotency() * recoveryThreadPadding);
                 const priorThreads = threads;
+                const recoveryTool = getTool('weak'); // Weak and grow take the same ram, so we can just use this
                 if (singleServer) // If set to only use a single server, free up the hack threads to make room for recovery threads on the same host
-                    threads = Math.max(0, threads - Math.ceil((growThreadsNeeded + weakenThreadsNeeded) * 1.75 / expTool.cost)); // Make room for recovery threads
+                    threads = Math.max(0, threads - Math.ceil((growThreadsNeeded + weakenThreadsNeeded) * recoveryTool.cost / expTool.cost)); // Make room for recovery threads
                 else { // If not in single-server mode, but the remaining hosts on the network can't fit 4 sets of grow + weaken recovery threads needed, we similarily need to reduce hack threads until required recovery threads can fit
-                    const recoveryTool = getTool('weak'); // Weak and grow take the same ram, so we can just use this
                     const threadsOnExpToolHost = (allocatedServer == null ? recoveryTool.getMaxThreads() : allocatedServer.ramAvailable() / recoveryTool.cost); // If we ran on the same host as expTool, how many threads would fit?
                     const globalThreads = getTool('weak').getMaxThreads(true); // How many threads would fit on the entire server?
                     const schedulableThreads = globalThreads - threadsOnExpToolHost; // Subtract thread we cannot schedule due to the expTool using that entire host
                     const missingThreads = growThreadsNeeded + weakenThreadsNeeded - schedulableThreads; // This is the number of threads we won't be able to schedule
                     if (missingThreads > 0) // Note, we have to free up a slightly different number of hack threads, because the RAM cost is different
-                        threads = Math.max(0, threads - Math.ceil(missingThreads * 1.75 / expTool.cost));
+                        threads = Math.max(0, threads - Math.ceil(missingThreads * recoveryTool.cost / expTool.cost));
                 }
                 // If after making room for recovery threads, we would be scheduling fewer hack threads than effective threads, there's no point in farming in this mode
                 if (threads <= effectiveHackThreads) {
@@ -2398,7 +2399,7 @@ export async function main(ns) {
 
     // In "-s" mode, we collect information about our current stock positions and hack/grow with stock manipulation enabled in order to boost that stock's position.
     const serverStockSymbols = Object.fromEntries([
-        ["foodnstuff", "FNS"], ["sigma-cosmetics", "SGC"], ["omega-net", "OMGA"], ["comptek", "CTK"], ["netlink", "NTLK"], ["syscore", "SYSC"], ["catalyst", "CTYS"], ["lexo-corp", "LXO"], ["alpha-ent", "APHE"], ["rho-construction", "RHOC"],
+        ["foodnstuff", "FNS"], ["sigma-cosmetics", "SGC"], ["omega-net", "OMGA"], ["computek", "CTK"], ["netlink", "NTLK"], ["syscore", "SYSC"], ["catalyst", "CTYS"], ["lexo-corp", "LXO"], ["alpha-ent", "APHE"], ["rho-construction", "RHOC"], ["joesguns", "JGN"],
         ["aerocorp", "AERO"], ["global-pharm", "GPH"], ["omnia", "OMN"], ["defcomm", "DCOMM"], ["solaris", "SLRS"], ["icarus", "ICRS"], ["univ-energy", "UNV"], ["nova-med", "NVMD"], ["titan-labs", "TITN"], ["microdyne", "MDYN"], ["stormtech", "STM"],
         ["helios", "HLS"], ["vitalife", "VITA"], ["fulcrumtech", "FLCM"], ["4sigma", "FSIG"], ["kuai-gong", "KGI"], ["omnitek", "OMTK"], ["blade", "BLD"], ["clarkinc", "CLRK"], ["ecorp", "ECP"], ["megacorp", "MGCP"], ["fulcrumassets", "FLCM"]
     ]);

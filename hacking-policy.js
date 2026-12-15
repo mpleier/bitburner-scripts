@@ -13,3 +13,11 @@ export async function launchHackingBatch(items,launch,rollback,commit=()=>true) 
  try{for(const item of items){if(!item.threadsNeeded)continue;if(!await launch(item,pids)){await rollback(pids);return false;}}if(!await commit()){await rollback(pids);return false;}return true;}
  catch(error){await rollback(pids);throw error;}
 }
+/** Grow threads needed to restore max money after theft, without recovery padding. */
+export function unpaddedGrowThreadsAfterTheft(maxMoney,cyclesNeeded,growthPercentage) {
+ return Math.ceil(Math.min(maxMoney,cyclesNeeded/growthPercentage).toPrecision(14));
+}
+/** Weaken threads for a grow, padded once (compute from unpadded grow threads, then pad). */
+export function weakenThreadsAfterGrowth(growThreads,growthHardening,weakenPotency,padding) {
+ return Math.max(padding>1?2:1,Math.ceil((growThreads*growthHardening/weakenPotency*padding).toPrecision(14)));
+}

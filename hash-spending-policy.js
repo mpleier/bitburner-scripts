@@ -216,6 +216,8 @@ export function hashSpendingDecision(ns,action,options={}) {
     else upgraded.minDifficulty=Math.max(1,server.minDifficulty*.98);
     if(upgraded.moneyMax<server.moneyMax||upgraded.moneyMax===server.moneyMax&&upgraded.minDifficulty===server.minDifficulty)return result(false,'Server boost has no conservatively valued effect',common);
     // Same bounded batch model before and after: rounded threads, minimum security, one core.
+    const workerRam=(file,fallback)=>{try{const r=ns.getScriptRam(file);if(Number.isFinite(r)&&r>0)return r;}catch{}return fallback;};
+    const hackRam=workerRam('/Remote/hack-target.js',1.85),growRam=workerRam('/Remote/grow-target.js',1.9),weakRam=workerRam('/Remote/weak-target.js',1.9);
     const quote=s=>{
      const base={...s,hackDifficulty:s.minDifficulty,moneyAvailable:s.moneyMax};
      const percent=f.hackPercent(base,player),chance=f.hackChance(base,player),time=f.weakenTime(base,player)/1000;
@@ -226,7 +228,7 @@ export function hashSpendingDecision(ns,action,options={}) {
       const grow=Math.ceil(f.growThreads({...base,moneyAvailable:s.moneyMax*(1-stolen)},player,s.moneyMax,1));
       if(!Number.isSafeInteger(grow)||grow<0)continue;
       const weak1=Math.ceil(hack*.002/potency),weak2=Math.ceil(grow*.004/potency);
-      const batchRam=hack*1.7+(grow+weak1+weak2)*1.75;
+      const batchRam=hack*hackRam+grow*growRam+(weak1+weak2)*weakRam;
       const income=s.moneyMax*stolen*chance/(batchRam*time);
       if(Number.isFinite(income)&&income>0&&(!best||income>best.income))best={income,hack,grow,weak1,weak2,batchRam,time};
      }

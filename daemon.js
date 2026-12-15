@@ -188,11 +188,12 @@ export async function main(ns) {
         try{
             cloudManagerRam??=Object.fromEntries(Object.keys(cloudEligible).map(f=>[f,ns.getScriptRam(f,daemonHost)]));
             const running=new Set(['home',...cloudRunHosts(ns)].flatMap(h=>ns.ps(h)).map(p=>String(p.filename).replace(/^\//,'')));
-            // Only managers this daemon will actually start count. A manager disabled for the current BitNode/Source
-            // Files would otherwise hold RAM forever. The helper list's own shouldRun is that applicability logic, so
-            // no new API references are needed. If a predicate throws (early startup), keep the manager conservatively.
-            const applicable=Array.isArray(asynchronousHelpers)?new Set(asynchronousHelpers.filter(h=>{try{return h.shouldRun?.()!==false;}catch{return true;}}).map(h=>h.name)):null;
-            cloudReserveCache={at:Date.now(),value:cloudManagerReserve({ram:cloudManagerRam,running,max:ns.getServerMaxRam(daemonHost),applicable})};
+            // Only managers that will not run are left out. A manager disabled for the current BitNode/Source Files
+            // would otherwise hold RAM forever, while managers autopilot launches and this daemon does not list must
+            // still be reserved. The helper list's own shouldRun is that applicability logic, so no new API references
+            // are needed. If a predicate throws (early startup), keep the manager conservatively.
+            const notApplicable=Array.isArray(asynchronousHelpers)?new Set(asynchronousHelpers.filter(h=>{try{return h.shouldRun?.()===false;}catch{return false;}}).map(h=>h.name)):null;
+            cloudReserveCache={at:Date.now(),value:cloudManagerReserve({ram:cloudManagerRam,running,max:ns.getServerMaxRam(daemonHost),notApplicable})};
         }catch{cloudReserveCache={at:Date.now(),value:128};}
         return cloudReserveCache.value;
     };

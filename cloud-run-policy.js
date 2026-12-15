@@ -36,12 +36,13 @@ export function cloudHostFits(max,used,ram){
  *  gangs, stockmaster and the hash spender unstarted. Capped so hacking keeps a share of the server.
  *  Only managers that fit beside the daemon (the host is never empty while the daemon runs) and that are expected to
  *  run count: corporation-manager.js (859 GB) can never share a 1 TB host, and a manager disabled for this BitNode or
- *  Source Files would otherwise hold RAM forever. `applicable` is the caller's set (or filter) of managers it will
- *  actually start; omit it to count every placeable one. */
-export function cloudManagerReserve({ram={},running=new Set(),max=0,base=128,cap=0.6,applicable=null}){
- const applies=script=>!applicable||(typeof applicable==='function'?applicable(script)!==false:typeof applicable.has==='function'?applicable.has(script):true);
+ *  Source Files would otherwise hold RAM forever. `notApplicable` is the caller's set (or predicate) of managers that
+ *  will not run; everything else counts, so managers autopilot launches and the daemon does not list (such as
+ *  achievement-manager.js) keep their room. Omit it to count every placeable one. */
+export function cloudManagerReserve({ram={},running=new Set(),max=0,base=128,cap=0.6,notApplicable=null}){
+ const excluded=script=>!!notApplicable&&(typeof notApplicable==='function'?notApplicable(script)===true:typeof notApplicable.has==='function'?notApplicable.has(script):false);
  let pending=0;
- for(const [script,size]of Object.entries(ram))if(script!=='daemon.js'&&!running.has(script)&&Number.isFinite(size)&&size>0&&applies(script)&&cloudHostFits(max,1,size))pending+=size;
+ for(const [script,size]of Object.entries(ram))if(script!=='daemon.js'&&!running.has(script)&&Number.isFinite(size)&&size>0&&!excluded(script)&&cloudHostFits(max,1,size))pending+=size;
  return Math.max(0,Math.min(base+pending,Math.max(base,cap*max)));
 }
 /** cloud-run hosts reachable from home (purchased servers connect to home). */

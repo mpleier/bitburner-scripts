@@ -167,14 +167,15 @@ test('a cloud daemon keeps room on its server for the managers that have not sta
  assert.equal(cloudManagerReserve({ram:{...ram,'big.js':500},running:new Set(),max:1024}),Math.round(0.6*1024*100)/100,'capped');
  assert.equal(cloudManagerReserve({ram,running:new Set(),max:100}),128,'never below the helper room');
  const d=readFileSync(new URL('../daemon.js',import.meta.url),'utf8');
- assert.match(d,/cloudReserveCache=\{at:Date\.now\(\),value:cloudManagerReserve\(\{ram:cloudManagerRam,running,max:ns\.getServerMaxRam\(daemonHost\),applicable\}\)\};/);
+ assert.match(d,/cloudReserveCache=\{at:Date\.now\(\),value:cloudManagerReserve\(\{ram:cloudManagerRam,running,max:ns\.getServerMaxRam\(daemonHost\),notApplicable\}\)\};/);
 });
 test('the cloud reserve skips managers that cannot share the host or do not apply', () => {
  const ram={'daemon.js':69,'sleeve.js':112,'gangs.js':100,'stockmaster.js':16,'corporation-manager.js':859};
  assert.equal(cloudManagerReserve({ram,running:new Set(),max:1024}),128+112+100+16,'859 GB cannot share a 1 TB host');
  assert.equal(cloudManagerReserve({ram,running:new Set(),max:2048}),128+112+100+16+859,'it fits a 2 TB host');
- assert.equal(cloudManagerReserve({ram,running:new Set(),max:1024,applicable:new Set(['sleeve.js','stockmaster.js'])}),128+112+16,'only applicable managers');
- assert.equal(cloudManagerReserve({ram,running:new Set(),max:1024,applicable:s=>s!=='gangs.js'}),128+112+16,'a filter function works too');
+ const autoOnly={'sleeve.js':112,'gangs.js':100,'stockmaster.js':16,'achievement-manager.js':50,'contract-validation.js':40};
+ assert.equal(cloudManagerReserve({ram:autoOnly,running:new Set(),max:1024,notApplicable:new Set(['sleeve.js'])}),128+100+16+50+40,'a manager absent from the helper list still counts; one whose shouldRun is false does not');
+ assert.equal(cloudManagerReserve({ram:autoOnly,running:new Set(),max:1024,notApplicable:s=>s==='gangs.js'}),128+112+16+50+40,'a predicate can exclude one');
 });
 test('a script over half an empty cloud server gets it to itself, but a shared server still refuses it', () => {
  assert.equal(chooseCloudHost([{name:'cloud-run',max:1024,used:0}],859),'cloud-run','corporation-manager gets the empty server alone');

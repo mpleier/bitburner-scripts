@@ -245,7 +245,8 @@ export async function main(ns) {
     if (!delegated) return null;
     if (!delegated.success) return { success: false, code: Number(delegated.code) || AUTH_FAILURE, tried: Number(delegated.tried) || send.length };
     const password = String(delegated.password ?? send[0]);
-    return await claimSession(host, password);
+    const session = await claimSession(host, password);
+    return session?.success ? { ...session, password } : session;
   };
 
   const trySavedPassword = async (host, password, info) => {    const formatOk = !password || passwordFormatMatches(info, password);

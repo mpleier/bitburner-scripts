@@ -255,7 +255,7 @@ export function selectSleeveAugBundles(groups,budget,{maxStates=128,canEvaluate=
 }
 
 /** Price an actual batch against doing the same work without erasing existing sleeve XP. */
-export function planSleeveAugPurchase({sleeve,offers,budget,crimes={},objective='xp',context=null,nodeMultiplier=1,horizon=900,minBatch=1,manual=false,workForecast=null,canEvaluate=null,resumeState=null,includeAlternatives=false,installImminent=false,minMargin=.01}) {
+export function planSleeveAugPurchase({sleeve,offers,budget,crimes={},objective='xp',context=null,nodeMultiplier=1,horizon=900,minBatch=1,manual=false,workForecast=null,canEvaluate=null,resumeState=null,includeAlternatives=false,installImminent=false,minMargin=null}) {
  const invalid={names:[],cost:0,reason:'No affordable beneficial augmentation batch'};
  // Keep evaluated bundles and the best result across cooperative time slices.
  // Replaying the small beam uses memoized outputs; expensive projections are not repeated.
@@ -288,7 +288,7 @@ export function planSleeveAugPurchase({sleeve,offers,budget,crimes={},objective=
  const baseline=state?.hasBaseline?state.baseline:project(sleeve,{},horizon,false);
  if(!Number.isFinite(baseline)||baseline<0)return {...invalid,reason:'Work baseline is unavailable; preserving sleeve skills'};
  if(state){state.baseline=baseline;state.hasBaseline=true;}
- const margin=Number.isFinite(minMargin)&&minMargin>=0&&minMargin<=.5?minMargin:.01,effectiveMargin=installImminent?Math.min(margin,.002):margin,floor=Math.max(1e-12,baseline*effectiveMargin);
+ const defaultMargin=horizon>900?.01:.1,margin=Number.isFinite(minMargin)&&minMargin>=0&&minMargin<=.5?minMargin:defaultMargin,effectiveMargin=installImminent?Math.min(.002,margin):margin,floor=Math.max(1e-12,baseline*effectiveMargin);
  let best=state?.best||null,evaluations=state?.evaluations||0;const searchLimit=workForecast?64:128,seen=state?.seen||new Map();
  const outputs=state?.outputs||new Map();let projections=state?.projections||0,projectionHits=state?.projectionHits||0;
  const evaluate=selected=>{

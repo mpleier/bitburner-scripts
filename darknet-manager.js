@@ -2,7 +2,8 @@ import {coordinateCharismaGoal,charismaTrainingFile} from './darknet-charisma-po
 import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery} from './darknet-ram-policy.js';
 import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT,portOps,launchpadResultFile,darknetLaunchpadAction} from './darknet-throughput-policy.js';
 import {createDarknetCredentials} from './darknet-credentials.js';
-import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords} from './darknet-crack-policy.js';
+import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords,timeoutBackoffMs} from './darknet-crack-policy.js';
+import {emptyClues,parseClueText,parseLogClues,mergeClues,clueCandidatePasswords,filterClueCandidates} from './darknet-clues.js';
 import {statedPasswordFromLogs} from './darknet-feedback.js';
 import {refreshDarknetScouts,prepareDarknetRollout} from './darknet-rollout.js';
 import {cacheContextFile,rewardSummaryFile,darknetRewardProductivity} from './darknet-reward-policy.js';
@@ -48,6 +49,15 @@ export async function main(ns) {
   // Every ns call is logged by default (scp, probe, getServerMaxRam...), which
   // buried the useful lines. Keep only what this script prints itself.
   ns.disableLog("ALL");
+
+  const waitForNetworkChange = async (ms) => {
+    if (typeof ns.dnet?.nextMutation !== 'function') return ns.sleep(ms);
+    let mutation;
+    try { mutation = ns.dnet.nextMutation(); } catch { return ns.sleep(ms); }
+    if (!mutation || typeof mutation.then !== 'function') return ns.sleep(ms);
+    const next = Promise.resolve(mutation).then(() => {}, () => {});
+    return Promise.race([next, ns.sleep(ms)]);
+  };
 
   const hashText = (text) => {
     let h = 5381;
@@ -102,8 +112,32 @@ export async function main(ns) {
 
   // Heartbleed log lines can state the password outright; keep them so the solver tries the stated value first.
   const bleedLogs = new Map();
-  const candidatesFor = (details, words, host = null) =>
-    candidatePasswords(details, words, { stated: statedPasswordFromLogs(host ? bleedLogs.get(host) : null, details) });
+  const clueState = emptyClues(), savedNamedClues = new Set(), clueFileText = new Map();
+  let credentialView = null;
+  const mergeAndSaveClues = async (source) => {
+    if (!source) return;
+    const before = clueState.named.length;
+    mergeClues(clueState, source);
+    for (const row of clueState.named) {
+      if (!row?.host || !row.password) continue;
+      const key = row.host + '\0' + row.password;
+      if (savedNamedClues.has(key) || savedNamedClues.size >= 2048) continue;
+      try {
+        await credentials.save(row.host, row.password);
+        savedNamedClues.add(key);
+        if (credentialView && typeof credentialView.get === 'function' && credentialView.get(row.host) !== row.password) credentialView.set(row.host, row.password);
+      } catch { /* retry next cycle */ }
+    }
+    return clueState.named.length !== before;
+  };
+  const harvestClueLogs = async (host, logs) => {
+    await mergeAndSaveClues(parseLogClues(logs, { host }));
+  };
+  const candidatesFor = (details, words, host = null) => {
+    words = [...words, ...clueCandidatePasswords(clueState, details, host)];
+    const ordered = candidatePasswords(details, words, { stated: statedPasswordFromLogs(host ? bleedLogs.get(host) : null, details) });
+    return filterClueCandidates(ordered, clueState, host);
+  };
 
   const reportedHints = new Map(),managerCharismaBlocked=new Map();
   // Cache complete attempt inputs so failed saved credentials are not retried every poll.
@@ -128,10 +162,24 @@ export async function main(ns) {
   // Result codes are numeric (DarknetResponseCodeType): 401 = wrong password,
   // 408 = request timed out (password may or may not have been right).
 
+  const darknetInstability = () => {
+    try {
+      if (typeof ns.dnet?.getDarknetInstability !== 'function') return null;
+      const value = ns.dnet.getDarknetInstability();
+      if (!value || typeof value !== 'object') return null;
+      const chance = Number(value.authenticationTimeoutChance), multiplier = Number(value.authenticationDurationMultiplier);
+      return { authenticationTimeoutChance: Number.isFinite(chance) ? Math.max(0, Math.min(1, chance)) : 0,
+        authenticationDurationMultiplier: Number.isFinite(multiplier) && multiplier >= 1 ? multiplier : 1 };
+    } catch { return null; }
+  };
   const nativeCall=async(host,kind,action)=>{
     let expectedMs;try{const details=ns.dnet.getServerDetails(host),threads=ns.getRunningScript()?.threads||1,player=ns.getPlayer();expectedMs=kind==='darknet-heartbleed'?ns.formulas.dnet.getHeartbleedTime(details,threads,player):ns.formulas.dnet.getAuthenticateTime(details,threads,player);}catch{}
     beginAutomationAction(ns,kind,expectedMs);
-    try{return await action();}finally{endAutomationAction(ns);}
+    try{
+      const result=await action();
+      if(kind==='darknet-heartbleed'&&result?.logs?.length)await harvestClueLogs(host,result.logs);
+      return result;
+    }finally{endAutomationAction(ns);}
   };
   const tryPassword = async (host, password) => {
     try {
@@ -144,6 +192,9 @@ export async function main(ns) {
       if(!takeAttempt())return result||{success:false,code:408,message:"Target turn budget reached"};
       result=await nativeCall(host,'darknet-authenticate',()=>ns.dnet.authenticate(host,password));
       if (result.success || Number(result.code) !== TIMED_OUT) break;
+      // 408 is retryable: keep solver progress and back off according to current instability.
+      const delay = timeoutBackoffMs(darknetInstability(), tries);
+      if (delay > 0) await ns.sleep(delay);
     }
     return result;
   };
@@ -303,7 +354,18 @@ export async function main(ns) {
     try {
       ensureDarknetUnlock();
       const passwords = await credentials.refresh();
+      credentialView = passwords;
       const snapshot=await readDarknetReports(ns);
+      for (const report of snapshot.surveys || []) if (report?.clues) await mergeAndSaveClues(report.clues);
+      try {
+        const self = ns.getHostname();
+        for (const file of ns.ls(self).filter(file => typeof file === 'string' && file.endsWith('.data.txt')).slice(0, 64)) {
+          const text = ns.read(file);
+          if (clueFileText.get(file) === text) continue;
+          clueFileText.set(file, text);
+          await mergeAndSaveClues(parseClueText(text));
+        }
+      } catch { /* unreadable local clue file */ }
       // The labyrinth is the BitNode-15 route to The Red Pill: an unsolved maze outranks every other
       // darknet objective, so it is reported as its own line every cycle and the anchor/migration work
       // below waits for it. Without this a stalled navigator (0 moves) is invisible until the node ends.
@@ -577,10 +639,10 @@ export async function main(ns) {
         }
         await ns.write('tasks/dnet-coverage.json', JSON.stringify({ at: Date.now(), live: live.length, sessioned, rooted, covered, pending }), 'w');
       } catch { /* Diagnostic only: never block the pass. */ }
-      await ns.sleep(30_000);
+      await waitForNetworkChange(30_000);
     } catch (error) {
       ns.print(`Darknet manager waiting: ${String(error)}`);
-      await ns.sleep(30_000);
+      await waitForNetworkChange(30_000);
     }
   }
 }

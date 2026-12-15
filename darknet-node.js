@@ -3,7 +3,8 @@ import {charismaGate} from './darknet-charisma-policy.js';
 import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery} from './darknet-ram-policy.js';
 import {prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,packSolverProgress,restoreSolverProgress,createAttemptBudget,yieldDarknetLoot,readLootYield,clearLootYield,solverProgressFingerprint,darknetDirectlyReachable,stasisLinkedDetails} from './darknet-throughput-policy.js';
 import {createDarknetCredentials} from './darknet-credentials.js';
-import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords} from './darknet-crack-policy.js';
+import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords,timeoutBackoffMs} from './darknet-crack-policy.js';
+import {emptyClues,parseClueText,parseLogClues,mergeClues,clueCandidatePasswords,filterClueCandidates} from './darknet-clues.js';
 import { surveyFile, stormRequestFile } from './darknet-storm-policy.js';
 import {serviceDarknetAnchor,anchorRequestFile} from './darknet-anchor-policy.js';
 import {mazeLeaseOwned,readMazeLease,mazeLeaseIdentity} from './darknet-development-policy.js';
@@ -42,8 +43,19 @@ export async function main(ns) {
   const checkpointVersions=new Map(),checkpointOwnership=new Map();
   const nilProgress = new Map();
   const mazeRequests=new Map(),ramSchedule=new Map();let lastMazeSurvey=0;
+  const clueState=emptyClues(),savedNamedClues=new Set(),clueFileText=new Map();
+  let candidateHost = null;
   // Every ns call is logged by default; keep only what this script prints.
   ns.disableLog("ALL");
+
+  const waitForNetworkChange = async (ms) => {
+    if (typeof ns.dnet?.nextMutation !== 'function') return ns.sleep(ms);
+    let mutation;
+    try { mutation = ns.dnet.nextMutation(); } catch { return ns.sleep(ms); }
+    if (!mutation || typeof mutation.then !== 'function') return ns.sleep(ms);
+    const next = Promise.resolve(mutation).then(() => {}, () => {});
+    return Promise.race([next, ns.sleep(ms)]);
+  };
 
   const hashText = (text) => {
     let h = 5381;
@@ -71,8 +83,34 @@ export async function main(ns) {
     lastHeartbeat = Date.now();
   };
 
+  const harvestNamedClues = async () => {
+    for (const row of clueState.named) {
+      if (!row?.host || !row.password) continue;
+      const key = row.host + '\0' + row.password;
+      if (savedNamedClues.has(key) || savedNamedClues.size >= 2048) continue;
+      try { await credentials.save(row.host, row.password); savedNamedClues.add(key); } catch { /* retry next pass */ }
+    }
+  };
+  const harvestClueText = async (text, contextHost = null) => {
+    mergeClues(clueState, parseClueText(text, { host: contextHost }));
+    await harvestNamedClues();
+  };
+  const harvestClueLogs = async (host, logs) => {
+    mergeClues(clueState, parseLogClues(logs, { host }));
+    await harvestNamedClues();
+  };
+
   const survey = async (busy, stormHoldId = null) => {
     const host = ns.getHostname(), files = ns.ls(host), info = ns.dnet.getServerDetails(host);
+    for (const file of files.filter(file => typeof file === 'string' && file.endsWith('.data.txt')).slice(0, 64)) {
+      try {
+        const text = ns.read(file);
+        if (clueFileText.get(file) === text) continue;
+        clueFileText.set(file, text);
+        await harvestClueText(text);
+      } catch { /* missing or unreadable clue file */ }
+    }
+    await harvestNamedClues();
     let cacheRewards=null;try{cacheRewards=JSON.parse(ns.read('tasks/dnet-cache-rewards-'+encodeURIComponent(host)+'.json'));}catch{}
     // Cache receipts are per-host; a global last-cache marker would make unrelated hosts
     // look pending and block reward coverage (and therefore StormSeed).
@@ -85,6 +123,7 @@ export async function main(ns) {
       mazeRequests:[...mazeRequests.values()].slice(0,8),blockedRam: info.blockedRam,ramRecovery:{schedule:[...ramSchedule.values()].slice(-8),result:ramResult}, caches: files.filter(file => file.endsWith('.cache')).length,
       contractFiles: files.filter(file => file.endsWith('.cct')).sort(),
       contracts: files.filter(file => file.endsWith('.cct')).length, seed: files.includes('STORM_SEED.exe'),
+      clues: clueState,
       neighbours: ns.dnet.probe().filter(name => name !== host) };
     const file = surveyFile(host);
     await ns.write(file, JSON.stringify(report), 'w');
@@ -175,11 +214,18 @@ export async function main(ns) {
   const readLogs=async (host,options)=>{
     if(!await targetLogOwned(host))return {success:false,code:409,logs:[],message:'Waiting for target grant'};
     await reportProgress();
-    try { return await threadedCall(bleedWorker,[host,JSON.stringify(options||{})],()=>ns.dnet.heartbleed(host,options)); }
+    try {
+      const result=await threadedCall(bleedWorker,[host,JSON.stringify(options||{})],()=>ns.dnet.heartbleed(host,options));
+      if(result?.logs?.length)await harvestClueLogs(host,result.logs);
+      return result;
+    }
     finally { await reportProgress(); }
   };
   const readCandidates = () => [...new Set(ns.read(candidateFile).split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith("#")))];
-  const candidatesFor = (info, words) => candidatePasswords(info, words);
+  const candidatesFor = (info, words, host = candidateHost) => {
+    const withClues = [...words, ...clueCandidatePasswords(clueState, info, host)];
+    return filterClueCandidates(candidatePasswords(info, withClues), clueState, host);
+  };
   // v3 renamed ns.formatRam -> ns.format.ram; use whichever exists.
   const fmtRam = (v) => {
     try { if (ns.format && typeof ns.format.ram === "function") return ns.format.ram(v); } catch {}
@@ -202,6 +248,16 @@ export async function main(ns) {
   // 408 = request timed out (password may or may not have been right).
   // The caller already holds fresh server details for this host; re-fetching them per attempt costs
   // a native round trip on every guess, so reuse the known snapshot whenever it is available.
+  const darknetInstability = () => {
+    try {
+      if (typeof ns.dnet?.getDarknetInstability !== 'function') return null;
+      const value = ns.dnet.getDarknetInstability();
+      if (!value || typeof value !== 'object') return null;
+      const chance = Number(value.authenticationTimeoutChance), multiplier = Number(value.authenticationDurationMultiplier);
+      return { authenticationTimeoutChance: Number.isFinite(chance) ? Math.max(0, Math.min(1, chance)) : 0,
+        authenticationDurationMultiplier: Number.isFinite(multiplier) && multiplier >= 1 ? multiplier : 1 };
+    } catch { return null; }
+  };
   const tryPassword = async (host, password, known) => {
     try {
       const details = known ?? ns.dnet.getServerDetails(host);
@@ -221,6 +277,9 @@ export async function main(ns) {
       }
       finally { await reportProgress(); }
       if (result.success || Number(result.code) !== TIMED_OUT) break;
+      // 408 is retryable: keep solver progress and back off according to current instability.
+      const delay = timeoutBackoffMs(darknetInstability(), tries);
+      if (delay > 0) await ns.sleep(delay);
     }
     return result;
   };
@@ -326,6 +385,7 @@ export async function main(ns) {
     }
     // Only after the target grant is ours: minig hints/data from scraped logs would otherwise
     // spend a heartbleed capture on a host this scout is not allowed to touch yet.
+    candidateHost = host;
     const informed=await mineDetails(host,info);
     if(informed!==info){info=informed;candidates=candidatesFor(info,candidates);}
     const result=await authenticateTurn(host,info,saved,candidates);
@@ -512,7 +572,7 @@ export async function main(ns) {
             reportedHints.set(host, hint);
           }
         }
-        const hostCandidates = candidatesFor(info, candidates);
+        const hostCandidates = candidatesFor(info, candidates, host);
         const authenticated = await authenticate(host, info, known.get(host), hostCandidates);
         if (!authenticated) {
           const charisma = ns.getPlayer().skills.charisma;
@@ -598,10 +658,10 @@ export async function main(ns) {
         }
       }
       await survey(ns.ps(self).some(p => [cacheFile, stasisFile, migrateFile,ramRecoveryFile,navigatorFile].includes(p.filename)));
-      await ns.sleep(15_000);
+      await waitForNetworkChange(15_000);
     } catch (error) {
       ns.print(`Darknet scout recovered: ${String(error)}`);
-      await ns.sleep(15_000);
+      await waitForNetworkChange(15_000);
     }
   }
 }

@@ -10,6 +10,19 @@ export const AUTH_FAILURE = 401;
 export const TIMED_OUT = 408;
 export const RETRY_AFTER_MS = 10 * 60_000;
 
+/** Delay before retrying a 408 timeout under Dark Net instability. A null result (old API or tests
+ *  without getDarknetInstability) keeps the legacy immediate retry behavior. */
+export function timeoutBackoffMs(instability, attempt = 0) {
+  if (!instability || typeof instability !== 'object') return 0;
+  const chanceValue = Number(instability.authenticationTimeoutChance ?? instability.timeoutChance);
+  const chance = Number.isFinite(chanceValue) ? Math.max(0, Math.min(1, chanceValue)) : 0;
+  const multiplierValue = Number(instability.authenticationDurationMultiplier ?? instability.durationMultiplier);
+  const multiplier = Number.isFinite(multiplierValue) && multiplierValue >= 1 ? multiplierValue : 1;
+  const base = 250 + chance * 2500;
+  const delay = base * Math.min(4, multiplier) * 2 ** Math.min(Math.max(0, Math.floor(attempt)), 4);
+  return Math.max(0, Math.min(30_000, Math.round(delay)));
+}
+
 /** Files a remote Dark Net worker needs on its own host. Both entrypoints sync exactly this list, so a new
  *  policy module has to be added here or the workers deploy with a stale import. */
 export const DARKNET_CODE_FILES = Object.freeze([
@@ -20,7 +33,7 @@ export const DARKNET_CODE_FILES = Object.freeze([
   'darknet-navigator-policy.js', 'darknet-maze.js', 'darknet-anchor-policy.js', 'darknet-development-policy.js',
   'darknet-dictionaries.js', 'darknet-promote.js', 'darknet-stock-policy.js', 'darknet-migrate.js',
   'darknet-migration-policy.js', 'darknet-storm-policy.js', 'darknet-storm.js', 'darknet-contract-policy.js',
-  'darknet-reward-policy.js', 'tasks/dnet-cache-context.json',
+  'darknet-reward-policy.js', 'darknet-clues.js', 'tasks/dnet-cache-context.json',
 ]);
 
 /** Ordered password candidates for one host.

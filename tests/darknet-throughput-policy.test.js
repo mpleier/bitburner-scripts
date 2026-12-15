@@ -53,7 +53,7 @@ test('phishing counts native results, latency, and errors without inventing reve
  const a=recordPhishingAttempt(null,{success:true,code:200,message:'$1b'},ctx);
  const b=recordPhishingAttempt(a,{success:false,code:455},{...ctx,started:2000,at:3500});
  const c=recordPhishingAttempt(b,null,{...ctx,started:3500,at:4000});
- assert.equal(c.attempts,3);assert.equal(c.successes,1);assert.equal(c.durationMs,3000);assert.deepEqual(c.failures,{'455':1,exception:1});assert.equal(c.money,undefined);assert.equal(c.threads,3);
+ assert.equal(c.attempts,3);assert.equal(c.successes,1);assert.equal(c.paid,1);assert.equal(c.money,1e9);assert.equal(c.durationMs,3000);assert.deepEqual(c.failures,{'455':1,exception:1});assert.deepEqual(c.codes,{'200':1,'455':1,exception:1});assert.equal(c.threads,3);
  assert.equal(recordPhishingAttempt(c,{success:true},{...ctx,pid:2,at:5000}).attempts,1);
  assert.equal(recordPhishingAttempt(c,{success:true},{...ctx,reset:{lastNodeReset:3,lastAugReset:4},at:5000}).attempts,1);
 });

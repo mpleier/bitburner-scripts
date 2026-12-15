@@ -1,13 +1,13 @@
 import {coordinateCharismaGoal,charismaTrainingFile} from './darknet-charisma-policy.js';
 import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery} from './darknet-ram-policy.js';
-import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT,portOps,launchpadResultFile,darknetLaunchpadAction} from './darknet-throughput-policy.js';
+import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT,portOps,launchpadResultFile,darknetLaunchpadAction,staleSolverCheckpoint} from './darknet-throughput-policy.js';
 import {createDarknetCredentials} from './darknet-credentials.js';
 import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords} from './darknet-crack-policy.js';
 import {statedPasswordFromLogs} from './darknet-feedback.js';
 import {refreshDarknetScouts,prepareDarknetRollout} from './darknet-rollout.js';
 import {cacheContextFile,rewardSummaryFile,darknetRewardProductivity} from './darknet-reward-policy.js';
 import {coordinateDarknetAnchors} from './darknet-anchor-policy.js';
-import {coordinateDarknetDevelopment} from './darknet-development-policy.js';
+import {coordinateDarknetDevelopment,mazeLeaseFile} from './darknet-development-policy.js';
 import {darknetObservationFile,darknetCapabilityContext} from './darknet-observation-policy.js';
 import {beginDarknetRefresh,darknetRefreshEvidence} from './darknet-refresh-policy.js';
 import {darknetContractDisposition} from './darknet-contract-policy.js';
@@ -362,6 +362,22 @@ export async function main(ns) {
           if (ns.rm(file, 'home')) pruned++;
         }
         if (pruned) note('dnet-heartbeat-prune', 'Pruned ' + pruned + ' stale darknet heartbeat files.');
+        // Solver checkpoints for hosts no longer seen, checkpoints older than an hour, or older
+        // resets accumulate forever. Keep live hosts and active maze leases.
+        const solverNow = Date.now(), resetInfo = ns.getResetInfo();
+        let leases = [];
+        try {
+          const leaseFile = JSON.parse(ns.read(mazeLeaseFile));
+          if (leaseFile?.version === 1 && leaseFile.nodeReset === resetInfo.lastNodeReset && leaseFile.augReset === resetInfo.lastAugReset && Array.isArray(leaseFile.leases))
+            leases = leaseFile.leases.filter(lease => lease && Number.isFinite(lease.expiresAt) && lease.expiresAt > solverNow);
+        } catch { /* No lease file: only live hosts protect checkpoints. */ }
+        const liveHosts = new Set([...snapshot.surveys.filter(r => r.live === true).map(r => r.host), ...snapshot.heartbeats.map(r => r.host)]);
+        let solverPruned = 0;
+        for (const file of ns.ls('home', 'tasks/dnet-solver-')) {
+          if (solverPruned >= 256) break;
+          if (staleSolverCheckpoint(file, ns.read(file), { now: solverNow, reset: resetInfo, liveHosts, leases, maxAgeMs: 3600000 }) && ns.rm(file, 'home')) solverPruned++;
+        }
+        if (solverPruned) note('dnet-solver-prune', 'Pruned ' + solverPruned + ' stale darknet solver checkpoints.');
       }
       // darkweb is the launchpad into the Dark Net. Refresh its scout when the
       // manager can actually execute there, otherwise leave the working copy alone.

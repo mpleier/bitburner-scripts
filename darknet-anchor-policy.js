@@ -73,15 +73,33 @@ export function chooseAnchorReplacement(reports,linked,limit,passwords,now,value
  if(measured&&paybackMs>300000)return null;
  return {action:'replace',source:donor.host,target:target.host,sourceIdentity:anchorIdentity(donor),targetIdentity:anchorIdentity(target),scoreGain:score(target)-score(donor),cacheEconomics:measured?{sourceRate:a.cashRate,targetRate:b.cashRate,transitionMs:60000,paybackMs,horizonMs:600000}:null};
 }
+export const anchorMaxAttempts=3;
+function retryAnchorPhase(request,phase,receipt,now,exhaustedPhase){
+ const attempts=(Number.isSafeInteger(request.attempts)&&request.attempts>0?request.attempts:0)+1;
+ const reason=receipt?.message||`${phase} failed`;
+ if(attempts>=anchorMaxAttempts)return {...request,phase:exhaustedPhase,attempts,retryAt:0,retryPhase:phase,retryReceiptAt:receipt?.at??null,at:now,expiresAt:now+180000,reason};
+ const retryAt=now+Math.min(120000,30000*2**(attempts-1));
+ return {...request,phase,attempts,retryAt,retryPhase:phase,retryReceiptAt:receipt?.at??null,at:now,expiresAt:now+180000,reason};
+}
 export function advanceAnchorRequest(request,receipt,linked,now){
  if(!request||request.phase==='done'||request.phase==='blocked')return request;
- const matched=receipt?.id===request.id&&receipt.phase===request.phase&&receipt.host===(['prepare','apply'].includes(request.phase)?request.target:request.source)&&receipt.at>=request.at&&receipt.at<=now;
+ const matched=receipt?.id===request.id&&receipt.phase===request.phase&&receipt.host===(['prepare','apply'].includes(request.phase)?request.target:request.source)&&receipt.at>=request.at&&receipt.at<=now&&!(request.retryReceiptAt===receipt?.at&&request.retryPhase===receipt?.phase);
  if(request.phase==='apply'&&linked.includes(request.target)||request.phase==='rollback'&&linked.includes(request.source))return {...request,phase:'done',at:now};
  if(now>request.expiresAt){
   if(request.action==='add')return {...request,phase:'done',expiresAt:now+180000,at:now,reason:'Anchor addition expired'};
   return {...request,phase:linked.includes(request.source)?'done':request.phase==='rollback'?'blocked':'rollback',expiresAt:now+180000,at:now,reason:'Anchor transaction expired'};
  }
  if(!matched)return request;
+ if(!receipt.success&&['prepare','release','apply','rollback'].includes(request.phase)){
+  if(request.action==='add'){
+   if(request.phase==='prepare')return retryAnchorPhase(request,'prepare',receipt,now,'done');
+   if(request.phase==='apply')return retryAnchorPhase(request,'apply',receipt,now,'done');
+  } else {
+   if(request.phase==='prepare')return retryAnchorPhase(request,'prepare',receipt,now,'done');
+   if(request.phase==='release'&&linked.includes(request.source))return retryAnchorPhase(request,'release',receipt,now,'done');
+   if(request.phase==='rollback'&&!linked.includes(request.source))return retryAnchorPhase(request,'rollback',receipt,now,'blocked');
+  }
+ }
  let phase;
  if(request.action==='add'){
   if(request.phase==='prepare')phase=receipt.success?'apply':'done';
@@ -93,7 +111,8 @@ export function advanceAnchorRequest(request,receipt,linked,now){
   if(request.phase==='apply')phase=receipt.success&&linked.includes(request.target)?'done':'rollback';
   if(request.phase==='rollback')phase=linked.includes(request.source)?'done':'blocked';
  }
- return {...request,phase,at:now,expiresAt:now+180000,reason:receipt.message||phase};
+ const reset=phase==='done'?{}:{attempts:0,retryAt:0,retryPhase:null,retryReceiptAt:null};
+ return {...request,...reset,phase,at:now,expiresAt:now+180000,reason:receipt.message||phase};
 }
 /** Manager owns the lease. Scouts only execute the current phase on their own host. */
 export async function coordinateDarknetAnchors(ns,reports,passwords,reset,values={}){
@@ -123,12 +142,14 @@ export async function coordinateDarknetAnchors(ns,reports,passwords,reset,values
 export async function serviceDarknetAnchor(ns){
  const self=ns.getHostname();if(!ns.fileExists(anchorRequestFile,'home')||!await ns.scp(anchorRequestFile,self,'home'))return false;
  let r;try{r=JSON.parse(ns.read(anchorRequestFile));}catch{return false;}
- if(!['prepare','release','apply','rollback'].includes(r.phase)||Date.now()>r.expiresAt||r.at>Date.now()||!ns.isRunning(r.owner))return false;
+ const now=Date.now();
+ if(!['prepare','release','apply','rollback'].includes(r.phase)||now>r.expiresAt||r.at>now||!ns.isRunning(r.owner))return false;
+ if(Number.isFinite(r.retryAt)&&r.retryAt>now)return false;
  if((['prepare','apply'].includes(r.phase)?r.target:r.source)!==self)return false;
  let scope;try{scope=JSON.parse(ns.read('tasks/dnet-cache-context.json'));}catch{return false;}if(scope.nodeReset!==r.nodeReset||scope.augReset!==r.augReset||!await anchorControlAllowed(ns))return false;
  if(ns.ps(self).some(p=>p.filename==='darknet-stasis.js'))return true;
  let old;try{old=JSON.parse(ns.read(anchorReceiptFile));}catch{}
- if(old?.id===r.id&&old.phase===r.phase)return true;
+ if(old?.id===r.id&&old.phase===r.phase&&!(Number.isFinite(r.retryAt)&&r.retryAt<=now))return true;
  const ram=ns.getScriptRam('darknet-stasis.js',self);if(!(ram>0))return false;
  if(await yieldDarknetLoot(ns,ram,'anchor')){if(ns.exec('darknet-stasis.js',self,1,r.id,r.phase))await clearLootYield(ns,'anchor');}
  return true;

@@ -181,11 +181,12 @@ export function claimSpending(ns,category,cost,investment=null) {
    growthException=cost<=money*.01&&payback<=Math.min(900,baseline*.5)&&baseline-accelerated-30>=Math.max(30,baseline*.1);
  }
  const homeRamTarget=Math.max(128,Number(plan.signals?.essentialHomeRam?.target)||0,Number(plan.signals?.fullHomeRam?.target)||0,Number(plan.signals?.bootstrapRam)||0);
+ const homeBlocked=plan.signals?.activeCategories?.home===false;
  // Bootstrap RAM is exempt from savings/reserve gates at any size, not only below 128 GB: while the
  // daemon has no room to run, no other purchase can generate the money those gates are saving for.
- const bootstrapEssential=category==='home'&&Number.isFinite(plan.homeRam)&&
+ const bootstrapEssential=!homeBlocked&&category==='home'&&Number.isFinite(plan.homeRam)&&
   (plan.homeRam<128||(Number.isFinite(plan.signals?.bootstrapRam)&&plan.signals.bootstrapRam>plan.homeRam));
- const capacityEssential=category==='home'&&Number.isFinite(plan.homeRam)&&plan.homeRam<homeRamTarget;
+ const capacityEssential=!homeBlocked&&category==='home'&&Number.isFinite(plan.homeRam)&&plan.homeRam<homeRamTarget;
  const sleeveExpansion=category==='sleeveExpansion';
  // Explicit collection priority may precede ordinary savings, never a reset or timed wait.
  if(category==='gang'&&!resetting&&goal?.source!=='augmentation-wait'&&investment?.kind==='gang-equipment-priority')try{

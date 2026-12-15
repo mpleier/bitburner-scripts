@@ -21,6 +21,6 @@ test('a home that may not grow gets no allowance and no RAM shifts', () => {
 });
 test('autopilot marks a denied home and the corporation manager claims the shares allowance', () => {
  const a=readFileSync(new URL('../autopilot.js',import.meta.url),'utf8'),c=readFileSync(new URL('../corporation-manager.js',import.meta.url),'utf8');
- assert.match(a,/signals\.activeCategories\.shares=signals\.activeCategories\.corporation;signals\.activeCategories\.home=achievementActionAllowed\(ns,'homeRam'\);/);
+ assert.match(a,/signals\.activeCategories\.shares=signals\.activeCategories\.corporation;signals\.activeCategories\.home=achievementActionAllowed\(ns,'homeRam'\)&&!resetInfo\.bitNodeOptions\?\.restrictHomePCUpgrade;/);
  assert.match(c,/claimSpending\(ns,'shares',buyback\*info\.sharePrice\*1\.25\)/);
 });

@@ -14,8 +14,22 @@ export function decodeCredentials(text) {
 }
 function mergeCredentials(target,source) {
  let changed=false;
- for(const [host,r]of source){const prior=target.get(host);if(!prior||r.at>prior.at){target.set(host,r);changed=true;}}
+ for(const [host,r]of source){
+  if(typeof host!=='string'||!host||typeof r?.password!=='string'||!r.password.trim())continue;
+  const prior=target.get(host);if(!prior||r.at>prior.at){target.set(host,r);changed=true;}
+ }
  return changed;
+}
+/** The darknet regenerates on augmentation install as well as node reset (Prestige.ts prestigeDarknetState),
+ *  so entries older than lastAugReset are stale; blank passwords are not usable credentials. */
+export function pruneCredentials(entries,lastAugReset=null){
+ const out=new Map();
+ for(const [host,r]of entries){
+  if(typeof host!=='string'||!host||typeof r?.password!=='string'||!r.password.trim())continue;
+  if(Number.isFinite(lastAugReset)&&Number.isFinite(r.at)&&r.at<lastAugReset)continue;
+  const prior=out.get(host);if(!prior||r.at>=prior.at)out.set(host,r);
+ }
+ return out;
 }
 export function createDarknetCredentials(ns) {
  const self=ns.getHostname(),home=self==='home',report=reportPrefix+encodeURIComponent(self)+'.json';
@@ -23,11 +37,15 @@ export function createDarknetCredentials(ns) {
  let local=null,shared=new Map(),view=new Map(),dirty=true,serial=0,lastLegacy=-Infinity,lastBase=null,lastVersion='',sent='',localVersion='',lastMap=null,lastCompact=0;
  const reports=new Map();
  const load=()=>{if(local===null){const text=ns.read(file);local=decodeCredentials(text);localVersion=text?JSON.parse(text).version:'';}};
+ const resetCutoff=()=>{try{const r=ns.getResetInfo?.();if(Number.isFinite(r?.lastAugReset))return r.lastAugReset;}catch{}return null;};
+ const pruneLocal=()=>{const next=pruneCredentials(local,resetCutoff());if(next.size===local.size)return false;local=next;return true;};
  const payload=()=>JSON.stringify({schema:1,version:Date.now()+':'+ns.pid+':'+(++serial),entries:[...local].map(([h,r])=>[h,r.password,r.at])});
  const commit=async()=>{
-  // Cap by recency at the point of writing. Doing this in refresh() was useless: the home merge of
-  // per-host reports re-added the 49k guessed tokens immediately afterwards, so the 1.87 MB bundle
-  // survived and every darknet host kept copying it (191 MB of a 267 MB save).
+  // Drop entries from older darknet generations and blank credentials on every commit; then cap by
+  // recency. Doing this in refresh() was useless: the home merge of per-host reports re-added the 49k
+  // guessed tokens immediately afterwards, so the 1.87 MB bundle survived and every darknet host kept
+  // copying it (191 MB of a 267 MB save).
+  pruneLocal();
   if(home&&local.size>2000){
    const keep=[...local.entries()].sort((a,b)=>(b[1]?.at||0)-(a[1]?.at||0)).slice(0,2000);
    if(keep.length<local.size)local=new Map(keep);
@@ -61,14 +79,16 @@ export function createDarknetCredentials(ns) {
  };
  const publish=async()=>{if(home)return;const text=ns.read(file);if(text&&text!==sent&&await ns.scp(file,'home',self))sent=text;};
  return {
-  async refresh(){
+   async refresh(){
    load();
+   if(pruneLocal())await commit();
    // Keep supporting the single user-edited credentials file without broadcasting it.
    const base=ns.read('darknet-passwords.txt');if(base!==lastBase){const at=lastBase===null?0:Date.now();const entries=new Map([...parsePasswordEntries(base)].map(([h,password])=>[h,{password,at}]));if(mergeCredentials(local,entries))await commit();lastBase=base;}
    await migrate();
    if(home){
     let changed=false;
     for(const name of ns.ls('home',reportPrefix).filter(f=>f.endsWith('.json'))){const text=ns.read(name);if(reports.get(name)===text)continue;try{changed=mergeCredentials(local,decodeCredentials(text))||changed;reports.set(name,text);}catch(error){ns.print('Credential report deferred: '+name+': '+String(error));}}
+    if(pruneLocal())changed=true;
     if(changed||!localVersion)await commit();
     // Reports are transport, not storage: after their entries are merged into the published
     // bundle they are deleted. Otherwise one report per host ever visited accumulates (tens of
@@ -88,7 +108,7 @@ export function createDarknetCredentials(ns) {
      const text=ns.read(credentialBundle);const parsed=JSON.parse(text);if(parsed.version===version){shared=decodeCredentials(text);lastVersion=version;dirty=true;}
     }}
    }
-   if(dirty){view=new Map(shared);mergeCredentials(view,local);lastMap=new Map([...view].map(([h,r])=>[h,r.password]));dirty=false;}
+   if(dirty){view=new Map(shared);mergeCredentials(view,local);view=pruneCredentials(view,resetCutoff());lastMap=new Map([...view].map(([h,r])=>[h,r.password]));dirty=false;}
    return lastMap;
   },
   async save(host,password){
@@ -96,7 +116,7 @@ export function createDarknetCredentials(ns) {
    // Only real servers enter the store. Guessed tokens (reversed names, '0', padding) used to be stored
    // as hosts and grew the bundle to 49,561 entries / 1.87 MB, which then multiplied across every darknet
    // host that copies it (91 copies = 191 MB) and pushed the save to 267 MB until the game crashed.
-   if(typeof host!=='string'||!host)return;
+   if(typeof host!=='string'||!host||typeof password!=='string'||!password.trim())return;
    // Reject only when the game says the server does not exist; an absent API (tests, older stubs) is not a rejection.
    try{if(ns.serverExists(host)===false)return;}catch{}
    local.set(host,{password,at:Date.now()});await commit();await publish();

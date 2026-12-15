@@ -64,13 +64,53 @@ export function readDarknetDeployment(raw,now=Date.now()){
  }catch{return null;}
 }
 export const phishingReportFile=host=>'tasks/dnet-phishing-'+encodeURIComponent(host)+'.json';
-/** Native result status only: unrelated income cannot masquerade as phishing revenue. */
+const phishingSuffixes={k:1e3,m:1e6,b:1e9,t:1e12,q:1e15,Q:1e18,s:1e21,S:1e24,o:1e27,n:1e30};
+function parsePhishingMessageAmount(message,pattern){
+ const match=String(message??'').match(pattern);if(!match)return 0;
+ const value=Number(String(match[1]).replaceAll(',',''));if(!Number.isFinite(value)||value<=0)return 0;
+ const suffix=match[2]||'',factor=phishingSuffixes[suffix];return Number.isFinite(factor)?value*factor:value;
+}
+/** The native result only carries success/code/message (DarkNet/effects/phishing.ts): code 200 with a
+ *  money or cache message, or code 455 (PhishingFailed) with no payout. In BN8 DarknetMoneyMultiplier is
+ *  0, so a money message can still say "$0.00 retrieved" while success is true; paid tracks real rewards. */
+export function phishingAttemptPayout(result){
+ const message=result?.message;
+ const nativeMoney=[result?.money,result?.moneyReward,result?.cash].find(n=>Number.isFinite(n)&&n>=0);
+ const nativeXp=[result?.charismaXp,result?.charismaExp,result?.xp].find(n=>Number.isFinite(n)&&n>=0);
+ const money=nativeMoney!==undefined?nativeMoney:parsePhishingMessageAmount(message,/\$\s*([0-9][0-9,]*(?:\.[0-9]+)?(?:e[+-]?\d+)?)\s*([kmbtqQsSon]?)/);
+ const charismaXp=nativeXp!==undefined?nativeXp:parsePhishingMessageAmount(message,/Gained\s+([0-9][0-9,]*(?:\.[0-9]+)?(?:e[+-]?\d+)?)\s*([kmbtqQsSon]?)\s+cha xp/i);
+ const cache=result?.success===true&&(result?.cache===true||/cache file/i.test(String(message??'')))?1:0;
+ const karma=Number.isFinite(result?.karma)&&result.karma>=0?result.karma:Number.isFinite(result?.karmaLoss)?Math.abs(result.karmaLoss):0;
+ return {money,cache,charismaXp,karma,paid:money>0||cache>0||karma>0};
+}
 export function recordPhishingAttempt(previous,result,{host,pid,threads,reset,started,at}){
  const same=previous?.version===1&&previous.host===host&&previous.pid===pid&&previous.nodeReset===reset.lastNodeReset&&previous.augReset===reset.lastAugReset&&previous.at<=at;
  const old=same?previous:null,valid=n=>Number.isFinite(n)&&n>=0?n:0;
  const code=String(Number.isInteger(result?.code)?result.code:'exception');
+ const codes={...(old?.codes||{})};const codeKey=Object.hasOwn(codes,code)||Object.keys(codes).length<16?code:'other';codes[codeKey]=valid(codes[codeKey])+1;
  const failures={...(old?.failures||{})};if(result?.success!==true){const key=Object.hasOwn(failures,code)||Object.keys(failures).length<16?code:'other';failures[key]=valid(failures[key])+1;}
- return {version:1,host,pid,threads,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,since:old?.since??started,at,attempts:valid(old?.attempts)+1,successes:valid(old?.successes)+(result?.success===true?1:0),durationMs:valid(old?.durationMs)+Math.max(0,at-started),failures};
+ const payout=phishingAttemptPayout(result);
+ return {version:1,host,pid,threads,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,since:old?.since??started,at,attempts:valid(old?.attempts)+1,
+  successes:valid(old?.successes)+(result?.success===true?1:0),paid:valid(old?.paid)+(payout.paid?1:0),
+  money:valid(old?.money)+payout.money,cache:valid(old?.cache)+payout.cache,charismaXp:valid(old?.charismaXp)+payout.charismaXp,karma:valid(old?.karma)+payout.karma,
+  codes,failures,durationMs:valid(old?.durationMs)+Math.max(0,at-started)};
+}
+export const solverCheckpointMaxAgeMs=3600000;
+/** Solver checkpoints are only resumable for a live host in the current reset, unless an active maze
+ *  lease still owns them. Deleted from home; the matching lease file lives in tasks/dnet-maze-leases.json. */
+export function staleSolverCheckpoint(file,raw,{now=Date.now(),reset=null,liveHosts=[],leases=[],maxAgeMs=solverCheckpointMaxAgeMs}={}){
+ if(typeof file!=='string'||!/^tasks\/dnet-solver-[^/]+\.json$/.test(file))return null;
+ let decoded='';try{decoded=decodeURIComponent(file.slice('tasks/dnet-solver-'.length,-'.json'.length));}catch{return null;}
+ let parsed;try{parsed=JSON.parse(raw);}catch{return null;}
+ if(parsed?.version!==1||!Array.isArray(parsed.scope))return null;
+ const scope=parsed.scope,host=typeof scope[2]==='string'&&scope[2]?scope[2]:decoded;if(!host)return null;
+ const live=liveHosts instanceof Set?liveHosts:new Set(liveHosts||[]);
+ if((leases||[]).some(l=>l&&Number.isFinite(l.expiresAt)&&l.expiresAt>now&&(l.maze===host||l.host===host||l.scope?.[2]===host)))return null;
+ if(reset&&Number.isFinite(reset.lastNodeReset)&&Number.isFinite(reset.lastAugReset)&&(scope[0]!==reset.lastNodeReset||scope[1]!==reset.lastAugReset))return {host,reason:'reset'};
+ if(live.has(host))return null;
+ const at=parsed.state?.feedback?.checkpointAt;
+ if(Number.isFinite(at)&&at<=now)return now-at>maxAgeMs?{host,reason:'stale'}:null;
+ return {host,reason:'untracked'};
 }
 /** Preserve solver Sets, Maps and integer arithmetic without leaking across puzzles. */
 export function packSolverProgress(scope,state){

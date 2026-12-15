@@ -108,14 +108,14 @@ async function runBlankWorker(kind,saved,details,expectedGuesses=['','']) {
   assert.equal(printed.some(line=>/TypeError|ReferenceError/.test(line)),false,printed.join('\n'));
   return files;
 }
-test('home manager and remote scout discover, save and reuse blank passwords',async()=>{
-  for(const kind of ['manager','scout']){
-    const files=await runBlankWorker(kind,undefined,{modelId:'ZeroLogon',passwordLength:0,passwordFormat:'numeric'});
-    const store=kind==='manager'?credentialBundle:'tasks/credentials-report-origin.json';
-    assert.equal(decodeCredentials(files.get(store)).get('target').password,'');
-    assert.equal(files.has('darknet-passwords-target.txt'),false);
-    await runBlankWorker(kind,'',{modelId:'unknown',passwordLength:4,passwordFormat:'numeric'},[]);
-  }
+test('home manager and remote scout solve blank passwords without persisting them',async()=>{
+ for(const kind of ['manager','scout']){
+  const files=await runBlankWorker(kind,undefined,{modelId:'ZeroLogon',passwordLength:0,passwordFormat:'numeric'});
+  const store=kind==='manager'?credentialBundle:'tasks/credentials-report-origin.json';
+  assert.equal(decodeCredentials(files.get(store)).has('target'),false);
+  assert.equal(files.has('darknet-passwords-target.txt'),false);
+  await runBlankWorker(kind,'',{modelId:'unknown',passwordLength:4,passwordFormat:'numeric'},[]);
+ }
 });
 test('both deployment lists include the feedback dependency',()=>{
   assert.ok(DARKNET_CODE_FILES.includes('darknet-feedback.js'));

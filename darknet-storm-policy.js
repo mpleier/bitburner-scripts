@@ -12,7 +12,7 @@ export function stormBlockerDetails(host,report,now=Date.now()){
   if(report.live!==true)reasons.push('scout offline');
   if(!Number.isFinite(report.at)||report.at>now||now-report.at>90000)reasons.push('stale or invalid survey');
   if(report.busy!==false){
-   const work=(Array.isArray(report.workReasons)?report.workReasons:[]).filter(r=>['cracking','cache collection','anchor/stasis','migration','maintenance hold','priority RAM handoff','RAM recovery','maze navigation'].includes(r));
+   const work=(Array.isArray(report.workReasons)?report.workReasons:[]).filter(r=>['cracking','cache collection','anchor/stasis','migration','maintenance hold','priority RAM handoff','RAM recovery','maze navigation','loot'].includes(r));
    reasons.push(...(work.length?work:['exploration or active work']));
   }
   if(report.blockedRam!==0)reasons.push(Number.isFinite(report.blockedRam)?`blocked RAM ${report.blockedRam} GB`:'blocked RAM unknown');

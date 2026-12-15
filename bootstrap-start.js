@@ -65,7 +65,22 @@ export async function startupControllerTick(ns) {
   // Observe the next native process list on the next pass; a PID alone is not readiness.
   break;
  }
- return {...result,state:result.controllers.length===2&&result.controllers.every(c=>['running','paused','deferred'].includes(c.state))?'monitoring':'recovering'};
+ const state=result.controllers.length===2&&result.controllers.every(c=>['running','paused','deferred'].includes(c.state))?'monitoring':'recovering';
+ if(state==='monitoring')ensureStatusAgent(ns,processes,result);
+ return {...result,state};
+}
+/** bb-api status/command agent: ascend.js kills every script but the Remote API agent, so the feed died at each
+ * install (2026-12-08/09). Relaunch it once the controllers are up, never at their expense. */
+export function ensureStatusAgent(ns,processes,result) {
+ const name='api-status.js';
+ if(processes.some(p=>p.filename.replace(/^\//,'')===name)){result.statusAgent={script:name,state:'running'};return;}
+ if(isScriptPaused(ns,name)){result.statusAgent={script:name,state:'paused'};return;}
+ const required=ns.getScriptRam(name,'home');
+ if(!(required>0)||!Number.isFinite(required)){result.statusAgent={script:name,state:'missing-or-uncompiled'};return;}
+ const free=ns.getServerMaxRam('home')-ns.getServerUsedRam('home');
+ if(required+16>free){result.statusAgent={script:name,state:'waiting-for-ram',required,free};return;}
+ const pid=ns.run(name,1);
+ result.statusAgent={script:name,pid,state:pid?'starting':'retrying'};
 }
 export async function main(ns) {
  ns.disableLog('ALL');

@@ -85,7 +85,7 @@ test('live wiring keeps casino, karma, explicit sleeve options and disabled-XP p
  const source=readFileSync(new URL('../sleeve.js',import.meta.url),'utf8');
  assert.match(source,/startupPlan.stage === 'conditioning'/);assert.match(source,/disable-combat-xp-support/);
  assert.match(source,/!reset.bitNodeOptions\?\.disableSleeveExpAndAugmentation/);
- assert.ok(source.indexOf("if(openingTask==='combat-xp')")<source.indexOf("if (sleeve.shock > options['min-shock-recovery'])"));
+ assert.ok(source.indexOf("if(openingTask==='combat-xp')")<source.indexOf("if (options['min-shock-recovery'] > 0 && sleeve.shock > options['min-shock-recovery'])"));
  assert.match(source,/selected === 'bladeburner'/);
 });
 

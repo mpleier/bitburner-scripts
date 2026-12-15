@@ -1,3 +1,4 @@
+import {sleeveShockRecoveryWorthwhile} from './sleeve-development-policy.js';
 export function sleeveCrimeChance(sleeve, stats, nodeMultiplier = 1) {
   if (!(stats?.difficulty > 0)) return 0;
   const skills = ['hacking','strength','defense','dexterity','agility','charisma'];
@@ -41,7 +42,7 @@ export function sleeveFactionRepScore(sleeve,types,context={}) {
 
 export function sleeveRepAssignments(sleeves, targets, work, followIndex, bladeburner, actualTasks = [], followTarget = null, prioritizeCritical = false,repContext={}) {
   const assignments={},used=new Set();
-  const ready=i=>sleeves[i]?.shock===0 && sleeves[i]?.sync>=100;
+  const ready=i=>sleeves[i]?.shock===0;
   const assign=(i,target,selection=null)=>{
     if(!target || used.has(target.type+':'+target.name))return;
     const workType=target.type==='FACTION'?bestFactionWork(sleeves[i],target.workTypes||[],repContext):null;
@@ -183,7 +184,7 @@ export function sleeveAugSpendingBudget(ns,requested) {
 
 /** Keep support stable and add only enough healthy sleeves to cover a live Black Op shortfall. */
 export function sleeveBladeburnerSupport(sleeves,actualTasks,plan) {
- const ready=i=>sleeves[i]?.shock===0&&sleeves[i]?.sync>=100;
+ const ready=i=>sleeves[i]?.shock===0;
  const existing=sleeves.map((_,i)=>i).filter(i=>actualTasks[i]?.type==='SUPPORT');
  if(plan?.state==='protected-black-op')return existing.filter(ready);
  if(!['needs-recruitment','ready'].includes(plan?.state)||!Number.isInteger(plan.required)||!Number.isInteger(plan.available)||plan.required<0||plan.available<0)return [];
@@ -199,7 +200,7 @@ export const sleeveRecoveryPerSecond = 0.0015;
 
 /** Opening milestones take precedence over paid training and optional reputation work. */
 export function sleeveStartupPlan({sleeves=[],tasks=[],crimes={},money=0,casinoPending=true,
-  gangAvailable=false,inGang=false,karma=0,intelligence=0,previousWorkers=[],enabled=true,nodeMultiplier=1,externalKarmaPerSecond=0,recoveryRates=[],earlyMoneyTarget=0,bitNodeAgeSeconds=0,earlyMoneySeconds=0}) {
+  gangAvailable=false,inGang=false,karma=0,intelligence=0,previousWorkers=[],enabled=true,nodeMultiplier=1,externalKarmaPerSecond=0,recoveryRates=[],earlyMoneyTarget=0,bitNodeAgeSeconds=0,earlyMoneySeconds=0,shockRecoveryHorizonSeconds=24*3600,karmaPending=false}) {
   const assignments={},result={stage:'normal',urgent:false,assignments,workers:[]};
   if(!enabled)return result;
   const rate=(s,objective)=>{
@@ -289,10 +290,11 @@ export function sleeveStartupPlan({sleeves=[],tasks=[],crimes={},money=0,casinoP
     if(synchronize){assignments[synchronize.index]='sync';result.etaSeconds=Number.isFinite(synchronize.eta)?synchronize.eta:null;}
     return result;
   }
-  // Outside urgent milestones, remove shock for augmentation access and restore useful XP/rep output.
+  // Outside urgent milestones, remove shock only when recovery pays off over the horizon.
   for(let i=0;i<sleeves.length;i++){
-    if(sleeves[i].shock>0)assignments[i]='recovery';
-    else if(sleeves[i].sync<100)assignments[i]='sync';
+    if(!karmaPending&&sleeves[i].shock>0&&Number(shockRecoveryHorizonSeconds)>0&&
+      sleeveShockRecoveryWorthwhile({shock:sleeves[i].shock,intelligence:sleeves[i].skills?.intelligence,horizonSeconds:Number(shockRecoveryHorizonSeconds)}))
+      assignments[i]='recovery';
   }
   if(Object.keys(assignments).length)result.stage='conditioning';
   return result;
@@ -302,7 +304,7 @@ export function sleeveStartupPlan({sleeves=[],tasks=[],crimes={},money=0,casinoP
 export function sleeveBladeburnerTasks(sleeves,tasks,plan,support=[],combatEnabled=true) {
  const assignments={};
  if(!plan||!Number.isFinite(plan.chaos)||!Number.isFinite(plan.threshold)||plan.threshold<=0||plan.threshold>1)return assignments;
- const eligible=sleeves.map((s,i)=>i).filter(i=>sleeves[i].shock===0&&sleeves[i].sync>=100&&!support.includes(i)&&!['FACTION','COMPANY'].includes(tasks[i]?.type));
+ const eligible=sleeves.map((s,i)=>i).filter(i=>sleeves[i].shock===0&&!support.includes(i)&&!['FACTION','COMPANY'].includes(tasks[i]?.type));
  const take=(action)=>{
   const index=eligible.find(i=>tasks[i]?.type==='BLADEBURNER'&&tasks[i]?.actionName===action)??eligible[0];
   if(index===undefined)return;

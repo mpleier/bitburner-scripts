@@ -56,7 +56,7 @@ const plan={chaos:0,threshold:.99,rankReady:true,chance:[.5,.6],counts:{Assassin
 test('healthy spare sleeves target Black Op stats while respecting support and reputation',()=>{
  assert.deepEqual(sleeveBladeburnerTasks(sleeves,[null,{type:'FACTION'}],plan,[0]),{2:'combat-xp',3:'combat-xp'});
  assert.deepEqual(sleeveBladeburnerTasks(sleeves,[],plan,[],false),{0:'Infiltrate Synthoids',1:'Infiltrate Synthoids',2:'Infiltrate Synthoids',3:'Infiltrate Synthoids'});
- assert.deepEqual(sleeveBladeburnerTasks([{shock:1,sync:100},{shock:0,sync:99}],[],plan),{});
+ assert.deepEqual(sleeveBladeburnerTasks([{shock:1,sync:100},{shock:0,sync:99}],[],plan),{1:'combat-xp'});
 });
 test('sleeves allocate bounded chaos and analysis workers and avoid unnecessary analysis',()=>{
  const r=sleeveBladeburnerTasks(sleeves,[],{...plan,chaos:80,chance:[.9,1],farmingUncertain:true});

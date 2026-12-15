@@ -23,12 +23,14 @@ test('SF15 charisma changes selection only when the effective source-file level 
 test('existing eligible owners are retained even when another sleeve becomes faster',()=>{
  const sleeves=[sleeve(),sleeve({hacking:5000},5)],tasks=[{type:'FACTION',factionName:'Daedalus'},null];
  const p=plan(sleeves,target,tasks);assert.equal(p[0].selection,'retained-owner');assert.equal(p[1],undefined);
- for(const patch of [{shock:1},{sync:99}])assert.equal(Object.keys(plan([{...sleeves[0],...patch},sleeves[1]],target,tasks))[0],'1');
+ for(const patch of [{shock:1}])assert.equal(Object.keys(plan([{...sleeves[0],...patch},sleeves[1]],target,tasks))[0],'1');
+ assert.equal(Object.keys(plan([{...sleeves[0],sync:10},sleeves[1]],target,tasks))[0],'0');
  assert.equal(Object.keys(plan(sleeves,target,tasks,{reservedSleeves:[0]}))[0],'1');
 });
 test('reservations and recovery eligibility outrank the largest candidate score',()=>{
- const sleeves=[sleeve(),sleeve({hacking:1e6}),{...sleeve({hacking:2e6}),shock:1},{...sleeve({hacking:3e6}),sync:0}];
+ const sleeves=[sleeve(),sleeve({hacking:1e6}),{...sleeve({hacking:2e6}),shock:1},{...sleeve({hacking:3e6}),shock:1}];
  assert.equal(Object.keys(plan(sleeves,target,[],{reservedSleeves:[1]}))[0],'0');
+ assert.equal(Object.keys(plan([{...sleeve({hacking:3e6}),sync:0}],target))[0],'0');
 });
 test('equal scores use a deterministic tie and ordinary reputation work retains its policy',()=>{
  assert.equal(Object.keys(plan([sleeve(),sleeve()]))[0],'0');

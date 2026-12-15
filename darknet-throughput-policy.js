@@ -141,3 +141,15 @@ export function portOps(ns){
  if(p&&typeof p.peek==='function')return {peek:n=>p.peek(n),clear:n=>p.clear(n),write:(n,v)=>p.write(n,v)};
  return {peek:n=>ns.peek(n),clear:n=>ns.clearPort(n),write:(n,v)=>ns.writePort(n,v)};
 }
+export const launchpadResultFile='tasks/dnet-launchpad-result.json';
+/** One off-home darkweb hand-off step. A signature is only accepted after the home launchpad reports that the
+ *  requested launch actually succeeded; a failed or vanished launchpad leaves the old scout unconfirmed and retries. */
+export function darknetLaunchpadAction({codeSignature,launchpadSignature,pending,scouting,launchpadRunning,result}){
+ if(pending){
+  if(launchpadRunning)return {action:'wait',signature:launchpadSignature,pending};
+  if(result&&result.pid===pending.pid&&result.ok===true)return {action:'confirmed',signature:pending.signature,pending:null};
+  pending=null;
+ }
+ if((!scouting||launchpadSignature!==codeSignature)&&!launchpadRunning)return {action:'launch',signature:launchpadSignature,pending};
+ return {action:'none',signature:launchpadSignature,pending};
+}

@@ -1641,7 +1641,7 @@ async function workForMegacorpFactionInvite(ns, factionName, waitForInvite) {
     while (((currentReputation = (await getCompanyReputation(ns, companyName))) < repRequiredForFaction) && !player.factions.includes(factionName)) {
         if (breakToMainLoop()) return ns.print('INFO: Interrupting corporation work to check on high-level priorities.');
         const eligibility = entry => {
-            const requiredRep = (entry.info.requiredReputation || 0) * (backdoored ? 0.75 : 1);
+            const requiredRep = entry.info.requiredReputation || 0;
             if (requiredRep > currentReputation) return false;
             return Object.entries(entry.info.requiredSkills || {}).every(([skill, required]) => !required || (player.skills[skill] || 0) >= required);
         };
@@ -1666,7 +1666,7 @@ async function workForMegacorpFactionInvite(ns, factionName, waitForInvite) {
                 log(ns, `Application to "${companyName}" for '${best.field}' failed.`, false, 'error');
         }
         const nextInfo = best.info.nextPosition ? catalog.find(entry => entry.info.name === best.info.nextPosition) : null;
-        const nextRep = nextInfo ? (nextInfo.info.requiredReputation || 0) * (backdoored ? 0.75 : 1) : repRequiredForFaction;
+        const nextRep = nextInfo ? (nextInfo.info.requiredReputation || 0) : repRequiredForFaction;
         const requiredRep = nextRep;
         const requiredHack = nextInfo?.info.requiredSkills?.hacking || 0;
         const requiredCha = nextInfo?.info.requiredSkills?.charisma || 0;

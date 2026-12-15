@@ -574,9 +574,26 @@ test('product history persists separately and completion updates the restored pr
  const old={name:'Custom Brand',city:'Aevum',startedAt:Date.now()-60000,research:100,employees:9};
  const {files}=await cycle({products:['Custom Brand'],productMetricSample:{Dining:{...old,research:999}},productHistorySample:{Dining:{'Custom Brand':old,'Retired':{name:'Retired'}}}});
  const saved=JSON.parse(files['tasks/corporation-product-metrics.json']);
- assert.equal(saved.productsByDivision.Dining['Custom Brand'].research,100);
+ assert.equal(saved.productsByDivision.Dining['Custom Brand'].research,40000);
  assert.ok(saved.productsByDivision.Dining['Custom Brand'].developmentMs>=60000);
  assert.equal(saved.productsByDivision.Dining.Retired,undefined);
  // A new launch may replace the latest pointer without erasing the older product's history.
  assert.ok(Object.keys(saved.productsByDivision.Dining).length>=2);
+});
+
+test('product completion snapshots research and staff before the replacement comparison',async()=>{
+ const startedAt=Date.now()-120000,metric={name:'Apex Dining 1',city:'Aevum',startedAt,research:100,employees:9};
+ const {calls,files}=await cycle({
+  products:['Apex Dining 1','Apex Dining 2','Apex Dining 3'],
+  productData:{designInvestment:10e6},
+  researchPoints:40000,
+  office:{size:30,numEmployees:30,avgEnergy:100,avgMorale:100,employeeJobs:{}},
+  productMetricSample:{Dining:metric},
+  productHistorySample:{Dining:{'Apex Dining 1':metric}},
+ });
+ assert.deepEqual(calls.retired,[]);
+ assert.equal(calls.products.length,0);
+ const saved=JSON.parse(files['tasks/corporation-product-metrics.json']);
+ assert.equal(saved.productsByDivision.Dining['Apex Dining 1'].research,40000);
+ assert.equal(saved.productsByDivision.Dining['Apex Dining 1'].employees,30);
 });

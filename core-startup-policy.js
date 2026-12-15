@@ -30,9 +30,17 @@ export function killsAllScripts(script,args) {
 // the Remote API agent running it needed 26.3 + 16 + 11.5 GB of the 36 GB free, and reclaimForInstall stopping
 // bootstrap-start.js added its RAM straight back to the reservation. Autopilot retried every few seconds for minutes
 // while every manager stayed down for the pending install.
+/** ascend.js still needs one temporary getNsDataThroughFile worker before it can stop anything: the script that kills
+ *  the other services calls isRunning/ps/kill plus Singularity getCurrentWork and the Bladeburner checks. That is
+ *  3.9 GB at SF4.3, but getCurrentWork costs 16x at SF4.1, so the worst case is 1.6 base + 0.1 + 0.2 + 0.5 + 8 + 1 =
+ *  11.4 GB (its earlier getResetInfo worker is only 2.6 GB). Reserving that RAM is not the old general 16 GB
+ *  headroom: it is the worker memory ascend must hold before it frees the scripts it stops. Without it a home with
+ *  free RAM just above ascend's own 26.3 GB launches it, then the stop worker cannot start and the install stalls. */
+export const ascendInstallHelperRam=11.4;
 export function launchRamNeeded(script,args,required,headroom,core) {
  const name=String(script).replace(/^\//,'').split('/').pop();
- return killsAllScripts(script,args)||name==='bootstrap-hacking.js'||name==='ascend.js'?required:required+headroom+core;
+ if(name==='ascend.js')return required+ascendInstallHelperRam;
+ return killsAllScripts(script,args)||name==='bootstrap-hacking.js'?required:required+headroom+core;
 }
 /** Make room for a casino that will stop every other script anyway. Once reliability-manager had started on that
  *  128 GB home only 9.85 GB stayed free, so the 19 GB casino still could not launch. Stops home scripts other than
@@ -49,11 +57,17 @@ export function clearHomeForKillAll(ns,required) {
 /** Only disposable non-focus helpers may yield to core initialization or seed funding. */
 /** ascend.js stops every home script except the Remote API agent as its first step and starts bootstrap-start.js after
  *  the install, so stopping bootstrap-start.js early costs nothing. On a small home (the BN1 128 GB challenge) its
- *  11 GB is what the install was short of, and the install retried every few seconds without starting. */
+ *  11 GB is what the install was short of, and the install retried every few seconds without starting. Stopping it
+ *  only helps when its RAM actually closes the gap: otherwise autopilot's recovery check relaunches bootstrap-start.js
+ *  on the next tick and the following attempt stops it again, flapping it while the install still cannot start. */
 export function reclaimForInstall(ns,required) {
  const free=()=>ns.getServerMaxRam('home')-ns.getServerUsedRam('home');
  if(!Number.isFinite(required)||required<=0||required>ns.getServerMaxRam('home'))return false;
- if(free()<required)for(const p of ns.ps('home'))if(p.filename.replace(/^\//,'')==='bootstrap-start.js'&&p.pid!==ns.pid)ns.kill(p.pid);
+ if(free()>=required)return true;
+ const bootstrap=ns.ps('home').filter(p=>p.filename.replace(/^\//,'')==='bootstrap-start.js'&&p.pid!==ns.pid);
+ const reclaimable=bootstrap.reduce((sum,p)=>{const ram=ns.getScriptRam(p.filename,'home');return sum+(Number.isFinite(ram)&&ram>0?ram*Math.max(1,p.threads??1):0);},0);
+ if(free()+reclaimable<required)return false;
+ for(const p of bootstrap)ns.kill(p.pid);
  return free()>=required;
 }
 export function reclaimStartupHelpers(ns,required) {

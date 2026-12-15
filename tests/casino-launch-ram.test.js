@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {launchRamNeeded} from '../core-startup-policy.js';
+import {ascendInstallHelperRam,launchRamNeeded} from '../core-startup-policy.js';
 
 test('a casino that kills every other script needs only its own RAM', () => {
  // Fresh BN6 home: 33.8 GB free, casino 19.05 GB, headroom 16, reliability-manager reservation 23.95.
@@ -39,9 +39,17 @@ test('autopilot clears room before launching a kill-all casino', () => {
 
 test('the one-thread hacking fallback needs only its own RAM', () => {
  assert.equal(launchRamNeeded('bootstrap-hacking.js', [3], 4.9, 32, 23.95), 4.9);
- // The install itself needs only its own RAM: it resets or restores everything it stopped.
- assert.equal(launchRamNeeded('ascend.js', ['--install-augmentations', true, '--on-reset-script', 'bootstrap-start.js'], 26.3, 16, 11.5), 26.3);
  assert.equal(launchRamNeeded('/bootstrap-hacking.js', [], 4.9, 32, 0), 4.9);
+});
+
+test('the install reserves its first helper worker as well as its own RAM', () => {
+ // ascend.js calls getNsDataThroughFile before it can stop the scripts that free its RAM. Reserving only 26.3 GB let
+ // a home with 27 GB free launch it, then its stop-services worker could not start and the install stalled. The
+ // helper figure is specific worker RAM (the worst-case stop worker), not the old general 16 GB headroom.
+ assert.ok(ascendInstallHelperRam >= 2.6, 'covers the getResetInfo worker that runs first');
+ assert.ok(ascendInstallHelperRam < 16, 'specific helper RAM, not general headroom');
+ assert.equal(launchRamNeeded('ascend.js', ['--install-augmentations', true, '--on-reset-script', 'bootstrap-start.js'], 26.3, 16, 11.5), 26.3 + ascendInstallHelperRam);
+ assert.ok(launchRamNeeded('ascend.js', [], 26.3, 16, 11.5) > 26.3, 'own RAM alone is not enough for the first helper');
 });
 
 test('autopilot checks the casino fits before stopping daemon and faction work for it', () => {

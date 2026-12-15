@@ -1,6 +1,7 @@
 import {gangPowerBudgetPriority} from './gang-growth-speed-policy.js';
 import {gangCorporationCapital} from './gang-safety-policy.js';
 import {augmentationSavingsTarget} from './progression-improvements-policy.js';
+import {corporationHashCapacityNeed} from './hacknet-policy.js';
 /** One-minute player-cash allowances. Corporation funds and stock capital remain separate. */
 export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),ownerPid,reset,signals={},stocks=0}) {
  const weights = node===10 ? {home:20,servers:5,hacknet:5,gang:5,sleeves:10,graft:15,soa:10,sleeveExpansion:28,corporation:2,shares:2} :
@@ -180,6 +181,15 @@ export function claimSpending(ns,category,cost,investment=null) {
    const accelerated=(saving-money+cost+batch)/(funding.rate+gain)+delay,payback=cost/gain+delay;
    growthException=cost<=money*.01&&payback<=Math.min(900,baseline*.5)&&baseline-accelerated-30>=Math.max(30,baseline*.1);
  }
+ // A cache upgrade required to reach a published corporation capacity need is the only way that research
+ // purchase can ever fit the pool, so it may borrow from an ordinary savings goal like a production quote.
+ // Ordinary cache purchases pass no capacity investment and stay behind the savings guard.
+ let capacityException=false;
+ if(category==='hacknet'&&saving>0&&!resetting&&goal?.source!=='augmentation-wait'&&investment?.kind==='hacknet-capacity'){
+  const need=corporationHashCapacityNeed(f=>{try{return ns.read(f);}catch{return '';}},reset);
+  capacityException=need>0&&investment.capacityNeed===need&&investment.cost===cost&&
+   Number.isFinite(investment.capacity)&&investment.capacity<need;
+ }
  const homeRamTarget=Math.max(128,Number(plan.signals?.essentialHomeRam?.target)||0,Number(plan.signals?.fullHomeRam?.target)||0,Number(plan.signals?.bootstrapRam)||0);
  // Bootstrap RAM is exempt from savings/reserve gates at any size, not only below 128 GB: while the
  // daemon has no room to run, no other purchase can generate the money those gates are saving for.
@@ -215,7 +225,7 @@ export function claimSpending(ns,category,cost,investment=null) {
  }catch{}
  // Casino cash may fund gang equipment, but not broad discretionary spending.
  if(!postCasinoInfrastructure&&category!=='augmentation'&&category!=='gang'&&!sleeveExpansion&&!bootstrapEssential&&casinoWindfall>0&&ns.getPlayer().money<cost+casinoWindfall)return false;
- if(category!=='augmentation'&&!sleeveExpansion&&!bootstrapEssential&&!growthException&&ns.getPlayer().money<cost+Math.max(Number(ns.read('reserve.txt'))||0,saving))return false;
+ if(category!=='augmentation'&&!sleeveExpansion&&!bootstrapEssential&&!growthException&&!capacityException&&ns.getPlayer().money<cost+Math.max(Number(ns.read('reserve.txt'))||0,saving))return false;
 
  let usage;try{usage=JSON.parse(ns.read('tasks/spending-usage.json'));}catch{}
  if(usage?.epoch!==plan.epoch||usage?.nodeReset!==reset.lastNodeReset||usage?.augReset!==reset.lastAugReset||

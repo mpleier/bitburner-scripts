@@ -29,11 +29,11 @@ import {
 } from './corporation-bootstrap.js';
 
 /** Warehouse levels above this are only bought while the warehouse is nearly full. */
-export const WAREHOUSE_SOFT_MAX_LEVEL = 5;
+const WAREHOUSE_SOFT_MAX_LEVEL = 5;
 /** Storage pressure that allows an upgrade past the soft cap. */
-export const WAREHOUSE_HARD_PRESSURE = 0.95;
+const WAREHOUSE_HARD_PRESSURE = 0.95;
 /** A staged package registers cheaper alternatives only when the gap exceeds this multiple of the bank. */
-export const STAGED_GAP_MULTIPLE = 2;
+const STAGED_GAP_MULTIPLE = 2;
 
 const finite = (value, fallback = 0) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
 const text = (error) => String(error?.message || error).slice(0, 240);
@@ -41,12 +41,8 @@ const text = (error) => String(error?.message || error).slice(0, 240);
 const decision = (fields) => ({ state: 'ready', cost: 0, priority: 0, detail: '', ...fields });
 
 /** Per-division snapshot helpers. */
-export function divisionCities(division) {
+function divisionCities(division) {
   return Array.isArray(division?.cities) ? division.cities : [];
-}
-
-export function ownedCitiesWithWarehouse(snapshot, division) {
-  return divisionCities(division).filter((city) => snapshot.warehouses[`${division.name}/${city}`] === true);
 }
 
 /** True when every owned city of the division has a warehouse and an office. */

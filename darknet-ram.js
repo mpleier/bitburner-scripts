@@ -1,5 +1,5 @@
 import {readMazeLease,mazeLeaseIdentity} from './darknet-development-policy.js';
-export const ramResultFile='tasks/dnet-ram-result.json';
+const ramResultFile='tasks/dnet-ram-result.json';
 /** A single native action: no retries against an expired grant or vanished neighbor. Every exit records why in
  *  tasks/dnet-ram-result.json on this host; darknet-node.js forwards it to home in its survey report, because this
  *  worker lives for seconds and its log is gone before anyone can read it. */

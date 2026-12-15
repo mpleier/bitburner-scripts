@@ -43,7 +43,7 @@ export function relativeWorkerDependencies(entry, read) {
 export const WORKER_RAM_FALLBACKS = Object.freeze({hack: 1.85, grow: 1.9, weak: 1.9});
 const WORKER_SCRIPTS = Object.freeze({hack: '/Remote/hack-target.js', grow: '/Remote/grow-target.js', weak: '/Remote/weak-target.js'});
 
-export function workerScriptRam(ns, file, fallback) {
+function workerScriptRam(ns, file, fallback) {
   try {
     const ram = typeof ns?.getScriptRam === 'function' ? ns.getScriptRam(file) : 0;
     if (Number.isFinite(ram) && ram > 0) return ram;

@@ -21,13 +21,13 @@ export const cloudEligible={
 /** A small home that already has a cloud-run server (the BN1 128 GB challenge) keeps its RAM for the supervisors, the
  *  Remote API agent's jobs and temp scripts: an eligible manager goes to the cloud even when it would fit on home right
  *  now. Right after a reset home looked roomy, so spend-hacknet-hashes.js took 43 GB there and the agent's jobs stalled. */
-export const cloudPreferredBelowHomeRam=512;
+const cloudPreferredBelowHomeRam=512;
 export function cloudPreferred(script,{homeMaxRam,cloudHosts}){
  return Object.hasOwn(cloudEligible,String(script).replace(/^\//,''))&&Number(homeMaxRam)<cloudPreferredBelowHomeRam&&Array.isArray(cloudHosts)&&cloudHosts.length>0;
 }
 /** Whether a host of `max` GB with `used` GB already in use can take a script wanting `ram` GB, under the same rule
  *  cloud-run.js places scripts: it must fit, and a script over half the host only gets an empty host to itself. */
-export function cloudHostFits(max,used,ram){
+function cloudHostFits(max,used,ram){
  return Number.isFinite(max)&&Number.isFinite(used)&&max-used>=ram&&(ram<=max/2||used===0);
 }
 /** RAM a daemon on a cloud server keeps free on its host: its own helpers' room (base) plus the cloud-eligible managers

@@ -17,11 +17,10 @@ export const SELF_FUND_COST = 150e9;
 /** Fallbacks when `getConstants()` cannot be read; both match the live game. */
 export const DEFAULT_OFFICE_COST = 4e9;
 export const DEFAULT_WAREHOUSE_COST = 5e9;
-export const DEFAULT_WAREHOUSE_SIZE = 100;
 /** How long a rejected division expansion waits before it is quoted again (spec edge 19). */
 export const DIVISION_RETRY_MS = 5 * 60000;
 /** Market cycle length used when `constants.secondsPerMarketCycle` is unavailable. */
-export const DEFAULT_CYCLE_SECONDS = 10;
+const DEFAULT_CYCLE_SECONDS = 10;
 
 const CORE_UNLOCKS = UNLOCK_ORDER;
 
@@ -193,7 +192,7 @@ export function readBootstrapSnapshot(api, config, context = {}) {
 }
 
 /** Division that owns `industry`, else null (adopts a hand-made division, spec G5). */
-export function divisionForIndustry(snapshot, industry) {
+function divisionForIndustry(snapshot, industry) {
   return snapshot.divisions.find((division) => division.industry === industry) || null;
 }
 

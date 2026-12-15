@@ -16,13 +16,13 @@
  */
 
 import { loadConfig } from './corporation-config.js';
-import { runBootstrap, corporationGate, operatingReserve } from './corporation-bootstrap.js';
+import { runBootstrap, corporationGate } from './corporation-bootstrap.js';
 import { runExpansion } from './corporation-expansion.js';
 import { clearCorporationBuyRates } from './corporation-policy.js';
 
 export const BOOTSTRAP_STATUS_FILE = 'tasks/corporation-bootstrap-status.json';
 export const DRY_RUN_FILE = 'tasks/corporation-dry-run.json';
-export const STATUS_SCHEMA_VERSION = 2;
+const STATUS_SCHEMA_VERSION = 2;
 export const MAX_STATUS_ACTIONS = 32;
 
 const finite = (value, fallback = 0) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
@@ -326,7 +326,7 @@ export function buildStatusDocument(report, { ns = null, config = null, reset = 
 }
 
 /** Dry-run plan document (spec §9.5): intended actions with their guards, no mutation. */
-export function buildDryRunDocument(report, now = Date.now()) {
+function buildDryRunDocument(report, now = Date.now()) {
   return {
     schemaVersion: 1,
     at: now,
@@ -449,9 +449,4 @@ async function safeSleep(ns, ms) {
   } catch {
     /* ignore */
   }
-}
-
-/** Reserve value the entrypoint would use; exported for diagnostics. */
-export function bootstrapReserve(info, config, cycleSeconds = 10) {
-  return operatingReserve(info, config, cycleSeconds);
 }

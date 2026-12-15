@@ -11,7 +11,7 @@
  *   G5 — makeProduct was called without checking Division.maxProducts.
  */
 
-import { extraResearch, productInvestment, researchParents } from './corporation-lifecycle.js';
+import { productInvestment, researchParents } from './corporation-lifecycle.js';
 import {
   corporationDevelopmentCity,
   corporationProductScience,
@@ -22,7 +22,7 @@ import {
   researchAffordable,
 } from './corporation-policy.js';
 
-export const PRODUCT_INVESTMENT_MINIMUM = 10e6;
+const PRODUCT_INVESTMENT_MINIMUM = 10e6;
 
 /**
  * Research priority: laboratory first, then the TA.I + TA.II pricing package, then
@@ -49,7 +49,7 @@ export const RESEARCH_PRIORITY = [
 ];
 
 /** The last group only runs when research.optionalAutomation is enabled. */
-export const OPTIONAL_RESEARCH = new Set(['AutoBrew', 'AutoPartyManager', 'HRBuddy-Recruitment', 'HRBuddy-Training', 'uPgrade: Dashboard']);
+const OPTIONAL_RESEARCH = new Set(['AutoBrew', 'AutoPartyManager', 'HRBuddy-Recruitment', 'HRBuddy-Training', 'uPgrade: Dashboard']);
 
 /** Every research item depends on the laboratory unless a more specific parent is known. */
 export function researchParentOf(name, parents = researchParents) {
@@ -391,6 +391,3 @@ export function productTelemetry(plan, divisionInfo = null) {
     staleMetric: !!plan?.name && !!live && !live.includes(plan.name) && plan.action === 'develop',
   };
 }
-
-/** Extra research names the manager already buys late; kept as a stable export for callers. */
-export const lateResearch = [...extraResearch];

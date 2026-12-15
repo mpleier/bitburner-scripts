@@ -442,25 +442,6 @@ export const codingContractTypesMetadata = [{
         // Prepare starting point
         distance[0][0] = 0;
 
-        //## Original version
-        // queue.push([0, 0], 0);
-        // // Take next-nearest position and expand potential paths from there
-        // while (queue.size > 0) {
-        //   const [y, x] = queue.pop() as [number, number];
-        //   for (const [yN, xN] of neighbors(y, x)) {
-        //     const d = distance[y][x] + 1;
-        //     if (d < distance[yN][xN]) {
-        //       if (distance[yN][xN] == Infinity)
-        //         // Not reached previously
-        //         queue.push([yN, xN], d);
-        //       // Found a shorter path
-        //       else queue.changeWeight(([yQ, xQ]) => yQ == yN && xQ == xN, d);
-        //       //prev[yN][xN] = [y, x];
-        //       distance[yN][xN] = d;
-        //     }
-        //   }
-        // }
-
         //Simplified version. d < distance[yN][xN] should never happen for BFS if d != infinity, so we skip changeweight and simplify implementation
         //algo always expands shortest path, distance != infinity means a <= lenght path reaches it, only remaining case to solve is infinity
         queue.push([0, 0]);

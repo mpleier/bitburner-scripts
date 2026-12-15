@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {sleeveStartupPlan} from '../sleeve-policy.js';
 import {sleeveKarmaTrainingPlan} from '../sleeve-karma-training-policy.js';
 const keys=['hacking','strength','defense','dexterity','agility','charisma'];
@@ -29,4 +30,14 @@ test('ongoing crimes finish before recovery and player production enters trainin
  const held=sleeveKarmaTrainingPlan({...input,tasks:[{type:'CRIME',crimeType:'Homicide',cyclesWorked:1,cyclesNeeded:15},{type:'CRIME',crimeType:'Homicide',cyclesWorked:1,cyclesNeeded:15}]});
  assert.equal(held.best,null);assert.deepEqual(held.choices,{0:'Homicide',1:'Homicide'});
  const plan=sleeveKarmaTrainingPlan(input);assert.ok(plan.otherKarmaPerSecond[0]>=2);
+});
+test('synchronization ETA uses the player intelligence rather than the sleeve intelligence',()=>{
+ const skills=intelligence=>({hacking:1,strength:1000,defense:1,dexterity:1,agility:1,charisma:1,intelligence});
+ const strong={shock:0,sync:10,skills:skills(1e6),exp:{},mults:{}};
+ const healthy={shock:0,sync:100,skills:skills(0),exp:{},mults:{}};
+ const base={sleeves:[strong,healthy],crimes:{Homicide:{difficulty:1,strength_success_weight:1,karma:10,time:1000}},casinoPending:false,gangAvailable:true,karma:-24000,recoveryRates:[.001,.001],intelligence:0};
+ assert.equal(sleeveStartupPlan(base).assignments[0],'karma');
+ assert.equal(sleeveStartupPlan({...base,intelligence:1e6}).assignments[0],'sync');
+ const source=readFileSync(new URL('../sleeve.js',import.meta.url),'utf8');
+ assert.match(source,/intelligence:playerInfo\.skills\.intelligence/);
 });

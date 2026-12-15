@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {ensureStanekFirst, stanekFirstState, stanekGiftName} from '../stanek-first-policy.js';
 
 function fixture(owned = [], installed = [], node = 14, sf13 = 1) {
@@ -29,4 +30,17 @@ test('Stanek is accepted before other augmentations and blocked when they alread
   assert.equal(stanekFirstState(installed.ns).installed, true);
   assert.equal(installed.accepted(), 0);
   assert.equal(fixture([], [], 8).ns && stanekFirstState(fixture([], [], 8).ns).canAccept, false);
+});
+
+test('Stanek access follows BitNode 13 as well as SF13 and faction-manager uses active access', () => {
+  const bn13 = fixture([], [], 13, 0);
+  assert.equal(stanekFirstState(bn13.ns).eligible, true);
+  assert.equal(stanekFirstState(bn13.ns).canAccept, true);
+  assert.equal(stanekFirstState(fixture([], [], 14, 0).ns).eligible, false);
+  const bn8 = stanekFirstState(fixture([], [], 8, 1).ns);
+  assert.equal(bn8.eligible, false);
+  assert.match(bn8.reason, /BN8/);
+  const factionManager = readFileSync(new URL('../faction-manager.js', import.meta.url), 'utf8');
+  assert.match(factionManager, /options\.purchase && 13 in effectiveSourceFiles && stanekAccess\(resetInfo\)\.eligible/);
+  assert.doesNotMatch(factionManager, /options\.purchase && 13 in ownedSourceFiles/);
 });

@@ -194,6 +194,9 @@ export function sleeveBladeburnerSupport(sleeves,actualTasks,plan) {
  return eligible.slice(0,needed);
 }
 
+/** Native shock recovery per second while recovering: 0.0001 passive + 0.0002 work per 200 ms cycle. */
+export const sleeveRecoveryPerSecond = 0.0015;
+
 /** Opening milestones take precedence over paid training and optional reputation work. */
 export function sleeveStartupPlan({sleeves=[],tasks=[],crimes={},money=0,casinoPending=true,
   gangAvailable=false,inGang=false,karma=0,intelligence=0,previousWorkers=[],enabled=true,nodeMultiplier=1,externalKarmaPerSecond=0,recoveryRates=[],earlyMoneyTarget=0,bitNodeAgeSeconds=0,earlyMoneySeconds=0}) {
@@ -222,7 +225,7 @@ export function sleeveStartupPlan({sleeves=[],tasks=[],crimes={},money=0,casinoP
     const rates=sleeves.map((s,i)=>full[i]*Math.max(0,Math.min(100,Number(s.sync)||0))/100);
     const remaining=Math.max(0,54000+karma);
     const external=Number.isFinite(externalKarmaPerSecond)?Math.max(0,externalKarmaPerSecond):0;
-    const recoveryRate=(s,i)=>Number.isFinite(recoveryRates[i])&&recoveryRates[i]>0?recoveryRates[i]:.0015*(1+.75*Math.pow(Math.max(0,Number(s.skills?.intelligence)||0),.8)/600);
+    const recoveryRate=(s,i)=>Number.isFinite(recoveryRates[i])&&recoveryRates[i]>0?recoveryRates[i]:sleeveRecoveryPerSecond*(1+.75*Math.pow(Math.max(0,Number(s.skills?.intelligence)||0),.8)/600);
     // Very weak, shocked sleeves lose most training XP. Recover them while a productive
     // worker keeps karma moving, unless the gang milestone is already close.
     const conditioning=new Set(sleeves.map((s,i)=>{
@@ -270,7 +273,7 @@ export function sleeveStartupPlan({sleeves=[],tasks=[],crimes={},money=0,casinoP
       const sleeve=sleeves[i];
       if(!workers.includes(i)){assignments[i]=sleeve.shock>0?'recovery':sleeve.sync<100?'sync':'karma';continue;}
       const sync=Math.max(0,Math.min(100,Number(sleeve.sync)||0));
-      const int=Math.max(0,Number(sleeve.skills?.intelligence)||intelligence||0);
+      const int=Math.max(0,Number(intelligence)||0);
       const syncPerSecond=.001*(1+.5*Math.pow(int,.8)/600);
       const syncSeconds=(100-sync)/syncPerSecond;
       const other=external+workers.reduce((sum,j)=>sum+(j===i?0:rates[j]),0);

@@ -2,13 +2,20 @@
 export const stanekGiftName = "Stanek's Gift - Genesis";
 const neuroFluxName = 'NeuroFlux Governor';
 
+export function stanekAccess(reset) {
+  if (reset?.currentNode === 8)
+    return {eligible: false, reason: 'Stanek grid is negligible in BN8 (StaneksGiftExtraSize -99)'};
+  const sf13 = Number(reset?.ownedSF?.[13] ?? reset?.ownedSF?.get?.(13) ?? 0);
+  if (!(reset?.currentNode === 13 || sf13 > 0))
+    return {eligible: false, reason: 'Stanek requires SF13 or BitNode 13'};
+  return {eligible: true, reason: null};
+}
+
 export function stanekFirstState(ns) {
   const reset = ns.getResetInfo();
-  const sf13 = Number(reset?.ownedSF?.[13] ?? reset?.ownedSF?.get?.(13) ?? 0);
-  if (reset.currentNode === 8)
-    return {eligible: false, installed: false, canAccept: false, blockers: [], reason: 'Stanek is unavailable in BN8'};
-  if (!(sf13 > 0))
-    return {eligible: false, installed: false, canAccept: false, blockers: [], reason: 'Stanek requires SF13'};
+  const access = stanekAccess(reset);
+  if (!access.eligible)
+    return {eligible: false, installed: false, canAccept: false, blockers: [], reason: access.reason};
   let owned, installed;
   try {
     owned = ns.singularity.getOwnedAugmentations(true);

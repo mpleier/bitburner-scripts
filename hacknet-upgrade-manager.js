@@ -150,7 +150,8 @@ export function upgradeHacknet(ns,maxSpend,maxPayoffTimeSeconds=3600,options={})
   const price=candidate.kind==='cache'?ns.hacknet.getCacheUpgradeCost(candidate.index,1):candidate.kind==='node'?ns.hacknet.getPurchaseNodeCost():candidate.kind==='level'?ns.hacknet.getLevelUpgradeCost(candidate.index,1):candidate.kind==='ram'?ns.hacknet.getRamUpgradeCost(candidate.index,1):ns.hacknet.getCoreUpgradeCost(candidate.index,1);
   if(price!==candidate.cost)continue;
   let investment=null;
-  if(!candidate.capacity&&achievementActionAllowed(ns,'hacknetMoney')&&(!servers||achievementActionAllowed(ns,'hashSpending')))investment=quoteHacknetInvestment(ns,candidate);
+  if(candidate.capacity&&achievementActionAllowed(ns,'hacknetMoney'))investment={kind:'hacknet-capacity',at:Date.now(),ownerPid:ns.pid,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,cost:candidate.cost,capacityNeed,capacity:ns.hacknet.hashCapacity()};
+  else if(!candidate.capacity&&achievementActionAllowed(ns,'hacknetMoney')&&(!servers||achievementActionAllowed(ns,'hashSpending')))investment=quoteHacknetInvestment(ns,candidate);
   if(claimSpending(ns,'hacknet',candidate.cost,investment)){best=candidate;break;}
  }
  if(!best)return 0;

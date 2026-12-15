@@ -64,6 +64,18 @@ test('gang and Hacknet share the same exception token and cooldown',()=>{
  const p={kind:'gang-equipment',at:Date.now(),ownerPid:10,nodeReset:1,augReset:3,cost:100,gainPerSecond:10000};assert.equal(claimSpending(f.ns,'gang',100,p),false);
  const g=fixture(true);assert.equal(claimSpending(g.ns,'gang',100,p),true);assert.equal(claimSpending(g.ns,'hacknet',100,g.quote('level')),false);
 });
+test('a published capacity need buys the cache upgrade while saving, but ordinary cache purchases stay guarded',()=>{
+ const f=fixture(true);
+ f.ns.hacknet.getCacheUpgradeCost=()=>300;f.ns.hacknet.upgradeCache=()=>{f.purchases.push('cache');return true;};
+ f.files['tasks/corporation-hash-goal.json']=JSON.stringify({schemaVersion:2,at:Date.now(),priority:true,nodeReset:1,augReset:3,capacityNeed:1000});
+ // Pool 64, need 1000: the cache step cannot produce cash, yet it is required for the research purchase.
+ assert.equal(upgradeHacknet(f.ns,1e7,3600,{}),300);assert.deepEqual(f.purchases,['cache']);
+ const control=fixture(true);
+ control.ns.hacknet.getCacheUpgradeCost=()=>300;control.ns.hacknet.upgradeCache=()=>{control.purchases.push('cache');return true;};
+ // No published need: an ordinary cache claim stays behind the savings goal.
+ assert.equal(claimSpending(control.ns,'hacknet',300),false);
+ assert.ok(upgradeHacknet(control.ns,1e7,3600,{})>0);assert.ok(!control.purchases.includes('cache'));
+});
 test('cash reserves, shared allowance, pending resets and explicit spending limits remain binding',()=>{
  for(const change of [f=>f.files['reserve.txt']='9999999',f=>{f.plan.allowances.hacknet=99;f.files['tasks/spending-plan.json']=JSON.stringify(f.plan);},f=>f.files['tasks/augmentation-reset-plan.json']=JSON.stringify({pending:true,augReset:3,ownerPid:7,expiresAt:Date.now()+30000})]){const f=fixture(true);change(f);assert.equal(claimSpending(f.ns,'hacknet',100,f.quote('level')),false);}
  const f=fixture(true);assert.equal(upgradeHacknet(f.ns,99,3600,{}),false);assert.deepEqual(f.purchases,[]);

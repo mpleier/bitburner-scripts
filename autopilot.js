@@ -962,7 +962,7 @@ export async function main(ns) {
             let speed;try{speed=JSON.parse(ns.read('tasks/progression-speed.json'));}catch{}
             if(!options['disable-adaptive-spending'])signals.bottleneck=homeRam<64?'ram':routePlan?.redPill?.active?(routePlan.redPill.canDonate?'cash':'reputation'):routePlan?.selected==='bladeburner'&&!options['force-xp']?'combat':routeContinuousXp(options,routePlan)?'hacking':prioritizeHackForDaedalus||prioritizeHackForWd?'hacking':speed?.augReset===resetInfo.lastAugReset&&speed.at>Date.now()-120000?speed.bottleneck:'balanced';
             signals.activeCategories={graft:!!unlockedSFs[10]&&!!unlockedSFs[4],soa:!!unlockedSFs[4],sleeves:!!unlockedSFs[10],sleeveExpansion:resetInfo.currentNode===10&&!!unlockedSFs[10],gang:!!unlockedSFs[2],corporation:!options['disable-corporation']&&!!unlockedSFs[3]};
-            signals.activeCategories.shares=signals.activeCategories.corporation;signals.activeCategories.home=achievementActionAllowed(ns,'homeRam');
+            signals.activeCategories.shares=signals.activeCategories.corporation;signals.activeCategories.home=achievementActionAllowed(ns,'homeRam')&&!resetInfo.bitNodeOptions?.restrictHomePCUpgrade;
             let stocks=0;if(corporationStartup)try{stocks=await getStocksValue(ns);}catch{/* No TIX access or RAM: cash only. */}
             spending=spendingPlan({money:player.money,reserve:Number(ns.read('reserve.txt'))||0,homeRam,node:resetInfo.currentNode,ownerPid:ns.pid,reset:resetInfo.lastAugReset,signals,stocks});
             await ns.write('tasks/spending-plan.json',JSON.stringify(spending), 'w');
@@ -1560,7 +1560,7 @@ export async function main(ns) {
     }
 
     async function ensureEssentialHomeRam(ns,player) {
-        if(!unlockedSFs[4]||!achievementActionAllowed(ns,'homeRam')||isScriptPaused(ns,'Tasks/ram-manager.js'))return;
+        if(!unlockedSFs[4]||!achievementActionAllowed(ns,'homeRam')||resetInfo.bitNodeOptions?.restrictHomePCUpgrade||isScriptPaused(ns,'Tasks/ram-manager.js'))return;
         const maximum=ns.getServerMaxRam('home');let pending=0;
         try{const r=JSON.parse(ns.read('tasks/automation-ram-reserve.json'));if(r.expiresAt>Date.now()&&ns.isRunning(r.ownerPid))pending=Math.max(0,Number(r.ram)||0);}catch{}
         const processes=[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()],charging=processes.some(p=>p.filename.replace(/^\//,'')==='stanek.js');

@@ -15,7 +15,18 @@ export function hashReserveFor(ns,now=Date.now()) {
   const fresh=corporationAllowed&&[1,2].includes(corporate?.schemaVersion)&&corporate.priority===true&&ns.read('remote-control/paused/corporation-manager.js.txt').trim()!=='true'&&corporate.nodeReset===reset.lastNodeReset&&corporate.augReset===reset.lastAugReset&&Number.isFinite(corporate.at)&&corporate.at<=now&&now-corporate.at<45000&&
    alive(corporate.ownerPid)&&processes.some(p=>p.pid===corporate.ownerPid&&p.filename.replace(/^\//,'')==='corporation-manager.js');
   const total=Number(milestone?.totalHashes);
-  return fresh&&milestone?.staged===true&&Number.isFinite(total)&&total>0?total:0;
+  if(!(fresh&&milestone?.staged===true&&Number.isFinite(total)&&total>0))return 0;
+  // A milestone the ledger cannot fund must not keep holding hashes back: the decision rejects its own purchase,
+  // so reserving for it would leave the pool full and every other hash use blocked.
+  const action=milestone.action,reward=action==='Exchange for Corporation Research'?1000:action==='Sell for Corporation Funds'?1e9:0;
+  const purchases=reward>0&&Number.isFinite(milestone.gap)?Math.ceil(milestone.gap/reward):0;
+  const maxPurchases=milestone.staged===true?32:16,limit=milestone.staged===true?20000:5000;
+  const key=JSON.stringify([action,milestone.label,action==='Sell for Corporation Funds'&&Number.isFinite(milestone.target)?milestone.target:null]);
+  const ledger=read('tasks/corporation-hash-budget.json'),entries=ledger?.schemaVersion===1&&ledger.nodeReset===reset.lastNodeReset?ledger.entries||{}:{};
+  const used=entries[key]||{purchases:0,spent:0};
+  const fundable=Number.isSafeInteger(used.purchases)&&used.purchases>=0&&Number.isFinite(used.spent)&&used.spent>=0&&
+   (entries[key]||Object.keys(entries).length<128)&&purchases>=1&&purchases<=maxPurchases-used.purchases&&total<=limit-used.spent;
+  return fundable?total:0;
  }catch{return 0;}
 }
 export function hashSpendingDecision(ns,action,options={}) {
@@ -164,7 +175,7 @@ export function hashSpendingDecision(ns,action,options={}) {
   cost:Number.isFinite(cost)?cost:null,cashEquivalent:Number.isFinite(cost)?cost*cashPerHash:null};
  if(action==='__capacity__')return result(!!preferred&&preferred!=='Sell for Money'&&Number.isFinite(priorityCost)&&priorityCost>capacity,'Capacity only for a useful reserved purchase',common);
  if(!Number.isFinite(cost)||cost<=0)return result(false,'Unavailable hash action',common);
- const corporateReserve=milestone?.staged===true&&corporateFresh&&Number.isFinite(corporateTotal)?corporateTotal:0;
+ const corporateReserve=milestone?.staged===true&&corporateFresh&&corporateRemaining&&Number.isFinite(corporateTotal)?corporateTotal:0;
  if(corporateReserve>0&&!['Sell for Corporation Funds','Exchange for Corporation Research'].includes(action)&&hashes<corporateReserve+cost)
   return result(false,'Reserving hashes for staged corporation funding',{...common,budget:0});
  let budget=hashes;

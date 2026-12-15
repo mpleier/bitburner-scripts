@@ -67,3 +67,20 @@ test('the reserve the spender clamps with is the same number the decision refuse
  const oneOver=hashSpendingDecision(f.ns,cash,{quantity:Math.floor((20000-reserve)/4)+1});
  assert.equal(oneOver.allowed,false);
 });
+
+test('a research milestone the ledger cannot fund reserves nothing and blocks no other hash use',()=>{
+ // A fallback quote can name a research milestone whose ledger budget is already nearly spent. The spender's
+ // corporateRemaining check rejects that purchase, so the reserve must release too or the pool deadlocks.
+ const milestone={action:'Exchange for Corporation Research',label:'Agri: Hi-Tech R&D Laboratory',gap:2500,reward:1000,purchases:3,totalHashes:600,staged:true};
+ const key=JSON.stringify(['Exchange for Corporation Research','Agri: Hi-Tech R&D Laboratory',null]);
+ const costs={[cash]:4,'Sell for Corporation Funds':100,'Exchange for Corporation Research':200};
+ const unfundable=staged({hashes:100,capacity:40000,goal:{milestone}});
+ unfundable.ns.hacknet.hashCost=(a,q=1)=>costs[a]*q;
+ unfundable.files['tasks/corporation-hash-budget.json']=JSON.stringify({schemaVersion:1,nodeReset:1,entries:{[key]:{purchases:1,spent:19950}}});
+ assert.equal(hashReserveFor(unfundable.ns),0);
+ assert.equal(hashSpendingDecision(unfundable.ns,cash).allowed,true);
+ const fundable=staged({hashes:100,capacity:40000,goal:{milestone}});
+ fundable.ns.hacknet.hashCost=(a,q=1)=>costs[a]*q;
+ fundable.files['tasks/corporation-hash-budget.json']=JSON.stringify({schemaVersion:1,nodeReset:1,entries:{[key]:{purchases:1,spent:100}}});
+ assert.equal(hashReserveFor(fundable.ns),600);
+});

@@ -174,12 +174,13 @@ export function optimizedOfficeJobs(office,products,developing=false,recovering=
   return initial;
  }
  const jobs=['Operations','Engineer','Business','Management','Research & Development'];
- const counts=initial.slice(0,5);
+ const counts=initial.slice(0,5),exp=Math.max(0,Number(office.totalExperience)||0)/Math.max(1,n);
+ const base=[165+exp,157.5+1.5*exp,105+.5*exp,217.5+exp,225+.8*exp];
  const submitted=jobs.map(job=>{const assigned=Number(office.employeeJobs?.[job]),production=Number(office.employeeProductionByJob?.[job]);return assigned>0&&production>0&&Number.isFinite(production)?production/assigned:null;});
- const observed=submitted.filter(value=>value!==null);
- const average=observed.length?observed.reduce((sum,value)=>sum+value,0)/observed.length:null;
- const fallback=average??(Number(office.avgMorale)||75)*(Number(office.avgEnergy)||75)/10000;
- const perWorker=submitted.map(value=>value??fallback);
+ const observed=submitted.flatMap((value,index)=>value===null||!(base[index]>0)?[]:[value/base[index]]);
+ const scale=observed.length?observed.reduce((sum,value)=>sum+value,0)/observed.length:null;
+ const fallback=scale===null?(Number(office.avgMorale)||75)*(Number(office.avgEnergy)||75)/10000:null;
+ const perWorker=submitted.map((value,index)=>value??base[index]*(scale??fallback));
  const minimum=initial.slice(0,5).map(()=>1);
  if(context.protectResearch)minimum[4]=Math.max(1,initial[4]);
  // Unknown quality inputs retain a conservative engineering floor in material offices.

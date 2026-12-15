@@ -194,19 +194,25 @@ test('speed-focused development raises source progress while retaining research 
  assert.equal(fast.reduce((a,b)=>a+b,0),60);
 });
 
-test('office optimisation uses observed per-worker production and averages it for empty roles', () => {
- const emptyRoles={numEmployees:6,avgEnergy:100,avgMorale:100,totalExperience:0,
-  employeeJobs:{Operations:0,Engineer:0,Business:0,Management:0,'Research & Development':6},
-  employeeProductionByJob:{'Research & Development':6}};
- const allObserved={...emptyRoles,
-  employeeJobs:{Operations:1,Engineer:1,Business:1,Management:2,'Research & Development':1},
-  employeeProductionByJob:{Operations:1,Engineer:1,Business:1,Management:2,'Research & Development':1}};
- const expected=optimizedOfficeJobs(emptyRoles,false,false,false,{protectResearch:true});
- assert.deepEqual(optimizedOfficeJobs(allObserved,false,false,false,{protectResearch:true}),expected,
-  'empty roles use the observed average per-worker production');
- const unavailableStats={...emptyRoles,avgIntelligence:1000,avgCharisma:1,avgCreativity:1000,avgEfficiency:1};
- assert.deepEqual(optimizedOfficeJobs(unavailableStats,false,false,false,{protectResearch:true}),expected,
+test('office optimisation keeps role-specific weights for empty roles and calibrates them to observed production', () => {
+ const base=[165,157.5,105,217.5,225],jobs=['Operations','Engineer','Business','Management','Research & Development'];
+ const office={numEmployees:30,avgEnergy:100,avgMorale:100,totalExperience:0};
+ const empty={...office,employeeJobs:{},employeeProductionByJob:{}};
+ const counts=[7,2,2,7,12],baseJobs={},baseProduction={};
+ jobs.forEach((job,index)=>{baseJobs[job]=counts[index];baseProduction[job]=counts[index]*base[index];});
+ const baseline=optimizedOfficeJobs(empty,false,false,false,{protectResearch:true});
+ assert.deepEqual(optimizedOfficeJobs({...office,employeeJobs:baseJobs,employeeProductionByJob:baseProduction},false,false,false,{protectResearch:true}),baseline,
+  'with no observations every role keeps the game formula weight for equal stats and experience');
+ assert.ok(baseline[3]>baseline[2],'Management retains a stronger weight than Business');
+ const unavailableStats={...empty,avgIntelligence:1000,avgCharisma:1,avgCreativity:1000,avgEfficiency:1};
+ assert.deepEqual(optimizedOfficeJobs(unavailableStats,false,false,false,{protectResearch:true}),baseline,
   'stats the API never returns do not change the plan');
+ const small={numEmployees:6,avgEnergy:100,avgMorale:100,totalExperience:0};
+ const observed={...small,employeeJobs:{Operations:0,Engineer:6,Business:0,Management:0,'Research & Development':0},employeeProductionByJob:{Engineer:30}};
+ const scale=5/base[1],calibrated=[1,1,1,2,1],calibratedJobs={},calibratedProduction={};
+ jobs.forEach((job,index)=>{calibratedJobs[job]=calibrated[index];calibratedProduction[job]=calibrated[index]*(index===1?5:base[index]*scale);});
+ assert.deepEqual(optimizedOfficeJobs(observed,false,false,false,{protectResearch:true}),optimizedOfficeJobs({...small,employeeJobs:calibratedJobs,employeeProductionByJob:calibratedProduction},false,false,false,{protectResearch:true}),
+  'empty roles scale the role weights by the observed production calibration');
 });
 
 test('stock that builds at all lowers the sale markup instead of waiting for two cycles', () => {

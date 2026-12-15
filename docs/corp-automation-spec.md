@@ -8,6 +8,22 @@ through the Remote API on 2026-11-17.
 How to use this document: sections 1-4 are context, 5-9 are the design that must
 be implemented, 10-13 are the contract the implementation is graded against.
 
+> **Implementation note:** This is the original design spec. Three proposed modules
+> were not built: `corporation-controller.js` (covered by `corporation-daemon.js`,
+> the daemon loop and guards, and legacy `corporation-manager.js`),
+> `corporation-state.js` (covered by `corporation-daemon.js`'s `buildDaemonStatus`
+> and `tasks/corporation-daemon-state.json`, plus `corporation-optimizer.js`'s
+> `restoreOptimizerState` and `tasks/corporation-optimizer.json`), and
+> `corporation-finance.js` (decision helpers in `corporation-lifecycle.js`, actions
+> executed by `corporation-manager.js`; hash milestones and spending live in
+> `corporation-priority-policy.js` and `hash-spending-policy.js`). The proposed
+> `tests/corporation-state.test.js` and `tests/corporation-finance.test.js` were also
+> not created; coverage is in `tests/corporation-daemon.test.js`,
+> `tests/corporation-daemon-fixes.test.js`, `tests/corporation-controller-readiness.test.js`,
+> `tests/corporation-optimizer*.test.js`, `tests/corporation-lifecycle.test.js`,
+> `tests/corporation-manager.test.js`, `tests/corporation-share-cycle.test.js`,
+> `tests/corporation-investment-stage.test.js` and `tests/corporation-hash-budget-reset.test.js`.
+
 ---
 
 ## 1. Scope

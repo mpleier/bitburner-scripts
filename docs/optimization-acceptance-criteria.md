@@ -18,7 +18,7 @@
 
 | Area | Metric | Locked baseline | Source / command |
 |---|---|---|---|
-| Tests | total / pass / fail / skipped | **4050 / 4040 / 0 / 10** | live `npm test` at HEAD `d6f2ab5` (2026-11-18). `qc-tests-final.log` is an older log (3421 / 3411 / 0 / 10) and is **not** the baseline. |
+| Tests | total / pass / fail / skipped | **4050 / 4040 / 0 / 10** | live `npm test` at HEAD `d6f2ab5` (2026-11-18). The older `qc-tests-final.log` (3421 / 3411 / 0 / 10) was removed; it was **not** the baseline. |
 | Tests | suite wall time | **10,522.4 ms** (`duration_ms`) | same live run; `npm test` |
 | Syntax | files passing syntax check | **684** | `npm run check:syntax` → `Syntax check passed for 684 JavaScript files.` |
 | Audits | problems per audit | **0 problems / 268 deployable files** | `npm run check:imports`, `check:api`, `check:ram`, `check:bindings` |
@@ -115,7 +115,7 @@ node scripts/measure-optimization-baseline.mjs --check # M2, M11, M17
 node --test tests/corporation-*.test.js               # M7, M8, M12, M18-M20
 ```
 
-Include the commit SHA, the baseline command output from §1 (re-run `npm test` and save the result — do **not** cite the stale `qc-tests-final.log`), any fingerprint delta with an explicit approval rationale, and a note if rollback was triggered.
+Include the commit SHA, the baseline command output from §1 (re-run `npm test` and save the result — do **not** cite the removed stale `qc-tests-final.log`), any fingerprint delta with an explicit approval rationale, and a note if rollback was triggered.
 
 ## 5. Downstream handoff
 

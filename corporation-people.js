@@ -20,6 +20,7 @@ import {
 } from './corporation-policy.js';
 
 export const OFFICE_JOBS = ['Operations', 'Engineer', 'Business', 'Management', 'Research & Development'];
+const OFFICE_ASSIGNMENTS = [...OFFICE_JOBS, 'Intern'];
 
 /** Global upgrades, ranked by automation-policy.upgradeReturn (approximate marginal return per dollar). */
 export const UPGRADE_ORDER = [
@@ -117,7 +118,7 @@ export function planOffice({
     })
     : null;
   const aligned = !counts || (office.employeeJobs
-    ? OFFICE_JOBS.every((job, index) => Number(office.employeeJobs?.[job] ?? -1) === counts[index])
+    ? OFFICE_ASSIGNMENTS.every((job, index) => Number(office.employeeJobs?.[job] ?? -1) === counts[index])
     : false);
 
   // Upkeep is a cash request, not a fixed allowance: tea for energy, a party for morale.
@@ -212,13 +213,13 @@ export function applyOfficePlan(api, plan, { allowed = () => true, reserve = 0 }
       plan.jobContext.recovering === true, plan.jobContext.context || {})
     : plan.counts;
   if (employees > 0 && counts && (!plan.aligned || employees !== plan.employees)) {
-    for (const job of OFFICE_JOBS) {
+    for (const job of OFFICE_ASSIGNMENTS) {
       if (!attempt(`Clear ${job} ${division}/${city}`, () => api.setJobAssignment(division, city, job, 0))) break;
     }
-    for (let index = 0; index < counts.length; index++) {
+    for (let index = 0; index < OFFICE_ASSIGNMENTS.length; index++) {
       const count = Math.max(0, Math.floor(counts[index] || 0));
       if (!count) continue;
-      if (!attempt(`Assign ${OFFICE_JOBS[index]} ${division}/${city}`, () => api.setJobAssignment(division, city, OFFICE_JOBS[index], count))) break;
+      if (!attempt(`Assign ${OFFICE_ASSIGNMENTS[index]} ${division}/${city}`, () => api.setJobAssignment(division, city, OFFICE_ASSIGNMENTS[index], count))) break;
     }
   }
 

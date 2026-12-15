@@ -526,6 +526,22 @@ export function createCorporationOptimizer({
       };
     }
 
+    // Reconcile completed products with their development metrics before strength comparisons (fixes G3).
+    for (const division of snapshot.divisions) {
+      const metric = optimizerState.metrics[division.name];
+      if (!metric) continue;
+      const product = division.products.find(item => item.name === metric.name);
+      if (!product) { delete optimizerState.metrics[division.name]; continue; }
+      if (num(product.developmentProgress) >= 100 && !metric.finishedAt) {
+        metric.finishedAt = at;
+        metric.developmentMs = Math.max(0, at - metric.startedAt);
+        metric.research = num(division.points);
+        const finishedEmployees = Math.max(0, ...division.cities.map(row => num(row.office?.numEmployees)));
+        if (finishedEmployees > 0) metric.employees = finishedEmployees;
+        optimizerState.history[division.name] = { ...(optimizerState.history[division.name] || {}), [metric.name]: { ...metric } };
+      }
+    }
+
     // ---- 8b. Products -----------------------------------------------------------------
     for (const division of snapshot.divisions.filter(item => item.makesProducts)) {
       const offices = division.cities.filter(row => row.hasWarehouse && row.office).map(row => ({ ...row.office, city: row.city }));
@@ -559,19 +575,6 @@ export function createCorporationOptimizer({
         }
       }
     }
-    // Reconcile completed products with their development metrics (fixes G3).
-    for (const division of snapshot.divisions) {
-      const metric = optimizerState.metrics[division.name];
-      if (!metric) continue;
-      const product = division.products.find(item => item.name === metric.name);
-      if (!product) { delete optimizerState.metrics[division.name]; continue; }
-      if (num(product.developmentProgress) >= 100 && !metric.finishedAt) {
-        metric.finishedAt = at;
-        metric.developmentMs = Math.max(0, at - metric.startedAt);
-        optimizerState.history[division.name] = { ...(optimizerState.history[division.name] || {}), [metric.name]: { ...metric } };
-      }
-    }
-
     // ---- 9. Market: sell, inputs, boosts, warehouse -------------------------------
     const salesBots = num(snapshot.upgrades['ABC SalesBots']?.level);
     for (const division of snapshot.divisions) {

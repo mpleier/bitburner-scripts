@@ -117,6 +117,35 @@ test('applying an office plan is a no-op when the office cannot be read', () => 
   assert.equal(simulation.callCount('hireEmployee'), 0);
 });
 
+test('office plans assign, clear and align interns as the Intern job', () => {
+  const simulation = createCorporationSimulation({ funds: 20e9, officeSize: 15, employees: 15 });
+  simulation.state.office.avgEnergy = 75;
+  simulation.state.office.avgMorale = 75;
+  simulation.state.office.employeeJobs = {
+    Operations: 15, Engineer: 0, Business: 0, Management: 0, 'Research & Development': 0, Intern: 2,
+  };
+  const options = {
+    division: 'Tobacco', city: 'Sector-12', divisionInfo: tobacco, recovering: true,
+    funds: 20e9, reserve: 0, budget: 0, upkeepBudget: 0, config: config(),
+    quoteSizeUpgrade: () => NaN, autoTea: true, autoParty: true,
+  };
+  const plan = planOffice({ ...options, office: simulation.api.getOffice('Tobacco', 'Sector-12') });
+  assert.ok(plan.counts[5] > 0, 'recovery staffing includes interns');
+  const roles = Object.fromEntries([
+    ...OFFICE_JOBS.map((job, index) => [job, plan.counts[index]]), ['Intern', plan.counts[5]],
+  ]);
+  const baseOffice = simulation.api.getOffice('Tobacco', 'Sector-12');
+  assert.equal(planOffice({ ...options, office: { ...baseOffice, employeeJobs: roles } }).aligned, true);
+  assert.equal(planOffice({ ...options, office: { ...baseOffice, employeeJobs: { ...roles, Intern: plan.counts[5] + 1 } } }).aligned, false);
+
+  const result = applyOfficePlan(simulation.api, plan, { reserve: 0 });
+  assert.notEqual(result.state, 'blocked');
+  assert.equal(simulation.state.office.employeeJobs.Intern, plan.counts[5]);
+  assert.ok(simulation.calls().some(call => call.fn === 'setJobAssignment' && call.args[0] === 'Intern' && call.args[1] === 0),
+    'the intern role is cleared before reassignment');
+  assert.ok(!simulation.calls().some(call => call.fn === 'setJobAssignment' && typeof call.args[0] !== 'string'));
+});
+
 test('upgrades are ranked by return and limited to cash the corporation earns back', () => {
   const costs = { 'Smart Factories': 2e9, 'ABC SalesBots': 1e9, 'Speech Processor Implants': 500e6 };
   const levelOf = name => (name === 'Smart Factories' ? 4 : 0);

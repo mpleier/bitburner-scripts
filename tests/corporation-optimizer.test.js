@@ -136,6 +136,29 @@ test('full product slots stop makeProduct and report the candidate', () => {
   assert.deepEqual(product.slots, { used: 3, max: 3, full: true, empty: false });
 });
 
+test('a finished product snapshots research before replacement planning', () => {
+  const simulation = createCorporationSimulation({ funds: 50e9 });
+  simulation.state.researchPoints = 1e6;
+  for (const name of ['Tobacco 1', 'Tobacco 2', 'Tobacco 3']) {
+    simulation.state.products.push({
+      name, developmentProgress: 100, rating: 1.5, effectiveRating: 1.5, designInvestment: 10e6,
+      stored: 0, productionAmount: 0, actualSellAmount: 0, desiredSellPrice: 'MP',
+    });
+  }
+  const settings = config();
+  settings.product.allowProductRetirement = true;
+  const state = {
+    ...defaultOptimizerState(),
+    metrics: { Tobacco: { name: 'Tobacco 1', city: 'Sector-12', startedAt: simulation.state.at - 120000, research: 100, employees: 9 } },
+  };
+  const { optimizer } = optimizerFor(simulation, settings, { state });
+  optimizer.tick();
+  assert.equal(simulation.callCount('discontinueProduct'), 0, 'research accrued during development is not a replacement gain');
+  const saved = optimizer.getState();
+  assert.equal(saved.metrics.Tobacco.research, 1e6);
+  assert.equal(saved.metrics.Tobacco.employees, 9);
+});
+
 test('completed research is reported once and never re-bought', () => {
   const simulation = createCorporationSimulation();
   simulation.state.researchPoints = 1e6;

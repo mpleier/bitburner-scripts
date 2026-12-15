@@ -174,14 +174,16 @@ export function optimizedOfficeJobs(office,products,developing=false,recovering=
   return initial;
  }
  const jobs=['Operations','Engineer','Business','Management','Research & Development'];
- const counts=initial.slice(0,5),exp=Math.max(0,Number(office.totalExperience)||0)/Math.max(1,n);
- const intelligence=Number(office.avgIntelligence)||75,charisma=Number(office.avgCharisma)||75,creativity=Number(office.avgCreativity)||75,efficiency=Number(office.avgEfficiency)||75;
- const base=[.6*intelligence+.1*charisma+exp+.5*creativity+efficiency,intelligence+.1*charisma+1.5*exp+efficiency,.4*intelligence+charisma+.5*exp,2*charisma+exp+.2*creativity+.7*efficiency,1.5*intelligence+.8*exp+creativity+.5*efficiency];
+ const counts=initial.slice(0,5);
+ const submitted=jobs.map(job=>{const assigned=Number(office.employeeJobs?.[job]),production=Number(office.employeeProductionByJob?.[job]);return assigned>0&&production>0&&Number.isFinite(production)?production/assigned:null;});
+ const observed=submitted.filter(value=>value!==null);
+ const average=observed.length?observed.reduce((sum,value)=>sum+value,0)/observed.length:null;
+ const fallback=average??(Number(office.avgMorale)||75)*(Number(office.avgEnergy)||75)/10000;
+ const perWorker=submitted.map(value=>value??fallback);
  const minimum=initial.slice(0,5).map(()=>1);
  if(context.protectResearch)minimum[4]=Math.max(1,initial[4]);
  // Unknown quality inputs retain a conservative engineering floor in material offices.
  if(!products&&context.protectEngineering)minimum[1]=Math.max(1,Math.ceil(initial[1]/2));
- const perWorker=jobs.map((job,i)=>{const assigned=Number(office.employeeJobs?.[job]),production=Number(office.employeeProductionByJob?.[job]);return assigned>0&&production>0&&Number.isFinite(production)?production/assigned:base[i]*(Number(office.avgMorale)||75)*(Number(office.avgEnergy)||75)/10000;});
  // Keep every role represented. Local search is bounded even in achievement-sized offices.
  for(let steps=0;steps<Math.min(120,n*5);steps++){
   let best=corporationOfficeScore(counts,perWorker,developing,context),move;

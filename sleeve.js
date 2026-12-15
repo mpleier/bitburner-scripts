@@ -74,6 +74,7 @@ let options, worldDaemonPriority=false;
 let combatGymCommitments={};
 let shockedRoute=null,shockedRouteAt=0,lastRecoveryRate=0,gymSnapshot=null,gymRateObserved=0,gymExpMultiplier=1,combatLevelMultipliers={},crimeExpMultiplier=1,crimeMoneyMultiplier=1,crimeNodeMultiplier=1,repContext={shareBonus:1,sf15Level:0};
 let trainingReserve = 0;
+let lastAugReset;
 let reputationTargets = [], reputationAssignments = {}, nextRepRefresh = 0;
 let bladeburnerSupportSleeves = new Set();
 let adaptiveBladeburnerTasks={},bladeburnerDevelopmentPlan=null,combatGymQuotes=[],combatGymProgress={},combatGymAt=0,combatGymKey=null;
@@ -102,6 +103,7 @@ export async function main(ns) {
     task = [], lastStatusUpdateTime = [], lastPurchaseTime = [], lastPurchaseStatusUpdate = [], availableAugs = [],
         cacheExpiry = [], shockChance = [], lastRerollTime = [], bladeburnerCooldown = [], lastSleeveHp = [], lastSleeveShock = [];
     workByFaction = {}, cachedCrimeStats = {};sleeveXpObservation=null;sleeveReputationObservation=null;
+    lastAugReset = undefined;
     reputationTargets = [], reputationAssignments = {}, nextRepRefresh = 0;
     bladeburnerSupportSleeves = new Set();
     startupPlan={stage:'normal',assignments:{},workers:[]};
@@ -225,6 +227,20 @@ async function getAllSleeves(ns, numSleeves) {
         `/Temp/sleeve-getSleeve-all.txt`, [...Array(numSleeves).keys()]);
 }
 
+/** Player augmentation installs clear factions/jobs and switch sleeves to sync/recovery. */
+function invalidateSleeveCachesOnAugReset(reset) {
+    if (lastAugReset === undefined || lastAugReset === reset.lastAugReset) {
+        lastAugReset = reset.lastAugReset;
+        return false;
+    }
+    availableAugs = []; cacheExpiry = [];
+    reputationTargets = []; nextRepRefresh = 0;
+    recoveryOffers = null; recoveryOffersAt = 0;
+    combatGymAt = 0; combatGymKey = null;
+    lastAugReset = reset.lastAugReset;
+    return true;
+}
+
 /** @param {NS} ns
  * Main loop that gathers data, checks on all sleeves, and manages them. */
 async function mainLoop(ns) {
@@ -232,6 +248,7 @@ async function mainLoop(ns) {
     numSleeves = await getNsDataThroughFile(ns, `ns.sleeve.getNumSleeves()`);
     const playerInfo = await getPlayerInfo(ns);
     const reset=await getNsDataThroughFile(ns,'ns.getResetInfo()');
+    invalidateSleeveCachesOnAugReset(reset);
     const previousWdPriority=worldDaemonPriority;
     worldDaemonPriority=readNodeRoutePlan(ns)?.selected==='hacking';
     if(previousWdPriority!==worldDaemonPriority)nextRepRefresh=0;

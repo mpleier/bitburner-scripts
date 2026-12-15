@@ -22,6 +22,13 @@ export function packetCandidates(text, length, hostname = '') {
   return [...candidates].filter(word => word.length === length);
 }
 
+const factorLargePrimeLimit = details => {
+  const difficulty = Number(details?.difficulty);
+  if (!Number.isFinite(difficulty)) return Infinity;
+  return difficulty > 24 ? 2 : difficulty > 12 ? 1 : 0;
+};
+const factorLargeCount = entries => entries.reduce((count, entry) => count + (Number(entry.prime) > 97 ? 1 : 0), 0);
+
 export async function solveAdvancedPassword(details, probe, readLogs, state, readLabReport,readLabRadar, probeMany = null) {
   const length = details.passwordLength;
   if (details.modelId === '(The Labyrinth)') return solveLabyrinth(probe, state, readLabReport,readLabRadar,feedbackTurnBudget(details));
@@ -65,9 +72,14 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
       if (probeMany) {
         state.factorPhase ??= 'bulk'; state.factorQueue ??= [...factorPrimes]; state.factorDivisors ??= [];
         if (state.factorPhase === 'bulk') {
+          const largeLimit = factorLargePrimeLimit(details);
+          const largeFound = factorLargeCount(state.factorDivisors);
+          if (largeFound >= largeLimit) state.factorQueue = state.factorQueue.filter(prime => Number(prime) < 100);
           if (!state.factorQueue.length) { state.factorPhase = 'powers'; continue; }
           const batch = state.factorQueue.slice(0, 8);
           const results = await probeMany(batch.map(String));
+          const solved = results.find(result => result?.success);
+          if (solved) return solved;
           const answers = results.map(result => result?.feedback?.data);
           if (answers.every(answer => answer === 'true' || answer === 'false')) {
             for (let index = 0; index < batch.length; index++) {
@@ -103,7 +115,11 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
         state.factorConfirmed = product;
         continue;
       }
-      const prime = factorPrimes[state.factorIndex];
+      const largeLimit = factorLargePrimeLimit(details);
+      state.factorLargeCount ??= 0;
+      const allowedPrimes = state.factorPower === 1n && state.factorLargeCount >= largeLimit
+        ? factorPrimes.filter(prime => prime < 100) : factorPrimes;
+      const prime = allowedPrimes[state.factorIndex];
       if (!prime) {
         const result = await probe(String(state.factorProduct));
         if (result.feedback) { state.signature = null; return { success: false, reason: 'factor confirmation failed; resetting progress' }; }
@@ -112,7 +128,10 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
       const divisor = state.factorPower * BigInt(prime);
       const result = await probe(String(divisor));
       if (!result.feedback) return result;
-      if (result.feedback.data === 'true') { state.factorPower = divisor; state.factorProduct *= BigInt(prime); }
+      if (result.feedback.data === 'true') {
+        if (prime > 97 && state.factorPower === 1n) state.factorLargeCount++;
+        state.factorPower = divisor; state.factorProduct *= BigInt(prime);
+      }
       else if (result.feedback.data === 'false') { state.factorIndex++; state.factorPower = 1n; }
       else return { success: false, reason: 'invalid divisibility feedback' };
     } else if (details.modelId === 'OpenWebAccessPoint') {
@@ -123,13 +142,7 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
       if (state.packetGuesses.length) state.packetGuesses.shift();
       const capture = String(result.feedback.data || '');
       const windows = packetCandidates(capture, length, details.hostname);
-      const scraped = await readLogs();
       const direct = [];
-      for (const line of scraped?.logs || []) {
-        const text = typeof line === 'string' ? line : String(line?.message || '');
-        const passcode = text.match(/Logging in with passcode:\s*(\S+)\s+\.\.\./)?.[1];
-        if (passcode?.length === length) direct.push(passcode);
-      }
       const marker = details.hostname ? capture.indexOf(details.hostname + ':') : -1;
       if (marker >= 0) direct.push(capture.slice(marker + details.hostname.length + 1, marker + details.hostname.length + 1 + length));
       if (windows.length) {
@@ -139,14 +152,41 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
       state.packetCaptures = (state.packetCaptures || 0) + 1;
       state.packetTried ??= new Set(); state.packetTried.add(guess);
       state.packetGuesses = [...new Set([...direct, ...state.packetGuesses,
-        ...(state.packetCaptures >= 3 && state.packetWindows.length <= 20 ? state.packetWindows : [])])]
+        ...(state.packetWindows.length > 0 && state.packetWindows.length <= 20 ? state.packetWindows : [])])]
         .filter(word => !state.packetTried.has(word));
     } else if (details.modelId === 'KingOfTheHill') {
       if (length > 12) return { success: false, reason: 'unsupported hill range' };
       const width = 10 ** Math.max(length - 2, 0) + 1;
       const min = length === 1 ? 0 : 10 ** (length - 1), max = 10 ** length - 1;
       state.hill ??= { cursor: min, bestX: min, bestY: -Infinity, phase: 'scan' };
-      const hill = state.hill;
+      const hill = state.hill; hill.tried ??= new Set();
+      const considerHillSample = (x, altitude) => {
+        if (!Number.isFinite(altitude)) return;
+        if (altitude > hill.bestY) { hill.bestY = altitude; hill.bestX = x; }
+        if (!(altitude > 8000) || altitude > 10000) return;
+        const offset = width * Math.sqrt(Math.log(10000 / altitude));
+        if (!Number.isFinite(offset)) return;
+        const bases = [Math.round(x - offset), Math.round(x + offset)];
+        const candidates = [];
+        const valid = candidate => candidate >= min && candidate <= max && candidate !== x && !hill.tried.has(candidate) &&
+          (candidate === 0 ? x === 0 : Math.abs(x - candidate) / candidate < 0.03);
+        for (const base of bases) if (valid(base) && !candidates.includes(base)) candidates.push(base);
+        for (const base of bases) for (const delta of [-1, 1]) {
+          const candidate = base + delta;
+          if (valid(candidate) && !candidates.includes(candidate)) candidates.push(candidate);
+        }
+        if (candidates.length) hill.invert = [...candidates, ...(hill.invert || [])];
+      };
+      if (hill.invert?.length) {
+        const guess = String(hill.invert.shift());
+        hill.tried.add(Number(guess));
+        const result = await probe(guess);
+        if (!result.feedback) return result;
+        const altitude = Number(result.feedback.data), x = Number(guess);
+        if (!Number.isFinite(altitude)) return { success: false, reason: 'invalid altitude feedback' };
+        considerHillSample(x, altitude);
+        continue;
+      }
       // The opening sweep only records the highest sample, so its positions are independent and can
       // be probed in batches. Refinement depends on each answer and stays sequential.
       if (hill.phase === 'scan' && probeMany) {
@@ -161,9 +201,11 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
         }
         if (batch.length) {
           const results = await probeMany(batch);
+          const solved = results.find(result => result?.success);
+          if (solved) return solved;
           for (let index = 0; index < batch.length; index++) {
-            const altitude = Number(results[index]?.feedback?.data);
-            if (Number.isFinite(altitude) && altitude > hill.bestY) { hill.bestY = altitude; hill.bestX = Number(batch[index]); }
+            hill.tried.add(Number(batch[index]));
+            considerHillSample(Number(batch[index]), Number(results[index]?.feedback?.data));
           }
           if (reached || hill.cursor > max) { hill.phase = 'refine'; hill.left = Math.max(min, hill.bestX - width); hill.right = Math.min(max, hill.bestX + width); hill.sample = 0; }
           continue;
@@ -173,11 +215,12 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
       if (hill.phase === 'scan') guess = String(Math.round(Math.min(max, hill.cursor)));
       else if (hill.phase === 'refine') guess = String(Math.round(hill.left + (hill.right - hill.left) * (hill.sample === 0 ? 0.382 : 0.618)));
       else guess = String(Math.round(hill.bestX));
+      hill.tried.add(Number(guess));
       const result = await probe(guess);
       if (!result.feedback) return result;
       const altitude = Number(result.feedback.data), x = Number(guess);
       if (!Number.isFinite(altitude)) return { success: false, reason: 'invalid altitude feedback' };
-      if (altitude > hill.bestY) { hill.bestY = altitude; hill.bestX = x; }
+      considerHillSample(x, altitude);
       if (hill.phase === 'scan') {
         hill.cursor += Math.max(1, width / 2);
         if (x === max) { hill.phase = 'refine'; hill.left = Math.max(min, hill.bestX - width); hill.right = Math.min(max, hill.bestX + width); hill.sample = 0; }

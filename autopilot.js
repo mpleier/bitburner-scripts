@@ -888,6 +888,11 @@ export async function main(ns) {
             if (pid) await waitForProcessToComplete(ns, pid);
         }
 
+        // The destroy temp script needs ~34 GB on home. With home capped (e.g. CHALLENGE_BN1 at 128 GB) the always-on
+        // helpers left ~19 GB and the destroy failed every loop (2026-12-08). Every script dies on destroy anyway, and
+        // bootstrap-start.js is relaunched by it in the next node, so stop the helpers first when RAM is short.
+        await freeHomeRamForDeparture(ns);
+
         // Use the new special singularity function to automate entering a new BN
         pid = await runCommand(ns, `ns.singularity.destroyW0r1dD43m0n(ns.args[0], ns.args[1]` +
             `, { sourceFileOverrides: new Map() }` + // Work around a long-standing bug on bitburner-official.github.io TODO: Remove when no longer needed
@@ -929,6 +934,20 @@ export async function main(ns) {
      * @param {NS} ns
      * @param {ProcessInfo[]} runningScripts - (optional) Cached list of running scripts to avoid repeating this expensive request
      * @param {ProcessInfo} processInfo - (optional) The process to kill, if we've already found it in advance */
+    /** Stop home helpers (supervisor first, so it cannot relaunch the others) until the destroy script fits. */
+    async function freeHomeRamForDeparture(ns) {
+        const need = Math.max(36, ns.getScriptRam('/Temp/singularity-destroyW0r1dD43m0n.js', 'home') + 2);
+        const free = () => ns.getServerMaxRam('home') - ns.getServerUsedRam('home');
+        for (const script of ['reliability-manager.js', 'bootstrap-start.js', 'remote-api-agent.js', 'bootstrap-hacking.js', 'api-status.js']) {
+            if (free() >= need) return true;
+            for (const p of ns.ps('home').filter(p => p.filename.replace(/^\//, '') === script))
+                await killScript(ns, script, null, p);
+        }
+        if (free() >= need) return true;
+        log(ns, `WARNING: Only ${free().toFixed(1)} GB free on home; the BitNode destroy needs about ${need.toFixed(1)} GB.`, true, 'warning');
+        return false;
+    }
+
     async function killScript(ns, baseScriptName, runningScripts = null, processInfo = null) {
         processInfo = processInfo || findScriptHelper(baseScriptName, runningScripts || (await getRunningScripts(ns)))
         if (processInfo) {

@@ -5,10 +5,42 @@ export const researchParents = {
  'uPgrade: Capacity.II':'uPgrade: Capacity.I','uPgrade: Dashboard':'uPgrade: Fulcrum',
 };
 export const extraResearch = ['Automatic Drug Administration','Go-Juice','CPH4 Injections','HRBuddy-Recruitment','HRBuddy-Training'];
-export function productInvestment(cash,reserve,budget=Infinity) {
+// Default 4 h product lifetime when no finished product duration is recorded.
+export const defaultProductLifetimeSeconds=4*3600;
+export function productLifetimeSeconds(history){
+ const entries=history&&typeof history==='object'?Object.values(history):[],durations=[];
+ for(const entry of entries){
+  if(!entry||typeof entry!=='object')continue;
+  const recorded=Number(entry.developmentMs);
+  if(Number.isFinite(recorded)&&recorded>0){durations.push(recorded);continue;}
+  const finished=Number(entry.finishedAt),started=Number(entry.startedAt);
+  if(Number.isFinite(finished)&&Number.isFinite(started)&&finished>started)durations.push(finished-started);
+ }
+ if(durations.length)return Math.max(600,durations.reduce((a,b)=>a+b,0)/durations.length/1000);
+ const starts=entries.map(entry=>Number(entry?.startedAt)).filter(value=>Number.isFinite(value)&&value>0).sort((a,b)=>a-b);
+ const gaps=starts.slice(1).map((value,index)=>value-starts[index]).filter(value=>value>0);
+ if(gaps.length)return Math.max(600,gaps.reduce((a,b)=>a+b,0)/gaps.length/1000);
+ return defaultProductLifetimeSeconds;
+}
+export function expectedProductRevenue({divisionRevenue=0,cycleSeconds=10,products=1,history=null}={}){
+ const revenue=Number(divisionRevenue),cycle=Number(cycleSeconds),count=Number(products);
+ if(!Number.isFinite(revenue)||revenue<0||!Number.isFinite(cycle)||cycle<=0)return 0;
+ return revenue/cycle/Math.max(1,Number.isFinite(count)?Math.floor(count):1)*productLifetimeSeconds(history);
+}
+export function productInvestment(cash,reserve,budget=Infinity,revenue=Infinity) {
  if(!Number.isFinite(cash)||!Number.isFinite(reserve)||cash<0||reserve<0||!(Number.isFinite(budget)||budget===Infinity)||budget<0)return 0;
+ if(!(revenue===Infinity||Number.isFinite(revenue)&&revenue>=0))return 0;
  const free=Math.max(0,cash-reserve);
- return free>20e6?Math.min(Math.max(0,budget)*.25,Math.max(10e6,free*0.005)):0;
+ if(!(free>20e6))return 0;
+ const ceiling=Math.min(Math.max(0,budget)*.25,free/2);
+ if(revenue===Infinity)return Math.min(Math.max(0,budget)*.25,Math.max(10e6,free*0.005));
+ if(!(ceiling>0))return 0;
+ const floor=10e6,marginal=i=>revenue*0.002*(1+Math.pow(i,.1)/100)*Math.pow(i,-.9);
+ if(marginal(floor)<=2)return Math.min(ceiling,floor);
+ if(marginal(ceiling)>=2)return Math.min(ceiling,Math.max(floor,ceiling));
+ let low=floor,high=ceiling;
+ for(let n=0;n<80;n++){const mid=Math.sqrt(low*high);if(marginal(mid)>2)low=mid;else high=mid;}
+ return Math.min(ceiling,Math.max(floor,high));
 }
 /** The offer must beat 300 s of profit and min($1b, current funds, floored at $100m). A fixed $1b floor blocked every
  *  round-1 offer in BN6 (valuation x0.2): $632m against $627m of funds on 2026-11-29, with the corp losing money. */
@@ -106,8 +138,10 @@ export function shareSale(info,wallet,playerReserve,minOwnership=0.5,targetCash=
 export function growthShareIssue(info,{minOwnership=0.05,growth=true}={}){
  if(!growth||!info?.public||!(Number(info.issueNewSharesCooldown)<=0)||![info.totalShares,info.numShares,minOwnership].every(Number.isFinite)||!(info.totalShares>0)||!(minOwnership>0&&minOwnership<1))return 0;
  const units=n=>Math.floor(n/10e6)*10e6;
- const max=units(Math.round(info.totalShares*.2)),floor=units(info.numShares/minOwnership-info.totalShares);
- return Math.max(0,Math.min(max,floor));
+ const maxUnits=Math.floor(units(Math.round(info.totalShares*.2))/10e6);
+ let low=0,high=Math.max(0,maxUnits);
+ while(low<high){const mid=Math.ceil((low+high)/2);if(info.numShares/(info.totalShares+mid*10e6)>=minOwnership)low=mid;else high=mid-1;}
+ return low*10e6;
 }
 export function shareBuyback(info,wallet,playerReserve,minOwnership=0.5) {
  if(![wallet,playerReserve,minOwnership,info.numShares,info.totalShares,info.issuedShares].every(Number.isFinite)||wallet<0||playerReserve<0||!(minOwnership>0&&minOwnership<=1)||!(info.totalShares>0)||!info.public||!(info.sharePrice>0)||!Number.isFinite(info.sharePrice)||!(info.issuedShares>0)||info.numShares/info.totalShares>=minOwnership+0.15)return 0;

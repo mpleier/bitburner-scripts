@@ -245,9 +245,11 @@ test('unaffordable Export waits without repeatedly attempting illegal routes', a
 });
 
 test('a division-wide product is created once despite six active cities', async () => {
-  const { calls } = await cycle();
+  const { calls } = await cycle({divisionProfit: 1e9});
   assert.equal(calls.products.length, 1);
-  assert.equal(calls.products[0].cost, 29.95e9);
+  // lastCycleRevenue 1e9 / 10 s / 1 product * 14,400 s default lifetime = 1.44e12;
+  // marginal R*0.002*M(I)*I^-0.9=2 gives 16,759,824,779.58 per side, cost 33,519,649,559.17.
+  assert.equal(calls.products[0].cost, 33519649559.169586);
   assert.ok(!calls.logs.some(line => /duplicate product/.test(line)));
 });
 

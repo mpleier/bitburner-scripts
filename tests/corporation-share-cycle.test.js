@@ -22,7 +22,8 @@ test('buybacks restore ownership from spare cash, bounded per pass', () => {
 
 test('the manager issues for growth and no longer blocks buybacks under development speed', () => {
  const s=readFileSync(new URL('../corporation-manager.js',import.meta.url),'utf8');
- assert.match(s,/growthShareIssue\(info,\{minOwnership:Number\(options\['issue-min-ownership'\]\)/);
+ assert.match(s,/const issueMinOwnership=Math\.max\(Number\(options\['issue-min-ownership'\]\),minOwnership\);/);
+ assert.match(s,/growthShareIssue\(info,\{minOwnership:issueMinOwnership,growth:/);
  assert.match(s,/c\.issueNewShares\(growthIssue\)/);
  assert.doesNotMatch(s,/const buyback = options\['development-speed'\]/);
 });

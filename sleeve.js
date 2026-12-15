@@ -14,6 +14,7 @@ import {achievementActionAllowed} from './achievement-policy.js';
 import { augmentationCashReserve,claimSpending } from './spending-policy.js';
 import { chooseSleeveCrime } from './automation-policy.js';
 import { isScriptPaused } from './automation-control.js';
+import { charismaAssistGoalFile, planSleeveCharismaAssist } from './sleeve-charisma-assist-policy.js';
 import { factionWorkScores,bestFactionWork,sleeveFactionRepScore, sleeveReputationReservations,sleeveReputationTask, sleeveStartupPlan, bestSleeveCrime, sleeveCrimeChance, sleeveRepAssignments, purchaseSleeveAugBatch, sleeveTaskMatches, sleeveReserves, sleeveControlAllowed, sleeveOptionsError, sleeveAugSpendingBudget, sleeveBladeburnerTasks, sleeveBladeburnerSupport, sleeveRecoveryPerSecond } from './sleeve-policy.js';
 import { log, getConfiguration, instanceCount, disableLogs, getActiveSourceFiles, getNsDataThroughFile, formatMoney, formatDuration, tryGetBitNodeMultipliers } from './helpers.js'
 
@@ -52,6 +53,8 @@ const argsSchema = [
     ['disable-bladeburner', false], // Disable all sleeve Bladeburner assignments.
     ['enable-bladeburner-contracts', false], // Opt in to contracts; the player probability does not describe sleeve safety.
     ['disable-auto-reputation', false], // Disable additional sleeves working for distinct useful factions/companies.
+    ['disable-charisma-assist', false], // Disable assigning spare sleeves to Leadership for the darknet labyrinth charisma goal.
+    ['no-charisma-assist', false], // Alias for --disable-charisma-assist.
     ['failed-bladeburner-contract-cooldown', 30 * 60 * 1000], // Default 30 minutes: time to wait after failing a bladeburner contract before we try again
 ];
 
@@ -78,6 +81,7 @@ let reputationTargets = [], reputationAssignments = {}, nextRepRefresh = 0;
 let bladeburnerSupportSleeves = new Set();
 let adaptiveBladeburnerTasks={},bladeburnerDevelopmentPlan=null,combatGymQuotes=[],combatGymProgress={},combatGymAt=0,combatGymKey=null;
 let karmaRecoveryWorker=null;
+let charismaAssist=null;
 let startupPlan={stage:'normal',assignments:{},workers:[]};
 let sleeveXpObservation=null,sleeveReputationObservation=null;
 const recoveryForecastCache=new Map(),recoverySearches=new Map(),recoveryPlanningState={cursor:0};
@@ -102,6 +106,7 @@ export async function main(ns) {
     task = [], lastStatusUpdateTime = [], lastPurchaseTime = [], lastPurchaseStatusUpdate = [], availableAugs = [],
         cacheExpiry = [], shockChance = [], lastRerollTime = [], bladeburnerCooldown = [], lastSleeveHp = [], lastSleeveShock = [];
     workByFaction = {}, cachedCrimeStats = {};sleeveXpObservation=null;sleeveReputationObservation=null;
+    charismaAssist = null;
     reputationTargets = [], reputationAssignments = {}, nextRepRefresh = 0;
     bladeburnerSupportSleeves = new Set();
     startupPlan={stage:'normal',assignments:{},workers:[]};
@@ -458,6 +463,23 @@ async function mainLoop(ns) {
             }
         } catch { /* Missing or stale development evidence keeps recovery authoritative. */ }
     }
+    const charismaProtected=[...new Set([
+        ...(Array.isArray(repContext.reservedSleeves)?repContext.reservedSleeves:[]),
+        ...Object.keys(startupPlan.assignments||{}).map(Number),
+        ...Object.keys(adaptiveBladeburnerTasks||{}).map(Number),
+        ...(bladeburnerDevelopmentPlan?.investmentWorkers||[]),
+        ...(bladeburnerSupportSleeves||[]),
+        ...(followPlayerSleeve>=0?[followPlayerSleeve]:[]),
+    ].filter(Number.isInteger))];
+    const gangKarmaPending=!playerInGang&&!options['disable-gang-homicide-priority']&&(2 in ownedSourceFiles)&&ns.heart.break()>-54000;
+    let charismaGoal=null;
+    try{const raw=ns.read(charismaAssistGoalFile);if(raw)charismaGoal=JSON.parse(raw);}catch{}
+    charismaAssist=planSleeveCharismaAssist({
+        goal:charismaGoal,reset,now:Date.now(),player:playerInfo,
+        charismaLevelMultiplier:Number.isFinite(Number(combatLevelMultipliers.charisma))?Number(combatLevelMultipliers.charisma):1,
+        sleeves:sleeveInfo,actualTasks,protectedSleeves:charismaProtected,reputationAssignments,
+        gangKarmaPending,worldDaemonPriority,money:playerInfo.money,reserve,options,
+    });
 
 
     // Quote every healthy sleeve before committing any shared augmentation cash.
@@ -576,6 +598,22 @@ async function pickSleeveTask(ns, playerInfo, playerWorkInfo, i, sleeve, canTrai
 
     // A planned WD milestone must outrank optional generic conditioning.
     if(worldDaemonPriority&&reputationAssignments[i]?.priority===0)return sleeveReputationTask(reputationAssignments[i],i);
+    // Spare sleeves raise the player's charisma for the active darknet labyrinth goal.
+    if (typeof charismaAssist !== 'undefined' && charismaAssist?.assignments?.[i]) {
+        const assist = charismaAssist.assignments[i], assistCourse = assist.course;
+        const university = assistCourse.location, classType = ns.enums?.UniversityClassType?.leadership ?? 'Leadership';
+        if (sleeve.city !== assistCourse.city) {
+            log(ns, `Moving Sleeve ${i} from ${sleeve.city} to ${assistCourse.city} so that they can study Leadership for the labyrinth charisma goal.`);
+            const traveled = await getNsDataThroughFile(ns, `(${sleeveControlAllowed.toString()})(ns,ns.args[3],"sleeve.js")&&(${achievementActionAllowed.toString()})(ns,"sleeve")&&ns.getPlayer().money>=200000+Math.max(0,Number(ns.read("reserve.txt"))||0,Number(ns.args[2])||0) ? ns.sleeve.travel(ns.args[0],ns.args[1]) : false`, null, [i,assistCourse.city,trainingReserve,ns.pid]);
+            if (!traveled) return await crimeTask(ns,'Mug',i,sleeve,'charisma assist travel is unaffordable');
+        }
+        return [
+            `study charisma (${university}) for labyrinth target ${assist.target}`,
+            `ns.sleeve.setToUniversityCourse(ns.args[0], ns.args[1], ns.args[2])`,
+            [i, university, classType],
+            `studying Leadership at ${university} to raise the player's charisma toward ${assist.target} for the labyrinth`
+        ];
+    }
     // Train if our sleeve's physical stats aren't where we want them
     if (canTrain) {
         const univClasses = {

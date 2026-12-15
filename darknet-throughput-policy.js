@@ -44,16 +44,71 @@ export function stasisLinkedDetails(details, host, stasisLinked = []) {
  if (!details || !Array.isArray(stasisLinked) || !stasisLinked.includes(host)) return details;
  return {...details, hasStasisLink: true};
 }
-/** Keep rotation within each priority class; native sessions deploy immediately.
- *  Locked targets with shorter passwords crack faster, so order them first while
- *  preserving rotation for unknown/equal lengths. */
+/** Native reward scaling per difficulty (src/DarkNet/effects/effects.ts handleSuccessfulAuth:
+ *  cache chance 0.1*1.05^d; calculatePasswordAttemptChaGain: 2.5+1.07^d; cacheFiles.ts getMoneyReward:
+ *  1.2^d * 1e7, normalized to 100 value units per 1e7; DarknetServerOptions.ts getMaxRam: 16*2^floor(d/6),
+ *  normalized to 16 GB). */
+export function darknetTargetValue(info) {
+ const d=Number.isFinite(info?.difficulty)&&info.difficulty>0?info.difficulty:0;
+ const cacheChance=Math.min(1,0.1*1.05**d);
+ const xp=2.5+1.07**d;
+ const cacheMoney=100*1.2**d;
+ const ramUnits=2**Math.floor(d/6);
+ // Known-host rewards plus one frontier unit for the unknown neighbours cracking it exposes.
+ return xp+cacheChance*cacheMoney+ramUnits+1;
+}
+const targetAlphabet=format=>format==='numeric'?10:format==='alphabetic'?52:format==='alphanumeric'?62:format==='ASCII'?95:95;
+/** Expected guesses from the solvers' known behaviour: derived/dictionary models take 1-few, while
+ *  feedback models need an alphabet sweep or positional/range search (see darknet-solvers.js,
+ *  darknet-feedback.js and darknet-advanced.js). */
+export function darknetTargetGuesses(info) {
+ const model=String(info?.modelId??''),format=String(info?.passwordFormat??''),alphabet=targetAlphabet(format);
+ const rawLength=Number(info?.passwordLength),length=Number.isFinite(rawLength)&&rawLength>=0?rawLength:null;
+ switch(model){
+  case 'ZeroLogon':case 'DeskMemo_3.1':case 'CloudBlare(tm)':case 'Pr0verFl0':case '110100100':
+  case 'OrdoXenos':case 'PrimeTime 2':case 'MathML':case 'OctantVoxel':return 1;
+  case 'BellaCuore':return String(info?.data??'').includes(',')?Math.min(64,Math.ceil(Math.max(1,length??6)*Math.log2(10))+1):1;
+  case 'FreshInstall_1.0':case 'Laika4':return 2.5;
+  case 'EuroZone Free':return 14; // 27 countries: (27+1)/2
+  case 'TopPass':return 47; // 93 common passwords: (93+1)/2
+  case 'PHP 5.4':{
+   if(length!==null&&length>0&&length<=5){let permutations=1;for(let i=2;i<=length;i++)permutations*=i;return Math.max(1,permutations/2);}
+   return Math.min(64,(length??6)+2); // RMS solver: baseline, one probe per digit, confirmation
+  }
+  case 'Yesn_t':return Math.min(96,alphabet+1);
+  case 'DeepGreen':{const n=length??4;return Math.min(128,alphabet+Math.ceil(Math.max(1,n)*Math.log2(Math.max(2,n)))+1);}
+  case 'TimingAttack':case 'RateMyPix.Auth':return Math.max(2,Math.min(256,(length??4)*alphabet/2));
+  case 'AccountsManager_4.2':return Math.min(64,Math.max(1,Math.ceil(Math.min(15,length??4)*Math.log2(10))+1));
+  case 'BigMo%od':return 13; // 11 coprime divisors plus confirmation
+  case 'Factori-Os':return 110; // ~100 small primes plus power probes and confirmation
+  case 'KingOfTheHill':{const n=Math.max(1,length??4);return n<=1?12:Math.min(400,180+Math.ceil(6*Math.log2(10)*n));}
+  case 'OpenWebAccessPoint':return 8;
+  case '(The Labyrinth)':return 128;
+ }
+ if(length===null||length===0)return 1;
+ const n=Math.min(length,6);
+ return Math.min(1e6,Math.max(1,alphabet**n/2));
+}
+/** Authentication time is proportional to 5*requiredCharisma+(difficulty+1)*100 because the
+ *  player/thread factors in calculateAuthenticationTime are common to every target in one call. */
+export function darknetAuthCostFactor(info) {
+ const difficulty=Number.isFinite(info?.difficulty)&&info.difficulty>0?info.difficulty:0;
+ const required=Number.isFinite(info?.requiredCharismaSkill)&&info.requiredCharismaSkill>0?info.requiredCharismaSkill:0;
+ return Math.max(100,5*required+(difficulty+1)*100);
+}
+/** Keep rotation within each priority class; native sessions deploy immediately. Locked targets rank by
+ *  expected value / expected cost so cheap derived/dictionary hosts come before expensive feedback models
+ *  on low-value hosts; ties preserve rotation, shorter passwords and then host name deterministically. */
 export function prioritizeDarknetTargets(hosts, turn, details) {
  const rows=rotatedTargets(hosts,turn).map((host,index)=>{
-  try{const info=details(host);return {host,index,ready:info?.hasSession===true,length:Number.isFinite(info?.passwordLength)?info.passwordLength:Infinity};}
-  catch{return {host,index,ready:false,length:Infinity};}
+  try{
+   const info=details(host);
+   const score=darknetTargetValue(info)/(darknetTargetGuesses(info)*darknetAuthCostFactor(info));
+   return {host,index,ready:info?.hasSession===true,length:Number.isFinite(info?.passwordLength)?info.passwordLength:Infinity,score:Number.isFinite(score)?score:0};
+  }catch{return {host,index,ready:false,length:Infinity,score:0};}
  });
  const ready=rows.filter(r=>r.ready);
- const locked=rows.filter(r=>!r.ready).sort((a,b)=>a.length-b.length||a.index-b.index);
+ const locked=rows.filter(r=>!r.ready).sort((a,b)=>b.score-a.score||a.length-b.length||a.index-b.index||a.host.localeCompare(b.host));
  return ready.concat(locked).map(r=>r.host);
 }
 export const darknetDeploymentFile='tasks/dnet-deployment.json';

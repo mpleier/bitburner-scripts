@@ -31,15 +31,66 @@ export function observeLabyrinth(state,report,radar=null){
  // Always retain the direct report even when radar and report disagree.
  state.labMap[k]=mask;
 }
+// Game lab table (src/DarkNet/effects/labyrinth.ts labData): nominal maze sizes and offset labs.
+const labSpecs={
+ th3_l4byr1nth:{width:20,height:14,offset:false}, cru3l_l4byr1nth:{width:30,height:20,offset:false},
+ m3rc1l3ss_l4byr1nth:{width:40,height:26,offset:false}, ub3r_l4byr1nth:{width:60,height:40,offset:true},
+ et3rn4l_l4byr1nth:{width:60,height:40,offset:true}, end13ss_l4byr1nth:{width:60,height:40,offset:true},
+ f1n4l_l4byr1nth:{width:60,height:40,offset:true}, b0nus_l4byr1nth:{width:60,height:40,offset:true}
+};
+/** generateMaze stitches four sub-mazes; each half is padded to odd size, so the actual array size can differ
+ *  from the nominal labData width/height. */
+function mazeSize(width,height){
+ const sw=Math.ceil(width/2),sh=Math.ceil(height/2),subW=sw%2?sw:sw+1,subH=sh%2?sh:sh+1;
+ return [2*subW-1,2*subH-1];
+}
+/** Geometry for the native labyrinth host: real maze dimensions plus whether start/end are offset. */
+export function labyrinthMoveOptions(host,{threadLevel=0}={}){
+ const spec=labSpecs[host];if(!spec)return {};
+ const bonus=Math.min(Math.max(0,Number.isFinite(threadLevel)?threadLevel:0)*4,900);
+ const [width,height]=mazeSize(spec.width+bonus,spec.height+bonus);
+ return {offsetStartAndEnd:spec.offset,width,height,threadLevel:Number.isFinite(threadLevel)?threadLevel:0};
+}
+/** Plausible exit band for an offset labyrinth. getRandomOffset picks floor(random*maxOffset)*2 per axis,
+ *  maxOffset=min(3+TheThread/3, labyrinth.length/4), so offsets span 0..2*ceil(maxOffset)-2. The same rule
+ *  is used to keep the band bounded when only the offset flag is known. */
+export function labyrinthExitBand({offsetStartAndEnd=false,width,height,threadLevel=0,maxOffset}={}){
+ if(!offsetStartAndEnd)return null;
+ const w=Number.isFinite(width)&&width>0?width:61,h=Number.isFinite(height)&&height>0?height:41;
+ const cap=Number.isFinite(maxOffset)&&maxOffset>=0?maxOffset:Math.min(3+(Number.isFinite(threadLevel)?threadLevel:0)/3,h/4);
+ const span=Math.max(0,2*Math.ceil(cap)-2),maxX=w-2,maxY=h-2;
+ return {minX:maxX-span,maxX,minY:maxY-span,maxY};
+}
 /** Shortest known route to the visible endpoint; otherwise the frontier minimising route length minus goalWeight x
- *  (x+y)/2. The exit is always near the bottom-right (src/DarkNet/effects/labyrinth.ts getLabMaze: width-2, height-2,
- *  less a 0-4 offset), so this is an A*-style exploration toward it. The nearest frontier explored outward like a
- *  breadth-first search: on simulated game mazes (60 each) goal weight 2 cut moves 40.7->24.4 (20x14),
- *  166->94 (40x26) and 427->207 (60x40); weights 1 and 4 did worse or no better. Unmapped rooms still come before
- *  mapped-but-unvisited ones. */
-export function nextLabyrinthMove(state,coords,{goalWeight=2}={}){
+ *  (x+y)/2. Non-offset labs always exit at bottom-right (width-2, height-2), so this is an A*-style exploration
+ *  toward it. Offset labs (src/DarkNet/effects/labyrinth.ts getRandomOffset: min(3+TheThread/3,len/4)*2 per axis)
+ *  move the exit up-left within a band, so weight frontier cells toward that band instead of hard-biasing the corner.
+ *  The nearest frontier explored outward like a breadth-first search: on simulated game mazes (60 each) goal weight 2
+ *  cut moves 40.7->24.4 (20x14), 166->94 (40x26) and 427->207 (60x40); weights 1 and 4 did worse or no better.
+ *  Unmapped rooms still come before mapped-but-unvisited ones. */
+export function nextLabyrinthMove(state,coords,options={}){
+ const {goalWeight=2,...flags}=options;
+ const providedOffset=flags.offsetStartAndEnd??flags.offset??state.labOffsetStartAndEnd??state.offsetStartAndEnd??state.labOffset;
+ let offsetStartAndEnd=providedOffset;
+ if(offsetStartAndEnd===undefined){
+  if(typeof state.labEntrance==='string'&&validKey(state.labEntrance)){
+   const [ex,ey]=state.labEntrance.split(',').map(Number);offsetStartAndEnd=ex!==1||ey!==1;
+  }else if(Object.keys(state.labMap||{}).length===1&&(coords[0]!==1||coords[1]!==1))offsetStartAndEnd=true;
+ }
+ if(offsetStartAndEnd===true&&state.labOffsetStartAndEnd===undefined)state.labOffsetStartAndEnd=true;
+ const width=flags.width??flags.mazeWidth??state.labWidth??state.mazeWidth;
+ const height=flags.height??flags.mazeHeight??state.labHeight??state.mazeHeight;
+ const threadLevel=flags.threadLevel??state.labThreadLevel??0;
+ const maxOffset=flags.maxOffset??state.labMaxOffset;
+ const band=labyrinthExitBand({offsetStartAndEnd:offsetStartAndEnd===true,width,height,threadLevel,maxOffset});
  const start=key(...coords),queue=[{k:start,first:null,d:0}],seen=new Set([start]);let frontier=null,unknown=null;
- const score=row=>{const [x,y]=row.k.split(',').map(Number);return row.d-goalWeight*(x+y)/2;};
+ const score=row=>{
+  const [x,y]=row.k.split(',').map(Number);
+  if(!band)return row.d-goalWeight*(x+y)/2;
+  const dx=x<band.minX?band.minX-x:x>band.maxX?x-band.maxX:0,dy=y<band.minY?band.minY-y:y>band.maxY?y-band.maxY:0;
+  const corner=(Math.abs(x-band.maxX)+Math.abs(y-band.maxY))/2;
+  return row.d+goalWeight*((dx+dy)/2+corner/8);
+ };
  for(let i=0;i<queue.length&&i<8192;i++){
   const row=queue[i];if(row.first&&row.k===state.labEnd)return row.first;
   if(row.first&&!Object.hasOwn(state.labMap,row.k)){const s=score(row);if(!unknown||s<unknown.s)unknown={first:row.first,s};continue;}

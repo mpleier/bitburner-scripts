@@ -1,6 +1,6 @@
 // Additional solvers for the game's password puzzles. All work is bounded per pass.
 import {feedbackTurnBudget} from './darknet-feedback.js';
-import {observeLabyrinth,nextLabyrinthMove} from './darknet-labyrinth-policy.js';
+import {observeLabyrinth,nextLabyrinthMove,labyrinthMoveOptions} from './darknet-labyrinth-policy.js';
 const factorPrimes = [2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53,59,61,67,71,73,79,83,89,97,
   1069,1409,1471,1567,1597,1601,1697,1747,1801,1889,1979,1999,2063,2207,2371,2503,2539,2693,2741,
   2753,2801,2819,2837,2909,2939,3169,3389,3571,3761,3881,4217,4289,4547,4729,4789,4877,4943,4951,
@@ -24,7 +24,7 @@ export function packetCandidates(text, length, hostname = '') {
 
 export async function solveAdvancedPassword(details, probe, readLogs, state, readLabReport,readLabRadar, probeMany = null) {
   const length = details.passwordLength;
-  if (details.modelId === '(The Labyrinth)') return solveLabyrinth(probe, state, readLabReport,readLabRadar,feedbackTurnBudget(details));
+  if (details.modelId === '(The Labyrinth)') return solveLabyrinth(probe, state, readLabReport,readLabRadar,feedbackTurnBudget(details),labyrinthMoveOptions(details.hostname));
   for (let tries = 0; tries < feedbackTurnBudget(details); tries++) {
     if (details.modelId === 'PHP 5.4') {
       if (length < 5 || length > 32) return { success: false, reason: 'unsupported RMS length' };
@@ -201,7 +201,7 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
 
 const directions = [{ name: 'north', dx: 0, dy: -2 }, { name: 'east', dx: 2, dy: 0 },
   { name: 'south', dx: 0, dy: 2 }, { name: 'west', dx: -2, dy: 0 }];
-export async function solveLabyrinth(probe, state, readReport,readRadar=null, turnBudget=64) {
+export async function solveLabyrinth(probe, state, readReport,readRadar=null, turnBudget=64, moveOptions={}) {
   if (!readReport) return { success: false, reason: 'waiting for an adjacent Dark Net scout' };
   state.labVisited ??= new Set(); state.labPath ??= [];
   for (let moves = 0; moves < feedbackTurnBudget({probeBudget:turnBudget}); moves++) {
@@ -218,7 +218,7 @@ export async function solveLabyrinth(probe, state, readReport,readRadar=null, tu
     if(readRadar&&(state.labReports||0)%8===0)try{radar=await readRadar();}catch{/* Radar is optional. */}
     state.labReports=(state.labReports||0)+1;
     observeLabyrinth(state,report,radar);
-    let next = directions.find(direction=>direction.name===nextLabyrinthMove(state,[x,y]));
+    let next = directions.find(direction=>direction.name===nextLabyrinthMove(state,[x,y],moveOptions));
     if (!next && state.labPath.length > 1) {
       const [px, py] = state.labPath[state.labPath.length - 2].split(',').map(Number);
       next = directions.find(direction => x + direction.dx === px && y + direction.dy === py && report[direction.name] === true);

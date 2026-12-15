@@ -1,5 +1,5 @@
 import {navigatorReportFile,mazeCheckpointFile,mazeMovementReport,mazeResizePlan} from './darknet-navigator-policy.js';
-import {restoreLabyrinthProgress,packLabyrinthProgress,observeLabyrinth,nextLabyrinthMove,labyrinthRadarDue,recordLabyrinthEdge,labyrinthRouteDistance,mazeRecoveryTransition} from './darknet-labyrinth-policy.js';
+import {restoreLabyrinthProgress,packLabyrinthProgress,observeLabyrinth,nextLabyrinthMove,labyrinthRadarDue,recordLabyrinthEdge,labyrinthRouteDistance,mazeRecoveryTransition,labyrinthMoveOptions} from './darknet-labyrinth-policy.js';
 import {readMazeLease} from './darknet-development-policy.js';
 /** Labyrinth position is tracked per calling script PID (DarknetState.labLocations[pid]): a fresh
  *  darknet-auth.js worker starts at a random entrance on every call, so a move made by a worker
@@ -38,7 +38,7 @@ export async function main(ns){
  const lastResize=Number(ns.args[2])||Date.now();let nextResizeCheck=lastResize+120000;
  let moveSerial=0;
  let moveFailures=0;
- const reportFile=navigatorReportFile(self,target),checkpoint=mazeCheckpointFile(target),threads=ns.getRunningScript()?.threads||1;
+ const reportFile=navigatorReportFile(self,target),checkpoint=mazeCheckpointFile(target),threads=ns.getRunningScript()?.threads||1,moveOptions=labyrinthMoveOptions(target);
  let state={},report=null,owned=false,lastPublish=0,lastSaved='',progressAt=0,moves=0,batchMoves=0,batchAt=Date.now(),lastDuration=10000,lastRadar=-Infinity,radarMoves=-Infinity,lastCheckpointAt=0,savedMoves=0,savedEnd=null,phase='waiting',inFlight=false,expectedMs=0,firstPosition=true,recovery={noRoute:0,loop:0};
  const timing={startedAt:Date.now(),coordinationMs:0,actions:{position:{count:0,ms:0},radar:{count:0,ms:0},move:{count:0,ms:0}},radarCells:0};
  let coordinationDepth=0; let lastError='',stalls=0;
@@ -135,7 +135,7 @@ export async function main(ns){
    if(JSON.stringify([state.labMap,[...(state.labVisited||[])],state.labEnd])!==before){progressAt=Date.now();state.labRecentEdges=[];}
    if(JSON.stringify([state.labMap,state.labEnd])!==geometryBefore)recovery=mazeRecoveryTransition(recovery,'progress');
    await persist();
-   let direction=nextLabyrinthMove(state,report.coords);
+   let direction=nextLabyrinthMove(state,report.coords,moveOptions);
    if(!direction){
     recovery=mazeRecoveryTransition(recovery,'no-route');if(recovery.stop){phase='stalled';await publish(true);break;}
     state.labVisited=new Set([report.coords.join(',')]);state.labEnd=null;lastRadar=-Infinity;radarMoves=-Infinity;await persist(true);continue;

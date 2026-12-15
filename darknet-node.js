@@ -18,6 +18,10 @@ export function createDarknetProgressReporter(publish, now=()=>Date.now()) {
     try { await publish(true);last=now();return true; } catch { return false; }
   };
 }
+/** Keep the cache watcher when loot already has its threads or when a phishing thread still fits beside it. */
+export function cacheWatcherFits({lootRam,freeRam,watcherRam=0,lootRunning=false}){
+ return !(lootRam>0)||!!lootRunning||freeRam-watcherRam>=lootRam;
+}
 export async function main(ns) {
   const credentials = createDarknetCredentials(ns);
   const candidateFile = "darknet-candidates.txt";
@@ -429,13 +433,27 @@ export async function main(ns) {
       if (!stasisStarted && ns.ls(self, ".cache").length > 0 && ns.fileExists(cacheFile, self)
           && !procRunning(cacheFile)) {
         const ram = ns.getScriptRam(cacheFile, self);
-        if (ram > 0 && freeRam() >= ram) cacheStarted = ns.exec(cacheFile, self, 1) > 0;
-        else if (ram > 0) {
-          // A cache is a finite reward; make phishing yield its RAM rather than leaving the
-          // cache blocked behind loot until the next survey.
-          if (!await yieldDarknetLoot(ns, ram, 'cache')) note(`${self}:cache`, `${self}: cache file waiting; needs ${fmtRam(ram)} free RAM, ${fmtRam(freeRam())} available.`);
-        } else note(`${self}:cache`, `${self}: cache file waiting; cache script RAM unavailable.`);
-        if (cacheStarted) await clearLootYield(ns, 'cache');
+        if (!(ram > 0)) note(`${self}:cache`, `${self}: cache file waiting; cache script RAM unavailable.`);
+        else {
+          if (freeRam() < ram) {
+            // openCache only works on the current server, so free RAM locally: stop the
+            // watcher first, then phishing, just long enough to open the pending cache.
+            for (const name of [watcherFile, lootFile]) {
+              if (freeRam() >= ram) break;
+              for (const p of ns.ps(self).filter(p => p.filename === name)) {
+                try { ns.kill(p.pid); } catch { }
+                if (freeRam() >= ram) break;
+              }
+            }
+          }
+          if (freeRam() >= ram) cacheStarted = ns.exec(cacheFile, self, 1) > 0;
+          else {
+            // A cache is a finite reward; make phishing yield its RAM rather than leaving the
+            // cache blocked behind loot until the next survey.
+            if (!await yieldDarknetLoot(ns, ram, 'cache')) note(`${self}:cache`, `${self}: cache file waiting; needs ${fmtRam(ram)} free RAM, ${fmtRam(freeRam())} available.`);
+          }
+          if (cacheStarted) await clearLootYield(ns, 'cache');
+        }
       }
       // A completed labyrinth can leave its cache on a directly connected server. The
       // navigator may already have exited, so let an adjacent scout open it from here.
@@ -473,7 +491,7 @@ export async function main(ns) {
       // one-shot above still cover caches, so the watcher is the thing to drop when RAM is short.
       if (!stasisStarted && typeof ns.getScriptRam === 'function') {
         const watcherRam = ns.getScriptRam(watcherFile, self), lootRam = ns.getScriptRam(lootFile, self);
-        const roomForLoot = ram => !(lootRam > 0) || freeRam() - ram >= lootRam && !procRunning(lootFile);
+        const roomForLoot = ram => cacheWatcherFits({lootRam, freeRam: freeRam(), watcherRam: ram, lootRunning: procRunning(lootFile)});
         if (procRunning(watcherFile) && !roomForLoot(0)) ns.kill(watcherFile, self);
         if (!procRunning(watcherFile) && ns.fileExists(watcherFile, self) && watcherRam > 0 && freeRam() >= watcherRam && roomForLoot(watcherRam)) ns.exec(watcherFile, self, 1);
       }

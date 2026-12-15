@@ -1,5 +1,5 @@
 import {coordinateCharismaGoal,charismaTrainingFile} from './darknet-charisma-policy.js';
-import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery} from './darknet-ram-policy.js';
+import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery,orderRamRecoveryTargets,chooseRamRecoverySource} from './darknet-ram-policy.js';
 import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT,portOps,launchpadResultFile,darknetLaunchpadAction} from './darknet-throughput-policy.js';
 import {createDarknetCredentials} from './darknet-credentials.js';
 import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords} from './darknet-crack-policy.js';
@@ -7,7 +7,7 @@ import {statedPasswordFromLogs} from './darknet-feedback.js';
 import {refreshDarknetScouts,prepareDarknetRollout} from './darknet-rollout.js';
 import {cacheContextFile,rewardSummaryFile,darknetRewardProductivity} from './darknet-reward-policy.js';
 import {coordinateDarknetAnchors} from './darknet-anchor-policy.js';
-import {coordinateDarknetDevelopment} from './darknet-development-policy.js';
+import {coordinateDarknetDevelopment,mazeLeaseIdentity} from './darknet-development-policy.js';
 import {darknetObservationFile,darknetCapabilityContext} from './darknet-observation-policy.js';
 import {beginDarknetRefresh,darknetRefreshEvidence} from './darknet-refresh-policy.js';
 import {darknetContractDisposition} from './darknet-contract-policy.js';
@@ -442,6 +442,7 @@ export async function main(ns) {
           if (ns.ls(host, '.cache').length && ns.dnet.getServerDetails(host).modelId === '(The Labyrinth)') targets.add(host);
         } catch { }
       }
+      const blockedRecovery=[];
       for (const host of targets) {
         takeAttempt=createAttemptBudget();
         try {
@@ -483,7 +484,7 @@ export async function main(ns) {
           // fails with NoBlockRAM once there is nothing left to free.
           if(details.blockedRam>0){
             const reset=ns.getResetInfo(),scope=[reset.lastNodeReset,reset.lastAugReset,host,ramRecoveryModel,details.modelId];
-            await scheduleRamRecovery(ns,host,{...details,hasSession:true},scope,'root',()=>{},passwords.get(host));
+            blockedRecovery.push({host,details,scope});
           }
 
           if (ns.fileExists(nodeFile, "home")) {
@@ -560,6 +561,21 @@ export async function main(ns) {
           }
         } catch (error) {
           ns.print(`${host}: skipped after a server/network error: ${String(error)}`);
+        }
+      }
+      if(blockedRecovery.length){
+        const leases=[];try{const saved=JSON.parse(ns.read('tasks/dnet-maze-leases.json'));if(Array.isArray(saved?.leases))leases.push(...saved.leases);}catch{}
+        let homeProbe=[];try{homeProbe=ns.dnet.probe();}catch{}
+        const selfHost=ns.getHostname();
+        for(const row of orderRamRecoveryTargets(blockedRecovery)){
+          try{
+            if(homeProbe.includes(row.host)){
+              await scheduleRamRecovery(ns,row.host,{...row.details,hasSession:true},row.scope,'root',()=>{},passwords.get(row.host));
+            }else{
+              const source=chooseRamRecoverySource({target:row.host,surveys:snapshot.surveys,leases,scope:row.scope,self:selfHost});
+              if(source)await scheduleRamRecovery(ns,row.host,{...row.details,hasSession:true},row.scope,mazeLeaseIdentity(source.lease),()=>{},passwords.get(row.host),{sourceHost:source.host,parentPid:source.pid});
+            }
+          }catch(error){ns.print(`${row.host}: RAM worker deferred: ${String(error)}`);}
         }
       }
 

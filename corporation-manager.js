@@ -98,6 +98,12 @@ export async function main(ns) {
   // stored stock and then skips the route when the value is <= 0, so a negated formula silently exports nothing.
   // EPROD is this division's production; EINV/10 drains backlog over ten seconds so a full warehouse keeps flowing.
   const EXPORT_FORMULA = "(EPROD+EINV/10)";
+  // Demand-driven route for a target that consumes this material: Division.ts:644-646/905-906 record target
+  // consumption as negative IPROD, Division.ts:735 gives IINV as target stock, and Division.ts:730-743 evaluates
+  // the expression per second. -IPROD is consumption and -IINV/10 leaves a tenth of surplus stock; Division.ts:758
+  // skips non-positive amounts, so target surplus clamps the export to zero. Division.ts:761-762 sums each source's
+  // importAmount without splitting, so multiple sources divide the demand between them.
+  const CONSUMER_EXPORT_FORMULA = "(IPROD+IINV/10)*(-1)";
 
   // ---- AdVert budget ----------------------------------------------------
   const ADVERT_SPEND_FRACTION = 0.50;
@@ -719,7 +725,7 @@ export async function main(ns) {
   // happens once per (source, city, target, material) tuple per session.
   const exportRoutes = new Set();
   const exportQualityNoted = new Set(); // Announce a quality-held route once per target.
-  const setupExportChain = (sourceDiv, sourceMat, targetDiv) => {
+  const setupExportChain = (sourceDiv, sourceMat, targetDiv, sourceCount = 1) => {
     const d = safe(`Read ${sourceDiv}`, () => c.getDivision(sourceDiv));
     if (!d?.cities?.length) return;
     for (const city of d.cities) {
@@ -739,6 +745,13 @@ export async function main(ns) {
         if (!exportQualityNoted.has(note)) { exportQualityNoted.add(note); ns.print(`Holding ${sourceMat} ${sourceDiv}→${targetDiv}: source quality ${Number(material?.quality).toFixed(2)} is not ahead of the target (${Number(targetMaterial?.quality).toFixed(2)}).`); }
         continue;
       }
+      if (Number(targetMaterial?.productionAmount) < 0) {
+        const formula = sourceCount > 1 ? `${CONSUMER_EXPORT_FORMULA}/${sourceCount}` : CONSUMER_EXPORT_FORMULA;
+        if (attempt(`Export ${sourceMat} → ${targetDiv}`, () =>
+          c.exportMaterial(sourceDiv, city, targetDiv, city, sourceMat, formula)))
+          exportRoutes.add(key);
+        continue;
+      }
       if (attempt(`Export ${sourceMat} → ${targetDiv}`, () =>
         c.exportMaterial(sourceDiv, city, targetDiv, city, sourceMat, EXPORT_FORMULA)))
         exportRoutes.add(key);
@@ -752,8 +765,8 @@ export async function main(ns) {
     const routes = [];
     data.sort((a,b)=>Number(b.industry.makesProducts)-Number(a.industry.makesProducts));
     for (const target of data) for (const material of Object.keys(target.industry.requiredMaterials || {})) {
-      const source = data.find(item => item.name !== target.name && item.industry.producedMaterials?.includes(material));
-      if (source) routes.push([source.name, material, target.name]);
+      const sources = data.filter(item => item.name !== target.name && item.industry.producedMaterials?.includes(material));
+      for (const source of sources) routes.push([source.name, material, target.name, sources.length]);
     }
     if (!routes.length) return;
     buyUnlock('Export');

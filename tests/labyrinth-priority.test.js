@@ -8,7 +8,7 @@ const node = readFileSync(new URL('../darknet-node.js', import.meta.url), 'utf8'
 test('an unsolved labyrinth is reported as the top priority every cycle', () => {
   // A navigator stuck at 0 moves used to be a single quiet log line among hundreds.
   assert.match(manager, /const unsolvedMazes=snapshot\.navigators\.filter\(n=>n&&n\.phase!=='solved'\);/);
-  assert.match(manager, /const labyrinthPending=unsolvedMazes\.length>0\|\|snapshot\.surveys\.some\(r=>r&&r\.modelId==='\(The Labyrinth\)'&&!r\.rooted\);/);
+  assert.match(manager, /const labyrinthPending=unsolvedMazes\.length>0\|\|snapshot\.surveys\.some\(r=>r&&r\.modelId==='\(The Labyrinth\)'&&!r\.rooted\)\|\|!!charismaMazeHost;/);
   assert.match(manager, /note\('labyrinth:priority','TOP PRIORITY labyrinth: '/);
 });
 

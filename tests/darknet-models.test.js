@@ -67,6 +67,33 @@ test('static decoders are integrated without evaluating injected game hints', ()
   assert.equal(evalArithmetic('globalThis.process.exit()'), null);
 });
 
+// Port of the game's ServerGenerator.encodeNumberInBaseN (v3.1.0): greedy digits, and for
+// fractional bases a fractional expansion truncated once the remainder drops below 0.0001.
+function encodeNumberInBaseN(decimalNumber, base) {
+  const characters = [...'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+  let digits = Math.floor(Math.log(decimalNumber) / Math.log(base));
+  let remaining = decimalNumber;
+  let result = '';
+  while (remaining >= 0.0001 || digits >= 0) {
+    if (digits === -1) result += '.';
+    const place = Math.floor(remaining / base ** digits);
+    result += characters[place];
+    remaining -= place * base ** digits;
+    digits -= 1;
+  }
+  return result;
+}
+
+test('OctantVoxel decodes the fractional base the game encodes above difficulty 12', () => {
+  for (const [password, base] of [[300, 17.5], [50, 7.3], [49, 2.2]]) {
+    const encoded = encodeNumberInBaseN(password, base);
+    assert.match(encoded, /\./, `base ${base} must produce a fractional expansion`);
+    const details = {modelId: 'OctantVoxel', data: `${base},${encoded}`, passwordLength: String(password).length, passwordFormat: 'numeric'};
+    assert.deepEqual(modelCandidates(details), [String(password)]);
+    assert.equal(passwordFormatMatches(details, String(password)), true);
+  }
+});
+
 test('password hints only supply explicit candidates', () => {
   assert.deepEqual(passwordHintCandidates({passwordHint: 'The password is "hunter2"'}), ['hunter2']);
   assert.deepEqual(passwordHintCandidates({passwordHint: 'Your PIN is: 0421'}), ['0421']);

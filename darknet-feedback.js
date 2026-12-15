@@ -59,8 +59,10 @@ export function mastermindFeedbackFromLogs(logs, length) {
 }
 
 function feedbackSignature(details) {
+  // mineDetails replaces details.data with the newest scraped auth feedback for these models
+  // ("Higher"/"yesn't..."), so data must not invalidate retained progress.
   return JSON.stringify([feedbackModelId(details), details.hostname, details.ip, details.passwordLength,
-    String(details.passwordFormat || '').toLowerCase(), details.passwordHint, details.data]);
+    String(details.passwordFormat || '').toLowerCase(), details.passwordHint]);
 }
 
 /** Retain an unprocessed guess across Heartbleed/network failures instead of authenticating it repeatedly. */

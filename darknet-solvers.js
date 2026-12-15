@@ -208,7 +208,9 @@ export function modelCandidates(details) {
     case 'MathML': value = evalArithmetic(data); break;
     case 'OctantVoxel': {
       const [base, encoded] = data.split(',');
-      if (Number(base) >= 2 && Number(base) <= 36 && encoded) value = parseBaseN(encoded.trim().toUpperCase(), Number(base));
+      // Above difficulty 12 the base gains a fractional part, so the greedy encoder emits a
+      // truncated fraction; authentication accepts a value within 1% of the integer password.
+      if (Number(base) >= 2 && Number(base) <= 36 && encoded) value = Math.round(parseBaseN(encoded.trim().toUpperCase(), Number(base)));
       break;
     }
     case 'BellaCuore': if (!data.includes(',') && /^(?:[IVXLCDM]+|nulla)$/i.test(data)) value = romanNumeralDecoder(data.toUpperCase()); break;

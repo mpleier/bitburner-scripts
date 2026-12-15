@@ -262,11 +262,13 @@ export function boostWarehouseHeadroom({
   const bufferSpace = Math.min(size, Math.max(minimumBuffer, inputSpace + outputSpace));
   const capacity = Math.max(0, size - bufferSpace);
   const currentBoostSpace = boostMaterials.reduce((sum, boost) => sum + storedOf(boost.name) * sizeOf(boost.name), 0);
-  const freeSpace = hardStop ? 0 : Math.max(0, capacity - used);
+  const occupied = Math.max(used, currentBoostSpace);
+  const freeSpace = hardStop ? 0 : Math.max(0, capacity - occupied);
+  const otherUsed = Math.max(0, occupied - currentBoostSpace);
   return {
     size, used, pressure, hardStop, bufferSpace, capacity,
     freeSpace,
-    boostCapacity: Math.max(0, freeSpace + currentBoostSpace),
+    boostCapacity: Math.max(0, capacity - otherUsed),
   };
 }
 

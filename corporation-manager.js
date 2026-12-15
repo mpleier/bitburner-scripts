@@ -516,7 +516,7 @@ export async function main(ns) {
       const lab=safe('Read hash laboratory',()=>c.hasResearched(name,'Hi-Tech R&D Laboratory'))===true,ta2=safe('Read hash pricing',()=>c.hasResearched(name,'Market-TA.II'))===true;
       if(ta2)return [];
       const next=lab?'Market-TA.II':'Hi-Tech R&D Laboratory',first=lab&&safe('Read hash prerequisite',()=>c.hasResearched(name,'Market-TA.I'))!==true?safe('Quote hash prerequisite',()=>c.getResearchCost(name,'Market-TA.I')):0;
-      const cost=first+safe('Quote hash research',()=>c.getResearchCost(name,next)),context=researchContext(name,d),points=d.researchPoints;
+      const cost=first+safe('Quote hash research',()=>c.getResearchCost(name,next)),context=researchContext(name,d,researchWeights.get(name),expectedProductRevenue({divisionRevenue:d.lastCycleRevenue,cycleSeconds,products:(d.products||[]).length,history:productHistory[name]})),points=d.researchPoints;
       const before=corporationResearchDecision({name:next,cost,points,context});
       if(before.ready)return [];
       for(let purchases=1;purchases<=16;purchases++){
@@ -801,7 +801,7 @@ export async function main(ns) {
   const recordUpkeep=(division,kind,cost)=>{const paid=upkeepPaid.get(division)||{tea:0,party:0};paid[kind]+=cost;upkeepPaid.set(division,paid);};
   const researchStateFile='tasks/corporation-research-state.json';
   try{const saved=JSON.parse(ns.read(researchStateFile));if(corporationArtifactFresh(saved,resetInfo)&&saved.corporation===corp()?.name){for(const [division,sample]of Object.entries(saved.divisions||{}))researchSamples.set(division,sample);for(const [division,samples]of Object.entries(saved.upkeep||{}))upkeepHistory.set(division,samples);}}catch{}
-  const researchContext=(division,d)=>{
+  const researchContext=(division,d,priorWeight,expectedRevenue)=>{
     if(researchContexts.has(division))return researchContexts.get(division);
     const rate=corporationResearchRate(researchSamples.get(division),d.researchPoints);
     const industry=safe('Read research quality factors',()=>c.getIndustryData(d.industry));
@@ -822,9 +822,9 @@ export async function main(ns) {
     const upkeepValues=corporationUpkeepResearchValues(upkeepOffices,{samples:upkeepHistory.get(division),revenue:d.lastCycleRevenue,expenses:d.lastCycleExpenses,cycleSeconds});
     const offices=(d.cities||[]).map(city=>safe('Read research office stats',()=>c.getOffice(division,city))).filter(office=>office&&Number.isFinite(Number(office.numEmployees)));
     const pressures=sales.map(row=>Number(row.pressure)).filter(Number.isFinite),storagePressure=pressures.length?Math.max(...pressures):undefined;
-    const context={upkeepValues,valid:options['development-speed']&&Number.isFinite(factor)&&(d.makesProducts||qualityRows.length===operationalCities.length&&qualityRows.length>0),rate,weight:researchWeights.get(division),scienceFactor:factor,products:d.makesProducts,qualityRows,offices,storagePressure,
+    const context={upkeepValues,valid:options['development-speed']&&Number.isFinite(factor)&&(d.makesProducts||qualityRows.length===operationalCities.length&&qualityRows.length>0),rate,weight:priorWeight,scienceFactor:factor,products:d.makesProducts,qualityRows,offices,storagePressure,
       salesReady:sales.length===operationalCities.length&&sales.length>0,sellThrough,backlog:sales.some(r=>r.backlog),pricingGap:sales.length?Math.max(0,1-sellThrough):null,
-      matureProducts:products.filter(p=>p.developmentProgress>=100).length,maxProducts:d.maxProducts,canFundProduct:productInvestment(funds(),reserve,growthBank,expectedProductRevenue({divisionRevenue:d.lastCycleRevenue,cycleSeconds,products:(d.products||[]).length,history:productHistory[division]}))>=10e6};
+      matureProducts:products.filter(p=>p.developmentProgress>=100).length,maxProducts:d.maxProducts,canFundProduct:productInvestment(funds(),reserve,growthBank,expectedRevenue)>=10e6};
     researchContexts.set(division,context);return context;
   };
   const staffingGoals=new Map();
@@ -844,7 +844,7 @@ export async function main(ns) {
     let researchGoal=staffingGoals.get(division);
     if(!researchGoal){
       const laboratory=safe('Read staffing laboratory',()=>c.hasResearched(division,'Hi-Tech R&D Laboratory'))===true,ta1=safe('Read staffing TA.I',()=>c.hasResearched(division,'Market-TA.I'))===true,ta2=hasTA2(division);
-      researchGoal=corporationResearchGoal({laboratory,ta1,ta2,points:divisionInfo?.researchPoints,laboratoryCost:laboratory?0:safe('Staffing lab cost',()=>c.getResearchCost(division,'Hi-Tech R&D Laboratory')),ta1Cost:ta1?0:safe('Staffing TA.I cost',()=>c.getResearchCost(division,'Market-TA.I')),ta2Cost:ta2?0:safe('Staffing TA.II cost',()=>c.getResearchCost(division,'Market-TA.II'))},productDivision,researchContext(division,divisionInfo));
+      researchGoal=corporationResearchGoal({laboratory,ta1,ta2,points:divisionInfo?.researchPoints,laboratoryCost:laboratory?0:safe('Staffing lab cost',()=>c.getResearchCost(division,'Hi-Tech R&D Laboratory')),ta1Cost:ta1?0:safe('Staffing TA.I cost',()=>c.getResearchCost(division,'Market-TA.I')),ta2Cost:ta2?0:safe('Staffing TA.II cost',()=>c.getResearchCost(division,'Market-TA.II'))},productDivision,researchContext(division,divisionInfo,researchWeights.get(division),expectedProductRevenue({divisionRevenue:divisionInfo?.lastCycleRevenue,cycleSeconds,products:(divisionInfo?.products||[]).length,history:productHistory[division]})));
       if(Number.isFinite(researchGoal.researchWeight))researchWeights.set(division,researchGoal.researchWeight);
       staffingGoals.set(division,researchGoal);
     }
@@ -1026,6 +1026,7 @@ export async function main(ns) {
   };
   const applyBoostAllocation = (context, allocated = {}) => {
     const { city, division, divisionInfo, materials, items, factors } = context;
+    if(marketRows.get(division+'/'+city)?.backlog){clearBoostRates(division,city);return 0;}
     const plan = materials.map(b => {
       const item = items[b.name] || {};
       const price = Number(item?.marketPrice) || 0;
@@ -1048,7 +1049,7 @@ export async function main(ns) {
   // ---- Research ---------------------------------------------------------
   const runResearch = (division, order) => {
     const d=safe('Read research division',()=>c.getDivision(division));if(!d)return;
-    const points=d.researchPoints??0,context=researchContext(division,d);let spent=0;
+    const points=d.researchPoints??0,context=researchContext(division,d,researchWeights.get(division),expectedProductRevenue({divisionRevenue:d.lastCycleRevenue,cycleSeconds,products:(d.products||[]).length,history:productHistory[division]}));let spent=0;
     const decision=(name,cost)=>{const result=corporationResearchDecision({name,points,cost,context});researchDecisions[division]={name,cost,points,...result};return result.ready;};
     const purchase=name=>{
       const cost=safe('Requote research cost',()=>c.getResearchCost(division,name)),live=safe('Recheck research points',()=>c.getDivision(division));

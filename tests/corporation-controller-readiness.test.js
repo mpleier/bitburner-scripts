@@ -41,7 +41,7 @@ test('autopilot and the preview share the gate instead of disagreeing', () => {
   assert.match(autopilot, /corporationReady = corporationControllerReady\(\{hasCorporation/);
   // The preview is serialized into a temp worker, so it receives the predicate as an injected parameter.
   assert.match(preview, /const corporationReady=controllerReady\(\{hasCorporation:corporationHas/);
-  assert.match(preview, /controllerReady=corporationControllerReady\)\{/);
+  assert.match(preview, /controllerReady=corporationControllerReady(?:,artifactFresh=corporationArtifactFresh)?\)\{/);
   assert.doesNotMatch(preview, /const corporationReady=!options\['disable-corporation'\]&&!!sources\[3\]/);
   assert.doesNotMatch(autopilot, /const startupFunded = resetInfo\.currentNode === 3 \|\|/);
 });

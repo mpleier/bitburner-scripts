@@ -615,3 +615,15 @@ test('product completion snapshots research and staff before the replacement com
  assert.equal(saved.productsByDivision.Dining['Apex Dining 1'].research,40000);
  assert.equal(saved.productsByDivision.Dining['Apex Dining 1'].employees,30);
 });
+
+test('optional research waits while a division product is in development, but lab and TA still proceed',async()=>{
+ const cities=['Sector-12','Aevum','Volhaven','Chongqing','New Tokyo','Ishima'];
+ const locations=Object.fromEntries(cities.map(city=>['Dining/'+city,{division:'Dining',city,ready:true,sellThrough:1,backlog:false}]));
+ const base={researchPoints:40000,scienceFactor:.1,researchCosts:{Drones:5000,'Drones - Assembly':25000},researched:['Hi-Tech R&D Laboratory','Market-TA.I','Market-TA.II'],researchSample:{points:39990,spent:0,at:Date.now()-10000},marketSample:{scope:JSON.stringify([1,'Test Corp']),at:Date.now(),locations},products:['Dining-1'],productData:{developmentProgress:50}};
+ const held=await cycle(base);
+ assert.equal(held.calls.research.filter(r=>r.division==='Dining').length,0);
+ const done=await cycle({...base,productData:{developmentProgress:100}});
+ assert.ok(done.calls.research.some(r=>r.division==='Dining'&&r.name==='Drones - Assembly'));
+ const pricing=await cycle({...base,researchPoints:200000,researchCosts:{'Market-TA.I':20000,'Market-TA.II':50000},researched:['Hi-Tech R&D Laboratory']});
+ assert.ok(pricing.calls.research.some(r=>r.division==='Dining'&&r.name==='Market-TA.II'));
+});

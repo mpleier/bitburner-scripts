@@ -359,10 +359,15 @@ export function corporationResearchGoal({laboratory=false,ta1=false,ta2=false,po
  const cost=stage==='laboratory'?laboratoryCost:stage==='pricing'?(ta1?0:ta1Cost)+ta2Cost:0;
  const target=stage==='quality'?0:corporationResearchDecision({name:stage==='laboratory'?'Hi-Tech R&D Laboratory':'Market-TA.II',points,cost,context}).target;
  const progress=target>0&&Number.isFinite(points)?Math.max(0,Math.min(1,points/target)):stage==='quality'?1:0;
- // Weight research heavily only while the target is reachable: Agri kept 3 of 7 staff on R&D at 0.4% of 140k RP.
- const rate=Number(context?.rate),remaining=target-(Number.isFinite(points)?points:0);
- const distant=stage!=='quality'&&remaining>0&&Number.isFinite(rate)&&(rate<=0||remaining/rate>researchHorizonSeconds);
- return {stage,target,points:Number.isFinite(points)?Math.max(0,points):0,progress,protectResearch:!ta2,protectEngineering:!products,researchWeight:ta2||distant?.08:.35,distant};
+  // Weight research heavily only while the target is reachable: Agri kept 3 of 7 staff on R&D at 0.4% of 140k RP.
+  // The observed rate may come from the reduced 0.08 weight; scale it to what the normal 0.35 weight would produce
+  // before deciding the target is still distant, otherwise lowering the weight keeps it distant forever.
+  const normalWeight=.35,distantWeight=.08;
+  const rate=Number.isFinite(context?.rate)?context.rate:NaN,remaining=target-(Number.isFinite(points)?points:0);
+  const observedWeight=Number.isFinite(context?.weight)&&context.weight>0?context.weight:Number.isFinite(context?.researchWeight)&&context.researchWeight>0?context.researchWeight:null;
+  const normalRate=Number.isFinite(rate)&&rate>0?rate*(normalWeight/(observedWeight??distantWeight)):rate;
+  const distant=stage!=='quality'&&remaining>0&&Number.isFinite(normalRate)&&(normalRate<=0||remaining/normalRate>researchHorizonSeconds);
+  return {stage,target,points:Number.isFinite(points)?Math.max(0,points):0,progress,protectResearch:!ta2,protectEngineering:!products,researchWeight:ta2||distant?distantWeight:normalWeight,distant,estimatedRate:normalRate};
 }
 
 /** Core launches may use retained unallocated cash, but keep setup money and the operating reserve. */
@@ -505,6 +510,78 @@ export function corporationDevelopmentExpansion({size,cost,free,profitPerSecond=
  return {ready:payback<=horizonSeconds||savedMs>=10000,benefit,paybackSeconds:payback,savedMs};
 }
 
+const defaultResearchOffice={avgEnergy:75,avgMorale:75,maxEnergy:100,maxMorale:100,avgIntelligence:75,avgCharisma:75,avgCreativity:75,avgEfficiency:75,totalExperience:0,numEmployees:1,employeeJobs:{Operations:1,Engineer:1,Business:1,Management:1,'Research & Development':1}};
+function researchProductionOffices(context,allowDefault){
+ const rows=Array.isArray(context?.offices)?context.offices.filter(row=>row&&typeof row==='object'):[];
+ if(rows.length)return rows;
+ if(context?.office&&typeof context.office==='object')return [context.office];
+ return allowDefault?[defaultResearchOffice]:[];
+}
+/** OfficeSpace.calculateEmployeeProductivity: stats enter each job's prodMult and morale*energy enter prodBase. */
+function researchOfficeProduction(office,modifiers={}){
+ const value=(raw,fallback)=>Number.isFinite(Number(raw))?Number(raw):fallback;
+ const multiplier=key=>value(modifiers[key],1);
+ const num=Math.max(0,value(office?.numEmployees,0));
+ const exp=num>0?value(office?.totalExperience,0)/num:0;
+ const int=value(office?.avgIntelligence,75)*multiplier('int'),cha=value(office?.avgCharisma,75)*multiplier('cha');
+ const cre=value(office?.avgCreativity,75)*multiplier('cre'),eff=value(office?.avgEfficiency,75)*multiplier('eff');
+ const prodBase=value(office?.avgEnergy,75)*multiplier('energy')*value(office?.avgMorale,75)*multiplier('morale')*1e-4;
+ const source=office?.employeeJobs||{},jobs=['Operations','Engineer','Business','Management','Research & Development'];
+ const counts=Object.fromEntries(jobs.map(job=>[job,Math.max(0,value(source[job],0))]));
+ if(!jobs.some(job=>counts[job]>0)){
+  if(!(num>0))return 0;
+  for(const job of jobs)counts[job]=1;
+ }
+ const jobMult={
+  Operations:.6*int+.1*cha+exp+.5*cre+eff,
+  Engineer:int+.1*cha+1.5*exp+eff,
+  Business:.4*int+cha+.5*exp,
+  Management:2*cha+exp+.2*cre+.7*eff,
+  'Research & Development':1.5*int+.8*exp+cre+.5*eff,
+ };
+ return jobs.reduce((sum,job)=>sum+counts[job]*jobMult[job]*prodBase,0);
+}
+function corporationEmployeeResearchBenefit(name,context,{allowDefault=true}={}){
+ const offices=researchProductionOffices(context,allowDefault);
+ if(!offices.length)return 0;
+ const effects={
+  'CPH4 Injections':{int:1.1,cha:1.1,cre:1.1,eff:1.1},
+  Overclock:{int:1.25,eff:1.25},
+ };
+ if(effects[name]){
+  let before=0,after=0;
+  for(const office of offices){before+=researchOfficeProduction(office);after+=researchOfficeProduction(office,effects[name]);}
+  return before>0&&after>before?Math.min(1,after/before-1):0;
+ }
+ const positive=(raw,fallback)=>Number.isFinite(Number(raw))&&Number(raw)>0?Number(raw):fallback;
+ if(name==='AutoBrew + AutoPartyManager'){
+  let before=0,after=0;
+  for(const office of offices){
+   const energy=Math.max(1,positive(office.maxEnergy,100)/Math.max(0,Number.isFinite(Number(office.avgEnergy))?Number(office.avgEnergy):0));
+   const morale=Math.max(1,positive(office.maxMorale,100)/Math.max(0,Number.isFinite(Number(office.avgMorale))?Number(office.avgMorale):0));
+   before+=researchOfficeProduction(office);after+=researchOfficeProduction(office,{energy,morale});
+  }
+  return before>0&&after>before?after/before-1:0;
+ }
+ const capFactor=(name==='Go-Juice'||name==='AutoBrew')?'energy':(name==='Sti.mu'||name==='AutoPartyManager')?'morale':null;
+ if(!capFactor)return 0;
+ let before=0,after=0;
+ for(const office of offices){
+  before+=researchOfficeProduction(office);
+  if(capFactor==='energy'){
+   const max=positive(office.maxEnergy,100);
+   const avg=Number.isFinite(Number(office.avgEnergy))?Number(office.avgEnergy):75;
+   const factor=name==='Go-Juice'?(max+10)/max:Math.max(1,max/Math.max(0,avg));
+   after+=researchOfficeProduction(office,{energy:factor});
+  }else{
+   const max=positive(office.maxMorale,100);
+   const avg=Number.isFinite(Number(office.avgMorale))?Number(office.avgMorale):75;
+   const factor=name==='Sti.mu'?(max+10)/max:Math.max(1,max/Math.max(0,avg));
+   after+=researchOfficeProduction(office,{morale:factor});
+  }
+ }
+ return before>0&&after>before?after/before-1:0;
+}
 /** Conservative opportunity model, not a measured cash ROI. Unknown evidence retains legacy reserves. */
 export function corporationResearchDecision({name,points,cost,context=null,legacyTarget=null}={}) {
  const legacyFraction=name==='Hi-Tech R&D Laboratory'?1:['Market-TA.II'].includes(name)?.5:.2;
@@ -536,7 +613,13 @@ export function corporationResearchDecision({name,points,cost,context=null,legac
  else if(name==='Market-TA.II'&&context.salesReady&&Number.isFinite(context.pricingGap))benefit=Math.min(.25,Math.max(0,context.pricingGap));
  else if(context.salesReady&&!context.backlog){
   const effects={'Self-Correcting Assemblers':.1,'Drones - Assembly':.2,'uPgrade: Fulcrum':context.products?.05:0};
-  benefit=(effects[name]||0)*Math.max(0,Math.min(1,context.sellThrough));
+  const sellThrough=Number.isFinite(context.sellThrough)?Math.max(0,Math.min(1,context.sellThrough)):0;
+  benefit=(effects[name]||0)*sellThrough;
+  if(['CPH4 Injections','Overclock','Go-Juice','Sti.mu'].includes(name))benefit=corporationEmployeeResearchBenefit(name,context)*sellThrough;
+  else if(name==='Drones - Transport'){
+   const pressure=Number.isFinite(context.storagePressure)?Math.max(0,Math.min(1,context.storagePressure)):.25;
+   benefit=.5*pressure*sellThrough;
+  }
   if(['uPgrade: Capacity.I','uPgrade: Capacity.II'].includes(name)&&context.products&&context.canFundProduct&&context.maxProducts>0&&context.matureProducts>=context.maxProducts)benefit=1/context.maxProducts;
  }
  const horizon=1800,waitSeconds=legacyReady?0:(target-points)/context.rate;
@@ -638,7 +721,7 @@ export function corporationUpkeepResearchValues(offices,{samples=[],revenue,expe
    const o=row.office,n=Number(o?.numEmployees),current=Number(o?.[metric]),maximum=Number(o?.[maxMetric]??100),otherValue=Number(o?.[other]),otherTarget=Number(o?.[otherMax]??100),interns=Number(o?.employeeJobs?.Intern??0);
    // Cash-funded recovery is already in the baseline; do not count its workers a second time.
    if(row.fundedBudget!==0||![n,current,maximum,otherValue,otherTarget,interns,total].every(Number.isFinite)||n<9||current<=0||maximum<=0||otherValue<otherTarget-2&&!(name==='AutoBrew'?o.autoParty:o.autoTea)||current>=maximum-1||interns<0||interns>=n||total<=0)continue;
-   const restored=Math.max((maximum/current)**.3-1,interns>0?(n/(n-interns))**.3-1:0);
+   const restored=Math.max(maximum/current-1,interns>0?(n/(n-interns))**.3-1:0);
    staffingBenefit+=n/total*Math.max(0,Math.min(.25,restored));
   }
   const cashBenefit=cashKnown?Math.min(.25,savingsPerSecond/Math.max(1,revenue,expenses)):0;
@@ -648,7 +731,7 @@ export function corporationUpkeepResearchValues(offices,{samples=[],revenue,expe
  for(const row of rows){
   const o=row.office,n=Number(o?.numEmployees),energy=Number(o?.avgEnergy),morale=Number(o?.avgMorale),maxEnergy=Number(o?.maxEnergy??100),maxMorale=Number(o?.maxMorale??100),interns=Number(o?.employeeJobs?.Intern??0);
   if(row.fundedBudget!==0||![n,energy,morale,maxEnergy,maxMorale,interns,total].every(Number.isFinite)||n<9||energy<=0||morale<=0||maxEnergy<=0||maxMorale<=0||interns<0||interns>=n||total<=0||energy>=maxEnergy-1&&morale>=maxMorale-1)continue;
-  const restored=Math.max(((maxEnergy/energy)*(maxMorale/morale))**.3-1,interns>0?(n/(n-interns))**.3-1:0);
+  const restored=Math.max((maxEnergy/energy)*(maxMorale/morale)-1,interns>0?(n/(n-interns))**.3-1:0);
   staffingBenefit+=n/total*Math.max(0,Math.min(.25,restored));
  }
  const savingsPerSecond=values.AutoBrew.savingsPerSecond+values.AutoPartyManager.savingsPerSecond;

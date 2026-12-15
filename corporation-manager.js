@@ -783,7 +783,7 @@ export async function main(ns) {
   const inCity = (division, city) =>
     safe(`Read division ${division}`, () => c.getDivision(division))?.cities?.includes(city) === true;
   let researchCycle=0;
-  const researchContexts=new Map(),researchSamples=new Map(),researchDecisions={},upkeepHistory=new Map(),upkeepPaid=new Map();
+  const researchContexts=new Map(),researchSamples=new Map(),researchWeights=new Map(),researchDecisions={},upkeepHistory=new Map(),upkeepPaid=new Map();
   const recordUpkeep=(division,kind,cost)=>{const paid=upkeepPaid.get(division)||{tea:0,party:0};paid[kind]+=cost;upkeepPaid.set(division,paid);};
   const researchStateFile='tasks/corporation-research-state.json';
   try{const saved=JSON.parse(ns.read(researchStateFile));if(saved.nodeReset===resetInfo.lastNodeReset&&saved.corporation===corp()?.name){for(const [division,sample]of Object.entries(saved.divisions||{}))researchSamples.set(division,sample);for(const [division,samples]of Object.entries(saved.upkeep||{}))upkeepHistory.set(division,samples);}}catch{}
@@ -806,7 +806,9 @@ export async function main(ns) {
     const autoTea=safe('Read automatic tea research',()=>c.hasResearched(division,'AutoBrew'))===true,autoParty=safe('Read automatic party research',()=>c.hasResearched(division,'AutoPartyManager'))===true;
     const upkeepOffices=(d.cities||[]).map(city=>({office:{...safe('Read upkeep research office',()=>c.getOffice(division,city)),autoTea,autoParty},fundedBudget:upkeepAllocations.get(division+'/'+city)||0}));
     const upkeepValues=corporationUpkeepResearchValues(upkeepOffices,{samples:upkeepHistory.get(division),revenue:d.lastCycleRevenue,expenses:d.lastCycleExpenses,cycleSeconds});
-    const context={upkeepValues,valid:options['development-speed']&&Number.isFinite(factor)&&(d.makesProducts||qualityRows.length===operationalCities.length&&qualityRows.length>0),rate,scienceFactor:factor,products:d.makesProducts,qualityRows,
+    const offices=(d.cities||[]).map(city=>safe('Read research office stats',()=>c.getOffice(division,city))).filter(office=>office&&Number.isFinite(Number(office.numEmployees)));
+    const pressures=sales.map(row=>Number(row.pressure)).filter(Number.isFinite),storagePressure=pressures.length?Math.max(...pressures):undefined;
+    const context={upkeepValues,valid:options['development-speed']&&Number.isFinite(factor)&&(d.makesProducts||qualityRows.length===operationalCities.length&&qualityRows.length>0),rate,weight:researchWeights.get(division),scienceFactor:factor,products:d.makesProducts,qualityRows,offices,storagePressure,
       salesReady:sales.length===operationalCities.length&&sales.length>0,sellThrough,backlog:sales.some(r=>r.backlog),pricingGap:sales.length?Math.max(0,1-sellThrough):null,
       matureProducts:products.filter(p=>p.developmentProgress>=100).length,maxProducts:d.maxProducts,canFundProduct:productInvestment(funds(),reserve,growthBank)>=10e6};
     researchContexts.set(division,context);return context;
@@ -829,6 +831,7 @@ export async function main(ns) {
     if(!researchGoal){
       const laboratory=safe('Read staffing laboratory',()=>c.hasResearched(division,'Hi-Tech R&D Laboratory'))===true,ta1=safe('Read staffing TA.I',()=>c.hasResearched(division,'Market-TA.I'))===true,ta2=hasTA2(division);
       researchGoal=corporationResearchGoal({laboratory,ta1,ta2,points:divisionInfo?.researchPoints,laboratoryCost:laboratory?0:safe('Staffing lab cost',()=>c.getResearchCost(division,'Hi-Tech R&D Laboratory')),ta1Cost:ta1?0:safe('Staffing TA.I cost',()=>c.getResearchCost(division,'Market-TA.I')),ta2Cost:ta2?0:safe('Staffing TA.II cost',()=>c.getResearchCost(division,'Market-TA.II'))},productDivision,researchContext(division,divisionInfo));
+      if(Number.isFinite(researchGoal.researchWeight))researchWeights.set(division,researchGoal.researchWeight);
       staffingGoals.set(division,researchGoal);
     }
     const officeProducts=productDivision?(divisionInfo?.products||[]).map(p=>safe('Read developing product',()=>c.getProduct(division,city,p))).filter(Boolean):[];
@@ -1051,6 +1054,11 @@ export async function main(ns) {
           if(safe('Confirm TA.I',()=>c.hasResearched(division,'Market-TA.I'))===true)purchase('Market-TA.II');
         }return;
       }
+      const developing=(d.products||[]).some(name=>{
+        const city=(d.cities||[])[0],product=city?safe('Read developing product research',()=>c.getProduct(division,city,name)):null;
+        return product&&Number(product.developmentProgress)<100;
+      });
+      if(developing)return;
       const available=[...order,...extraResearch,...(constants.researchNamesBase||[]),...(d.makesProducts?constants.researchNamesProductOnly||[]:[])];
       const optionalAutomation=new Set(['HRBuddy-Recruitment','HRBuddy-Training','uPgrade: Dashboard']);
       const bundleNames=[...new Set(available)].filter(name=>!optionalAutomation.has(name));
@@ -1203,7 +1211,7 @@ export async function main(ns) {
   const productScienceHold=new Set();
   const manageProductDevelopment=division=>{
     const d=safe('Read product cycle',()=>c.getDivision(division));if(!d?.cities?.length||recovering)return;
-    // Science is frozen at creation time (src/Corporation/Product.ts:147): sciMult = 1 + RP^scienceFactor/800.
+    // Science is applied at completion (src/Corporation/Product.ts finishProduct:147): sciMult = 1 + RP^scienceFactor/800, so RP spent during development lowers the finished product.
     const science=corporationProductScience({points:Number(d.researchPoints)||0,scienceFactor:corporationScienceFactor(safe('Product industry',()=>c.getIndustryData(d.industry)))});
     const offices=d.cities.filter(city=>safe('Development warehouse',()=>c.hasWarehouse(division,city))).map(city=>({...safe('Development office',()=>c.getOffice(division,city)),city}));
     const products=(d.products||[]).map(name=>safe('Read product progress',()=>c.getProduct(division,d.cities[0],name))).filter(Boolean);

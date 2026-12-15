@@ -8,7 +8,7 @@ async function cycle({ hashCapacity = 10000, exportCost = 20e9, cash = 3e12, wal
   const stop = new Error('test cycle complete');
   const files={};
   if (hashBudget) files['tasks/corporation-hash-budget.json'] = JSON.stringify({schemaVersion: 1, nodeReset: 1, entries: hashBudget});
-  const calls = { inputs: [], research: [], expanded: [], industries: [], exports: [], products: [], retired: [], nodes: 0, upgrades: [], logs: [], unlocks: [], tea: [], parties: [], jobs: [], adverts: [], sales: [], dividends: [], investments: [], hashes: [], sequence: [] };
+  const calls = { inputs: [], research: [], expanded: [], industries: [], exports: [], cancelExports: [], products: [], retired: [], nodes: 0, upgrades: [], logs: [], unlocks: [], tea: [], parties: [], jobs: [], adverts: [], sales: [], dividends: [], investments: [], hashes: [], sequence: [] };
   const unlocked = new Set(['Warehouse API', 'Smart Supply']);
   if (office) unlocked.add('Office API');
   if (!smartSupply) unlocked.delete('Smart Supply');
@@ -75,6 +75,7 @@ async function cycle({ hashCapacity = 10000, exportCost = 20e9, cash = 3e12, wal
       if (!unlocked.has('Export')) throw new Error('Export not unlocked');
       calls.exports.push(args);
     },
+    cancelExportMaterial: (...args) => calls.cancelExports.push(args),
     nextUpdate: async () => { phaseIndex++; if(phaseIndex>=phases.length)throw stop; },
   };
   const ns = {
@@ -343,6 +344,23 @@ test('restart preserves existing export routes instead of attempting duplicates'
   const { calls } = await cycle({ material: { exports: ['Agri', 'Chem', 'Dining'].map(division => ({division, city:'Sector-12'})) } });
   assert.equal(calls.exports.length, 15);
   assert.ok(calls.exports.every(args => args[1] !== 'Sector-12'));
+});
+test('zero-production consumer gets the demand-driven export formula', async () => {
+  const { calls } = await cycle({ material: { productionAmount: 0 } });
+  assert.equal(calls.exports.length, 18);
+  assert.ok(calls.exports.every(args => args[5] === '(IPROD+IINV/10)*(-1)'),
+    'required materials must use demand even before the target produces');
+});
+test('an existing legacy flood export is cancelled and replaced with the demand formula', async () => {
+  const { calls } = await cycle({
+    material: {
+      productionAmount: 0,
+      exports: [{ division: 'Chem', city: 'Aevum', amount: '(EPROD+EINV/10)' }],
+    },
+  });
+  assert.deepEqual(calls.cancelExports, [['Agri', 'Aevum', 'Chem', 'Aevum', 'Plants']]);
+  assert.ok(calls.exports.some(args => args[1] === 'Aevum' && args[2] === 'Chem' &&
+    args[5] === '(IPROD+IINV/10)*(-1)'), 'the legacy route must be re-added with the demand formula');
 });
 test('products begin before the old two-trillion cash gate when affordable', async () => {
   const { calls } = await cycle({ cash: 10e9 });

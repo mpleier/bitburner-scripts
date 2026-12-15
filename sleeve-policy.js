@@ -39,20 +39,94 @@ export function sleeveFactionRepScore(sleeve,types,context={}) {
   return Number.isFinite(score)&&score>=0?{workType,score}:null;
 }
 
+/** Extract planned faction reputation targets from published augmentation plan records. */
+export function augmentationPlanRepTargets(...records) {
+  const targets = {};
+  const add = (faction, rep) => {
+    if (typeof faction !== 'string' || !faction || !Number.isFinite(rep) || rep <= 0) return;
+    targets[faction] = Math.max(targets[faction] ?? 0, rep);
+  };
+  const fromAug = aug => {
+    if (!aug || typeof aug !== 'object') return;
+    const rep = Number(aug.rep);
+    if (Number.isFinite(rep) && rep > 0 && Array.isArray(aug.factions)) for (const faction of aug.factions) add(faction, rep);
+    if (Number.isFinite(rep) && rep > 0 && typeof aug.faction === 'string') add(aug.faction, rep);
+    if (Array.isArray(aug.requirements)) for (const requirement of aug.requirements) {
+      const reqRep = Number(requirement?.rep);
+      const value = Number.isFinite(reqRep) && reqRep > 0 ? reqRep : (Number.isFinite(rep) && rep > 0 ? rep : null);
+      if (value === null) continue;
+      if (Array.isArray(requirement?.factions)) for (const faction of requirement.factions) add(faction, value);
+      if (Array.isArray(requirement?.providers)) for (const provider of requirement.providers) add(provider?.faction, value);
+    }
+  };
+  const visit = record => {
+    if (!record || typeof record !== 'object') return;
+    for (const list of [record.targets, record.speedSnapshot?.targets, record.speedSnapshot?.waitReady, record.reputationPlanningContext?.targets]) {
+      if (Array.isArray(list)) for (const aug of list) fromAug(aug);
+    }
+    const addMap = value => {
+      if (Array.isArray(value)) { for (const aug of value) fromAug(aug); return; }
+      if (!value || typeof value !== 'object') return;
+      if (typeof value.name === 'string' || typeof value.faction === 'string' || Array.isArray(value.factions) || Array.isArray(value.requirements)) { fromAug(value); return; }
+      for (const [faction, entry] of Object.entries(value)) {
+        if (typeof entry === 'number') add(faction, entry);
+        else if (entry && typeof entry === 'object') {
+          const rep = Number(entry.rep ?? entry.requiredRep ?? entry.requiredReputation ?? entry.target ?? entry.targetRep);
+          if (Number.isFinite(rep)) add(faction, rep);
+        }
+      }
+    };
+    const scan = (value, depth = 0) => {
+      if (!value || typeof value !== 'object' || depth > 5) return;
+      if (Array.isArray(value)) { for (const item of value) scan(item, depth + 1); return; }
+      for (const [key, entry] of Object.entries(value)) {
+        if (key === 'workTarget' || key === 'workTargets') addMap(entry);
+        else if (entry && typeof entry === 'object') scan(entry, depth + 1);
+      }
+    };
+    addMap(record.workTarget);
+    addMap(record.workTargets);
+    scan(record);
+  };
+  for (const record of records) visit(record);
+  return { hasPlan: Object.keys(targets).length > 0, targets };
+}
+
+/** Read the published augmentation plan (progression-speed / faction-manager) for current-reset targets. */
+export function readAugmentationRepTargets(ns, reset, now = Date.now()) {
+  const records = [];
+  for (const file of ['tasks/progression-speed.json', '/Temp/affordable-augs.txt', 'Temp/affordable-augs.txt']) {
+    let record;
+    try { record = JSON.parse(ns.read(file)); } catch { continue; }
+    if (!record || typeof record !== 'object' || Array.isArray(record)) continue;
+    const scopes = [record, record.reputationPlanningContext].filter(scope => scope && typeof scope === 'object');
+    if (scopes.some(scope => reset && Number.isFinite(reset.lastAugReset) && Number.isFinite(scope.augReset) && scope.augReset !== reset.lastAugReset)) continue;
+    if (scopes.some(scope => reset && Number.isFinite(reset.lastNodeReset) && Number.isFinite(scope.nodeReset) && scope.nodeReset !== reset.lastNodeReset)) continue;
+    if (scopes.some(scope => Number.isFinite(scope.at) && (scope.at > now + 5000 || now - scope.at > 5 * 60 * 1000))) continue;
+    records.push(record);
+  }
+  return augmentationPlanRepTargets(...records);
+}
+
 export function sleeveRepAssignments(sleeves, targets, work, followIndex, bladeburner, actualTasks = [], followTarget = null, prioritizeCritical = false,repContext={}) {
   const assignments={},used=new Set();
   const ready=i=>sleeves[i]?.shock===0 && sleeves[i]?.sync>=100;
+  const key=target=>target.type+':'+target.name;
   const assign=(i,target,selection=null)=>{
-    if(!target || used.has(target.type+':'+target.name))return;
+    if(!target || used.has(key(target)))return;
     const workType=target.type==='FACTION'?bestFactionWork(sleeves[i],target.workTypes||[],repContext):null;
     if(target.type==='FACTION'&&!workType)return;
-    assignments[i]={...target,workType,...(selection?{selection,relativeRepScore:target.type==='FACTION'?sleeveFactionRepScore(sleeves[i],target.workTypes||[],repContext)?.score??null:null}:{})};used.add(target.type+':'+target.name);
+    assignments[i]={...target,workType,...(selection?{selection,relativeRepScore:target.type==='FACTION'?sleeveFactionRepScore(sleeves[i],target.workTypes||[],repContext)?.score??null:null}:{})};used.add(key(target));
   };
   const reserved=new Set(Array.isArray(repContext.reservedSleeves)?repContext.reservedSleeves:[]);
   const eligible=i=>ready(i)&&!reserved.has(i);
   const allTargets=followTarget ? [followTarget,...targets.filter(t=>t.type!==followTarget.type||t.name!==followTarget.name)] : targets;
   const desiredFollow=allTargets.find(t=>t.type===work?.type&&t.name===(work.factionName||work.companyName));
-  const followOccupied=desiredFollow && actualTasks.some((t,i)=>i!==followIndex&&eligible(i)&&t?.type===desiredFollow.type&&(t.factionName||t.companyName)===desiredFollow.name);
+  const followsPlayer=!!desiredFollow && ['FACTION','COMPANY'].includes(work?.type);
+  // A sleeve still holding the player's faction/company blocks a second sleeve natively. Vacate an eligible
+  // holder and give it the next best target; an ineligible holder blocks following until it can be moved.
+  const blockedHolder=followsPlayer && actualTasks.some((t,i)=>i!==followIndex&&t?.type===desiredFollow.type&&(t.factionName||t.companyName)===desiredFollow.name&&!eligible(i));
+  const followAvailable=followsPlayer&&eligible(followIndex)&&!blockedHolder;
   // A WD milestone (notably Red Pill reputation) must get a sleeve even when other jobs occupy all sleeves.
   if(prioritizeCritical){
     const critical=targets.filter(t=>t.priority===0);
@@ -62,7 +136,7 @@ export function sleeveRepAssignments(sleeves, targets, work, followIndex, bladeb
       if(index>=0)assign(index,target,'retained-owner');
     }
     for(const target of critical){
-      if(used.has(target.type+':'+target.name))continue;
+      if(used.has(key(target)))continue;
       const candidates=sleeves.map((s,i)=>({index:i,quote:target.type==='FACTION'?sleeveFactionRepScore(s,target.workTypes||[],repContext):null})).filter(c=>eligible(c.index)&&!assignments[c.index]);
       const ranked=candidates.filter(c=>c.quote).sort((a,b)=>b.quote.score-a.quote.score||a.index-b.index);
       const index=ranked[0]?.index??candidates[0]?.index??-1;
@@ -71,15 +145,64 @@ export function sleeveRepAssignments(sleeves, targets, work, followIndex, bladeb
   }
   // Retain existing owners so two sleeves cannot deadlock while swapping employers.
   for(let i=0;i<sleeves.length;i++)if(eligible(i)) {
-    if(assignments[i]||i===followIndex&&desiredFollow&&!followOccupied)continue;
+    if(assignments[i])continue;
+    if(i===followIndex&&followAvailable)continue;
     const actual=actualTasks[i];
     const name=actual?.factionName||actual?.companyName;
-    assign(i,allTargets.find(t=>t.type===actual?.type&&t.name===name));
+    const owner=allTargets.find(t=>t.type===actual?.type&&t.name===name);
+    if(followAvailable&&owner&&owner.type===desiredFollow.type&&owner.name===desiredFollow.name)continue;
+    assign(i,owner);
   }
-  if(eligible(followIndex)&&!assignments[followIndex]&&['FACTION','COMPANY'].includes(work?.type))
-    assign(followIndex,allTargets.find(t=>t.type===work.type&&t.name===(work.factionName||work.companyName)));
+  if(followAvailable&&!assignments[followIndex])assign(followIndex,desiredFollow,'follow-player');
+  const blockedTarget=blockedHolder?desiredFollow:null;
   for(let i=0;i<sleeves.length;i++)if(eligible(i)&&!assignments[i])
-    for(const target of targets)if(!used.has(target.type+':'+target.name)){assign(i,target);if(assignments[i])break;}
+    for(const target of targets){
+      if(blockedTarget&&target.type===blockedTarget.type&&target.name===blockedTarget.name)continue;
+      if(!used.has(key(target))){assign(i,target);if(assignments[i])break;}
+    }
+  // Bounded rebalancing: swap an owned target for a materially faster unassigned one, with a per-sleeve cooldown.
+  const state=repContext.rebalanceState&&typeof repContext.rebalanceState==='object'?repContext.rebalanceState:
+    (repContext.swaps&&typeof repContext.swaps==='object'?repContext:(repContext.rebalanceState={swaps:{}}));
+  const swaps=state.swaps&&typeof state.swaps==='object'?state.swaps:(state.swaps={});
+  const now=Number.isFinite(repContext.now)?repContext.now:Date.now();
+  const cooldown=Number.isFinite(repContext.rebalanceCooldownMs)&&repContext.rebalanceCooldownMs>=0?repContext.rebalanceCooldownMs:10*60*1000;
+  const ratio=Number.isFinite(repContext.rebalanceRatio)&&repContext.rebalanceRatio>1?repContext.rebalanceRatio:2;
+  const deficitOf=target=>{
+    if(Number.isFinite(Number(target?.deficit)))return Math.max(0,Number(target.deficit));
+    if(Number.isFinite(Number(target?.requiredRep))&&Number.isFinite(Number(target?.rep)))return Math.max(0,Number(target.requiredRep)-Number(target.rep));
+    return null;
+  };
+  const etaFor=(index,target)=>{
+    const deficit=deficitOf(target);if(deficit===null)return null;
+    if(target.type!=='FACTION')return deficit;
+    const quote=sleeveFactionRepScore(sleeves[index],target.workTypes||[],repContext);
+    if(!quote||!(quote.score>0))return deficit>0?Infinity:0;
+    return deficit/quote.score;
+  };
+  for(let i=0;i<sleeves.length;i++){
+    if(!eligible(i)||!assignments[i])continue;
+    const current=assignments[i];
+    if(current.priority===0)continue;
+    if(i===followIndex&&followAvailable&&current.type===desiredFollow.type&&current.name===desiredFollow.name)continue;
+    const last=Number(swaps[i]);
+    if(Number.isFinite(last)&&now-last<cooldown)continue;
+    const currentEta=etaFor(i,current);
+    if(!(currentEta>0)||!Number.isFinite(currentEta))continue;
+    let best=null,bestEta=Infinity;
+    for(const target of targets){
+      if(used.has(key(target)))continue;
+      if(blockedTarget&&target.type===blockedTarget.type&&target.name===blockedTarget.name)continue;
+      if(target.type==='FACTION'&&!bestFactionWork(sleeves[i],target.workTypes||[],repContext))continue;
+      const eta=etaFor(i,target);
+      if(!Number.isFinite(eta)||eta<0)continue;
+      if(eta<bestEta||(eta===bestEta&&best&&key(target)<key(best))){best=target;bestEta=eta;}
+    }
+    if(!best||!(bestEta*ratio<=currentEta))continue;
+    used.delete(key(current));
+    delete assignments[i];
+    assign(i,best,'rebalanced-eta');
+    if(assignments[i])swaps[i]=now;else assign(i,current);
+  }
   return assignments;
 }
 export function purchaseSleeveAugBatch(ns,index,names,budget,reserve,claim = () => true,allowed = () => true,diagnostics=false,requireWholeBatch=false) {

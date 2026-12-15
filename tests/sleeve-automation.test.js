@@ -76,11 +76,12 @@ test('sleeve spending and training honor all explicit and global reserves',()=>{
  assert.deepEqual(sleeveReserves({reserve:NaN,'training-reserve':Infinity},'bad'),{reserve:0,trainingReserve:0});
  assert.deepEqual(purchaseSleeveAugBatch({},0,['A'],NaN,0),{spent:0,purchased:[]});
 });
-test('existing faction owners remain stable when a different sleeve follows the player',()=>{
+test('a sleeve holding the player faction vacates it for the follow sleeve and gets the next target',()=>{
  const targets=[{type:'FACTION',name:'CyberSec',workTypes:['hacking']},{type:'FACTION',name:'NiteSec',workTypes:['hacking']}];
  const tasks=[{type:'FACTION',factionName:'CyberSec'},{type:'FACTION',factionName:'NiteSec'}];
  const result=sleeveRepAssignments([sleeve(),sleeve()],targets,{type:'FACTION',factionName:'NiteSec'},0,false,tasks);
- assert.equal(result[0].name,'CyberSec');assert.equal(result[1].name,'NiteSec');
+ assert.equal(result[0].name,'NiteSec');assert.equal(result[1].name,'CyberSec');
+ assert.equal(new Set(Object.values(result).map(r=>r.name)).size,2);
 });
 test('following the player works without extra reputation targets and skips unsupported factions',()=>{
  const target={type:'FACTION',name:'CyberSec',workTypes:['hacking']};

@@ -40,6 +40,36 @@ export function corporationHashBudgetReset(used,currentGap,cap,now=Date.now()){
  return exhausted&&currentGap-baseline>=Math.max(1e9,baseline*.25)?fresh:null;
 }
 
+/** Drop invalid, pre-reset and superseded milestone ledger entries without resetting the active milestone cap. */
+export function pruneCorporationHashBudgetEntries(entries,{limit=128,currentKeys=[],nodeReset=null,now=Date.now()}={}){
+ if(!entries||typeof entries!=='object'||Array.isArray(entries))return {entries:{},changed:false,removed:[]};
+ const active=new Set((Array.isArray(currentKeys)?currentKeys:[]).filter(key=>typeof key==='string'&&key));
+ const parse=key=>{try{const p=JSON.parse(key);return Array.isArray(p)&&typeof p[0]==='string'&&typeof p[1]==='string'?{action:p[0],label:p[1],target:Number.isFinite(p[2])?p[2]:null}:null;}catch{return null;}};
+ const tiers=new Map();
+ for(const key of active){
+  const info=parse(key);if(!info||info.target===null)continue;
+  const id=info.action+'\0'+info.label;
+  tiers.set(id,Math.max(tiers.get(id)??-Infinity,info.target));
+ }
+ const out={},removed=[];
+ for(const [key,used] of Object.entries(entries)){
+  if(!used||typeof used!=='object'||Array.isArray(used)||!Number.isSafeInteger(used.purchases)||used.purchases<0||!Number.isFinite(used.spent)||used.spent<0){removed.push(key);continue;}
+  if(active.has(key)){out[key]=used;continue;}
+  if(Number.isFinite(nodeReset)&&Number.isFinite(used.at)&&used.at<nodeReset){removed.push(key);continue;}
+  const info=parse(key);if(!info){removed.push(key);continue;}
+  if(active.size){removed.push(key);continue;}
+  const tier=tiers.get(info.action+'\0'+info.label);
+  if(tier!==undefined&&info.target!==null&&info.target<tier){removed.push(key);continue;}
+  out[key]=used;
+ }
+ const max=Number.isSafeInteger(limit)&&limit>0?limit:128,keys=Object.keys(out);
+ if(keys.length>max){
+  const drop=keys.filter(key=>!active.has(key)).sort((a,b)=>(Number(out[a]?.at)||0)-(Number(out[b]?.at)||0)||a.localeCompare(b)).slice(0,keys.length-max);
+  for(const key of drop){delete out[key];removed.push(key);}
+ }
+ return {entries:out,changed:removed.length>0||keys.length!==Object.keys(entries).length,removed};
+}
+
 /** Quote the entire bounded reward sequence, including native escalating prices. */
 export function corporationHashMilestone(funding,research,{funds,reserve,fundCost,researchCost,quote=null,maxHashes=5000,maxPurchases=16,remainingBudget=null}={}) {
  if(![funds,reserve].every(Number.isFinite)||reserve<0||funds<reserve)return null;

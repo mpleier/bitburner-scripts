@@ -22,7 +22,22 @@ export function hashReserveFor(ns,now=Date.now()) {
   const purchases=reward>0&&Number.isFinite(milestone.gap)?Math.ceil(milestone.gap/reward):0;
   const maxPurchases=milestone.staged===true?32:16,limit=milestone.staged===true?20000:5000;
   const key=JSON.stringify([action,milestone.label,action==='Sell for Corporation Funds'&&Number.isFinite(milestone.target)?milestone.target:null]);
-  const ledger=read('tasks/corporation-hash-budget.json'),entries=ledger?.schemaVersion===1&&ledger.nodeReset===reset.lastNodeReset?ledger.entries||{}:{};
+  const ledger=read('tasks/corporation-hash-budget.json'),rawEntries=ledger?.schemaVersion===1&&ledger.nodeReset===reset.lastNodeReset?ledger.entries||{}:{};
+  // Ignore obsolete ledger entries (other milestones, old resets, superseded cost tiers) so bloat cannot block funding.
+  const prune=(map,currentKey,nodeReset)=>{
+   const out={},active=new Set(currentKey?[currentKey]:[]);
+   for(const [k,used] of Object.entries(map||{})){
+    if(!used||typeof used!=='object'||Array.isArray(used)||!Number.isSafeInteger(used.purchases)||used.purchases<0||!Number.isFinite(used.spent)||used.spent<0)continue;
+    if(active.has(k)){out[k]=used;continue;}
+    if(Number.isFinite(nodeReset)&&Number.isFinite(used.at)&&used.at<nodeReset)continue;
+    if(active.size)continue;
+    out[k]=used;
+   }
+   const keys=Object.keys(out),max=128;
+   if(keys.length>max)for(const k of keys.filter(x=>!active.has(x)).sort((a,b)=>(Number(out[a]?.at)||0)-(Number(out[b]?.at)||0)).slice(0,keys.length-max))delete out[k];
+   return out;
+  };
+  const entries=prune(rawEntries,key,reset.lastNodeReset);
   const used=entries[key]||{purchases:0,spent:0};
   const fundable=Number.isSafeInteger(used.purchases)&&used.purchases>=0&&Number.isFinite(used.spent)&&used.spent>=0&&
    (entries[key]||Object.keys(entries).length<128)&&purchases>=1&&purchases<=maxPurchases-used.purchases&&total<=limit-used.spent;
@@ -166,7 +181,22 @@ export function hashSpendingDecision(ns,action,options={}) {
  const corporateTotal=corporatePurchases>=1&&corporatePurchases<=corporateMaxPurchases?costOf(corporateAction,corporatePurchases):Infinity;
  const corporateKey=milestone?JSON.stringify([corporateAction,milestone.label,corporateAction==='Sell for Corporation Funds'&&Number.isFinite(milestone.target)?milestone.target:null]):null;
  const corporateLedger=read('tasks/corporation-hash-budget.json');
- const corporateEntries=corporateLedger?.schemaVersion===1&&corporateLedger.nodeReset===reset.lastNodeReset?corporateLedger.entries||{}:{};
+ const corporateRaw=corporateLedger?.schemaVersion===1&&corporateLedger.nodeReset===reset.lastNodeReset?corporateLedger.entries||{}:{};
+ // Ignore obsolete ledger entries (other milestones, old resets, superseded cost tiers) so bloat cannot block spending.
+ const pruneEntries=(map,currentKey,nodeReset)=>{
+  const out={},active=new Set(currentKey?[currentKey]:[]);
+  for(const [k,used] of Object.entries(map||{})){
+   if(!used||typeof used!=='object'||Array.isArray(used)||!Number.isSafeInteger(used.purchases)||used.purchases<0||!Number.isFinite(used.spent)||used.spent<0)continue;
+   if(active.has(k)){out[k]=used;continue;}
+   if(Number.isFinite(nodeReset)&&Number.isFinite(used.at)&&used.at<nodeReset)continue;
+   if(active.size)continue;
+   out[k]=used;
+  }
+  const keys=Object.keys(out),max=128;
+  if(keys.length>max)for(const k of keys.filter(x=>!active.has(x)).sort((a,b)=>(Number(out[a]?.at)||0)-(Number(out[b]?.at)||0)).slice(0,keys.length-max))delete out[k];
+  return out;
+ };
+ const corporateEntries=pruneEntries(corporateRaw,corporateKey,reset.lastNodeReset);
  const corporateUsed=corporateEntries[corporateKey]||{purchases:0,spent:0};
  const corporateLimit=milestone?.staged===true?20000:5000;
  const corporateRemaining=Number.isSafeInteger(corporateUsed.purchases)&&corporateUsed.purchases>=0&&Number.isFinite(corporateUsed.spent)&&corporateUsed.spent>=0&&
@@ -288,6 +318,20 @@ export function hashSpendingDecision(ns,action,options={}) {
 export function spendHashesWithPolicy(ns,action,target,quantity=1,options={},decide=hashSpendingDecision) {
  const decision=decide(ns,action,{...options,target,quantity});
  const record={at:Date.now(),pid:options.ownerPid||ns.pid,script:options.script||'hash-worker',action,target:target??null,quantity,...decision};
+ // Prune obsolete ledger entries when recording a charge; the active milestone's entry keeps its cap.
+ const pruneLedger=(map,currentKey,nodeReset)=>{
+  const out={},active=new Set(currentKey?[currentKey]:[]);
+  for(const [k,used] of Object.entries(map||{})){
+   if(!used||typeof used!=='object'||Array.isArray(used)||!Number.isSafeInteger(used.purchases)||used.purchases<0||!Number.isFinite(used.spent)||used.spent<0)continue;
+   if(active.has(k)){out[k]=used;continue;}
+   if(Number.isFinite(nodeReset)&&Number.isFinite(used.at)&&used.at<nodeReset)continue;
+   if(active.size)continue;
+   out[k]=used;
+  }
+  const keys=Object.keys(out),max=128;
+  if(keys.length>max)for(const k of keys.filter(x=>!active.has(x)).sort((a,b)=>(Number(out[a]?.at)||0)-(Number(out[b]?.at)||0)).slice(0,keys.length-max))delete out[k];
+  return out;
+ };
  const finish=(success,spent=0)=>{
   const receipt={...record,success,spent};
   // Native reads and writes are synchronous: no await separates the successful
@@ -295,8 +339,8 @@ export function spendHashesWithPolicy(ns,action,target,quantity=1,options={},dec
   if(success)try{
    if(record.corporateMilestone&&['Sell for Corporation Funds','Exchange for Corporation Research'].includes(action)){
     let saved;try{saved=JSON.parse(ns.read('tasks/corporation-hash-budget.json'));}catch{}
-    const entries=saved?.schemaVersion===1&&saved.nodeReset===record.nodeReset?saved.entries||{}:{};
-    const key=record.corporateMilestone.key,used=entries[key]||{purchases:0,spent:0};
+    const rawEntries=saved?.schemaVersion===1&&saved.nodeReset===record.nodeReset?saved.entries||{}:{};
+    const key=record.corporateMilestone.key,entries=pruneLedger(rawEntries,key,record.nodeReset),used=entries[key]||{purchases:0,spent:0};
     // Keep the entry's fundingGap baseline: corporation-manager compares against it before restarting the budget.
     entries[key]={...used,purchases:used.purchases+quantity,spent:used.spent+spent,at:record.at,gap:record.corporateMilestone.gap};
     ns.write('tasks/corporation-hash-budget.json',JSON.stringify({schemaVersion:1,nodeReset:record.nodeReset,entries}),'w');

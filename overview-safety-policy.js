@@ -7,10 +7,17 @@ export function overviewHackingPhase(stage,redPill,hasRedPill){
  if(stage?.name==='Buy The Red Pill')return stage.cashMs===0&&stage.repMs!==0?'Red Pill rep':stage.repMs===0&&stage.cashMs!==0?'Red Pill cash':'Red Pill';
  return hasRedPill?'sample XP':'waiting';
 }
+/** Reject corporation artifacts stamped by another BitNode or augmentation reset; legacy unstamped records pass. */
+export function corporationArtifactFresh(record,reset){
+ if(!record||typeof record!=='object'||Array.isArray(record))return false;
+ if(reset&&Number.isFinite(reset.lastNodeReset)&&Number.isFinite(record.nodeReset)&&record.nodeReset!==reset.lastNodeReset)return false;
+ if(reset&&Number.isFinite(reset.lastAugReset)&&Number.isFinite(record.augReset)&&record.augReset!==reset.lastAugReset)return false;
+ return true;
+}
 export function overviewResetMatches(record,reset){
  if(!reset)return true;
  if(!Number.isFinite(record?.at)||record.at<Math.max(reset.lastNodeReset||0,reset.lastAugReset||0))return false;
- return (record.nodeReset===undefined||record.nodeReset===reset.lastNodeReset)&&(record.augReset===undefined||record.augReset===reset.lastAugReset);
+ return corporationArtifactFresh(record,reset);
 }
 export function overviewTooltipPlacement(anchor,size,viewport){
  const pad=8,w=Math.max(1,viewport.width),h=Math.max(1,viewport.height),width=Math.min(size.width,w-pad*2),height=Math.min(size.height,h-pad*2);

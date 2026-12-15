@@ -230,7 +230,7 @@ export async function main(ns) {
     }
     await manageUnownedAugmentations(ns, omitAugs);
 
-    if (options.purchase && 13 in ownedSourceFiles && !ownedAugmentations.includes(staneksGift) && !options['ignore-stanek']) {
+    if (options.purchase && 13 in effectiveSourceFiles && !ownedAugmentations.includes(staneksGift) && !options['ignore-stanek']) {
         const first=ensureStanekFirst(ns);
         if(first.accepted)
             log(ns, "SUCCESS: Accepted Stanek's Gift before purchasing any other augmentation.",printToTerminal);

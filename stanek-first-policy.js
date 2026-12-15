@@ -5,10 +5,8 @@ const neuroFluxName = 'NeuroFlux Governor';
 export function stanekFirstState(ns) {
   const reset = ns.getResetInfo();
   const sf13 = Number(reset?.ownedSF?.[13] ?? reset?.ownedSF?.get?.(13) ?? 0);
-  if (reset.currentNode === 8)
-    return {eligible: false, installed: false, canAccept: false, blockers: [], reason: 'Stanek is unavailable in BN8'};
-  if (!(sf13 > 0))
-    return {eligible: false, installed: false, canAccept: false, blockers: [], reason: 'Stanek requires SF13'};
+  if (!(reset.currentNode === 13 || sf13 > 0))
+    return {eligible: false, installed: false, canAccept: false, blockers: [], reason: 'Stanek requires SF13 or BitNode 13'};
   let owned, installed;
   try {
     owned = ns.singularity.getOwnedAugmentations(true);

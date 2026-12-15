@@ -14,7 +14,7 @@ import {achievementActionAllowed} from './achievement-policy.js';
 import { augmentationCashReserve,claimSpending } from './spending-policy.js';
 import { chooseSleeveCrime } from './automation-policy.js';
 import { isScriptPaused } from './automation-control.js';
-import { factionWorkScores,bestFactionWork,sleeveFactionRepScore, sleeveReputationReservations,sleeveReputationTask, sleeveStartupPlan, bestSleeveCrime, sleeveCrimeChance, sleeveRepAssignments, purchaseSleeveAugBatch, sleeveTaskMatches, sleeveReserves, sleeveControlAllowed, sleeveOptionsError, sleeveAugSpendingBudget, sleeveBladeburnerTasks, sleeveBladeburnerSupport } from './sleeve-policy.js';
+import { factionWorkScores,bestFactionWork,sleeveFactionRepScore, sleeveReputationReservations,sleeveReputationTask, sleeveStartupPlan, bestSleeveCrime, sleeveCrimeChance, sleeveRepAssignments, purchaseSleeveAugBatch, sleeveTaskMatches, sleeveReserves, sleeveControlAllowed, sleeveOptionsError, sleeveAugSpendingBudget, sleeveBladeburnerTasks, sleeveBladeburnerSupport, sleeveRecoveryPerSecond } from './sleeve-policy.js';
 import { log, getConfiguration, instanceCount, disableLogs, getActiveSourceFiles, getNsDataThroughFile, formatMoney, formatDuration, tryGetBitNodeMultipliers } from './helpers.js'
 
 const argsSchema = [
@@ -392,11 +392,11 @@ async function mainLoop(ns) {
         // Crime success ignores shock; shock only scales experience. Recover first only when that reaches the gang
         // sooner than gym-training Strength/Defense at the reduced rate and then committing Homicide.
         // Rates are only measured on sleeves that are recovering, so keep the last one once they switch to training;
-        // otherwise use the native rate, 0.0002 x intelligence bonus per 200 ms cycle.
+        // otherwise use the native rate, 0.0003 x intelligence bonus per 200 ms cycle (0.0001 passive + 0.0002 work).
         const rates=recoveryObservation.sleeves.map(s=>s.rate).filter(r=>r>0);
         if(rates.length)lastRecoveryRate=rates.reduce((a,b)=>a+b,0)/rates.length;
         const meanInt=sleeveInfo.reduce((sum,s)=>sum+(Number(s.skills?.intelligence)||0),0)/Math.max(1,sleeveInfo.length);
-        const recoveryRate=lastRecoveryRate>0?lastRecoveryRate:0.0002*5*(1+.75*Math.pow(meanInt,.8)/600);
+        const recoveryRate=lastRecoveryRate>0?lastRecoveryRate:sleeveRecoveryPerSecond*(1+.75*Math.pow(meanInt,.8)/600);
         // Calibrate the base gym rate from sleeves that stayed at the gym (BN6 measured ~3.7 exp/s, not the nominal 10).
         if(!gymSnapshot||Date.now()-gymSnapshot.at>=300000){
             const observed=observeSleeveGymRate(gymSnapshot,sleeveInfo,actualTasks);gymSnapshot=observed.snapshot;

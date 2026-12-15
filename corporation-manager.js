@@ -9,7 +9,7 @@ import {achievementActionAllowed} from './achievement-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
 import { divisionBoostGain,expansionGain,corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,secondaryDivisionSavings,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
-import { investmentGrowthBank,investmentQuietHold, researchParents, extraResearch, productInvestment, investmentDecision, rescueShareIssue, growthShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
+import { investmentGrowthBank,investmentQuietHold, researchParents, extraResearch, expectedProductRevenue, productInvestment, investmentDecision, rescueShareIssue, growthShareIssue, shareSale, shareBuyback, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
 /** Standalone corporation controller: recipe-based supply, research, products,
@@ -790,7 +790,7 @@ export async function main(ns) {
     const upkeepValues=corporationUpkeepResearchValues(upkeepOffices,{samples:upkeepHistory.get(division),revenue:d.lastCycleRevenue,expenses:d.lastCycleExpenses,cycleSeconds});
     const context={upkeepValues,valid:options['development-speed']&&Number.isFinite(factor)&&(d.makesProducts||qualityRows.length===operationalCities.length&&qualityRows.length>0),rate,scienceFactor:factor,products:d.makesProducts,qualityRows,
       salesReady:sales.length===operationalCities.length&&sales.length>0,sellThrough,backlog:sales.some(r=>r.backlog),pricingGap:sales.length?Math.max(0,1-sellThrough):null,
-      matureProducts:products.filter(p=>p.developmentProgress>=100).length,maxProducts:d.maxProducts,canFundProduct:productInvestment(funds(),reserve,growthBank,Number(d.lastCycleRevenue)||0)>=10e6};
+      matureProducts:products.filter(p=>p.developmentProgress>=100).length,maxProducts:d.maxProducts,canFundProduct:productInvestment(funds(),reserve,growthBank,expectedProductRevenue({divisionRevenue:d.lastCycleRevenue,cycleSeconds,products:(d.products||[]).length,history:productHistory[division]}))>=10e6};
     researchContexts.set(division,context);return context;
   };
   const staffingGoals=new Map();
@@ -1201,7 +1201,8 @@ export async function main(ns) {
         ns.print('Corporation: selling materials in '+division+' — product development waits for a science multiplier of '+corporationProductScienceMinimum+'+ (currently '+science.toFixed(3)+', '+Math.round(Number(d.researchPoints)||0)+' research points).');}
       return;
     }
-    const investment=productInvestment(funds(),reserve,growthBank,Number(d.lastCycleRevenue)||0);if(!(investment>=10e6))return;
+    const expectedRevenue=expectedProductRevenue({divisionRevenue:d.lastCycleRevenue,cycleSeconds,products:(d.products||[]).length,history});
+    const investment=productInvestment(funds(),reserve,growthBank,expectedRevenue);if(!(investment>=10e6))return;
     const prefix=division===restaurant?'Apex Dining':division+' Auto',retiring=products.length>=d.maxProducts?chooseRetirement(products,prefix):null;
     const baseline=corporationProductBaseline(history,metric,retiring?.name);
     const at=Number(baseline.startedAt)||0;
@@ -1354,7 +1355,13 @@ export async function main(ns) {
 
       const available = Math.max(0, funds() - reserve);
       const profit = Math.max(0, (Number(info.revenue) || 0) - (Number(info.expenses) || 0)) * cycleSeconds;
-      growthBank = corporationGrowthBudget(info,reserve,growthBank,cycleSeconds,options['development-speed']);
+      const committedSecondary=secondaryFundingGoal();
+      const committedFunding=Math.max(0,
+        Number(growthGoal?.protect?growthGoal.amount:0)||0,
+        Number(committedSecondary?Math.min(committedSecondary.cost,Math.max(0,funds()-reserve)):0)||0,
+        Number(hashMilestone?.action==='Sell for Corporation Funds'?hashMilestone.gap:0)||0,
+        Number(financeDecision?.capitalBlocked?financeDecision.stageCapital:0)||0);
+      growthBank = corporationGrowthBudget(info,reserve,growthBank,cycleSeconds,options['development-speed'],committedFunding);
       inputBudget = available * 0.5;
       if (ACCEPT_INVESTMENT) {
         const offer=safe('Read investment offer',()=>c.getInvestmentOffer());

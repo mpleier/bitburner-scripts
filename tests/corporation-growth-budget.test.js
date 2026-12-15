@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import {treasuryPolicy,boostPurchaseBudget,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion} from '../corporation-policy.js';
 const info={funds:8e9,revenue:45000,expenses:34000};
 test('growth capital can use retained cash and windfalls while preserving all holds',()=>{
- assert.equal(corporationGrowthBudget(info,1e9,0,10,true),7e9);
- assert.equal(corporationGrowthBudget(info,1e9,0,10,false),7e9);
- assert.equal(corporationGrowthBudget({...info,funds:100e9},1e9,0,10,true),99e9);
- assert.equal(corporationGrowthBudget(info,1e9,0,10,true,2e9),5e9);
+ assert.equal(corporationGrowthBudget(info,1e9,0,10,true,4.25e9),1.05e9);
+ assert.equal(corporationGrowthBudget(info,1e9,0,10,false,4.25e9),27500);
+ assert.equal(corporationGrowthBudget({...info,funds:100e9},1e9,0,10,true,73.25e9),14.85e9);
  assert.equal(corporationGrowthBudget({...info,funds:1},1e9,0,10,true),0);
  for(const bank of [-1,NaN,Infinity])assert.equal(corporationGrowthBudget(info,1e9,bank,10,true),0);
 });
@@ -39,6 +38,12 @@ test('HQ increments need native affordability and estimated payback or observed 
 });
 
 test('development speed banks all profit for growth', () => {
- assert.equal(corporationGrowthBudget({funds: 2e9, revenue: 2e6, expenses: 1e6}, 1e8, 100e6, 10, true), 1.9e9);
- assert.equal(corporationGrowthBudget({funds: 400e6, revenue: 2e6, expenses: 1e6}, 50e6, 100e6, 10, true), 350e6);
+ // $1m/s profit over a 10 s cycle adds $10m to a $100m bank.
+ assert.equal(corporationGrowthBudget({funds: 2e9, revenue: 2e6, expenses: 1e6}, 1e8, 100e6, 10, true, 1.325e9), 285e6, 'the 15% floor of free cash still applies');
+ assert.equal(corporationGrowthBudget({funds: 400e6, revenue: 2e6, expenses: 1e6}, 50e6, 100e6, 10, true, 212.5e6), 110e6);
+});
+test('growth pacing is unchanged when no idle surplus remains', () => {
+ const paced = {funds: 2e9, revenue: 45000, expenses: 34000};
+ assert.equal(corporationGrowthBudget(paced, 1e9, 0, 10, true), 150e6);
+ assert.equal(corporationGrowthBudget(paced, 1e9, 0, 10, false), 27500);
 });

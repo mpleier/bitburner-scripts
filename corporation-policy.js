@@ -473,8 +473,10 @@ export function corporationGrowthBudget(info,reserve,bank,cycleSeconds=10,develo
  const cash=Number(info?.funds),revenue=Number(info?.revenue),expenses=Number(info?.expenses);
  if(![cash,revenue,expenses,reserve,cycleSeconds,committed].every(Number.isFinite)||cash<0||reserve<0||cycleSeconds<=0||committed<0||bank!==null&&(!Number.isFinite(bank)||bank<0))return 0;
  const free=Math.max(0,cash-reserve),profit=Math.max(0,revenue-expenses)*cycleSeconds;
- const available=Math.max(0,free-committed),retained=bank===null?available:bank;
- return Math.min(available,Math.max(retained+profit*(developmentSpeed?1:.25),developmentSpeed?free*.15:0,available));
+ const retained=bank===null?free:bank;
+ const original=Math.min(free,Math.max(retained+profit*(developmentSpeed?1:.25),developmentSpeed?free*.15:0));
+ const idleSurplus=free-reserve-committed-free*.25;
+ return Math.min(free,idleSurplus>0?Math.max(original,idleSurplus):original);
 }
 /** Tea and party requests, not a recurring fixed expense allowance. */
 export function corporationOfficeUpkeepNeed(office,teaCostPerEmployee=500000) {

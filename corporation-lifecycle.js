@@ -5,6 +5,28 @@ export const researchParents = {
  'uPgrade: Capacity.II':'uPgrade: Capacity.I','uPgrade: Dashboard':'uPgrade: Fulcrum',
 };
 export const extraResearch = ['Automatic Drug Administration','Go-Juice','CPH4 Injections','HRBuddy-Recruitment','HRBuddy-Training'];
+// Default 4 h product lifetime when no finished product duration is recorded.
+export const defaultProductLifetimeSeconds=4*3600;
+export function productLifetimeSeconds(history){
+ const entries=history&&typeof history==='object'?Object.values(history):[],durations=[];
+ for(const entry of entries){
+  if(!entry||typeof entry!=='object')continue;
+  const recorded=Number(entry.developmentMs);
+  if(Number.isFinite(recorded)&&recorded>0){durations.push(recorded);continue;}
+  const finished=Number(entry.finishedAt),started=Number(entry.startedAt);
+  if(Number.isFinite(finished)&&Number.isFinite(started)&&finished>started)durations.push(finished-started);
+ }
+ if(durations.length)return Math.max(600,durations.reduce((a,b)=>a+b,0)/durations.length/1000);
+ const starts=entries.map(entry=>Number(entry?.startedAt)).filter(value=>Number.isFinite(value)&&value>0).sort((a,b)=>a-b);
+ const gaps=starts.slice(1).map((value,index)=>value-starts[index]).filter(value=>value>0);
+ if(gaps.length)return Math.max(600,gaps.reduce((a,b)=>a+b,0)/gaps.length/1000);
+ return defaultProductLifetimeSeconds;
+}
+export function expectedProductRevenue({divisionRevenue=0,cycleSeconds=10,products=1,history=null}={}){
+ const revenue=Number(divisionRevenue),cycle=Number(cycleSeconds),count=Number(products);
+ if(!Number.isFinite(revenue)||revenue<0||!Number.isFinite(cycle)||cycle<=0)return 0;
+ return revenue/cycle/Math.max(1,Number.isFinite(count)?Math.floor(count):1)*productLifetimeSeconds(history);
+}
 export function productInvestment(cash,reserve,budget=Infinity,revenue=Infinity) {
  if(!Number.isFinite(cash)||!Number.isFinite(reserve)||cash<0||reserve<0||!(Number.isFinite(budget)||budget===Infinity)||budget<0)return 0;
  if(!(revenue===Infinity||Number.isFinite(revenue)&&revenue>=0))return 0;

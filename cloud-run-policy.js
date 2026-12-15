@@ -25,13 +25,23 @@ export const cloudPreferredBelowHomeRam=512;
 export function cloudPreferred(script,{homeMaxRam,cloudHosts}){
  return Object.hasOwn(cloudEligible,String(script).replace(/^\//,''))&&Number(homeMaxRam)<cloudPreferredBelowHomeRam&&Array.isArray(cloudHosts)&&cloudHosts.length>0;
 }
+/** Whether a host of `max` GB with `used` GB already in use can take a script wanting `ram` GB, under the same rule
+ *  cloud-run.js places scripts: it must fit, and a script over half the host only gets an empty host to itself. */
+export function cloudHostFits(max,used,ram){
+ return Number.isFinite(max)&&Number.isFinite(used)&&max-used>=ram&&(ram<=max/2||used===0);
+}
 /** RAM a daemon on a cloud server keeps free on its host: its own helpers' room (base) plus the cloud-eligible managers
  *  not yet running anywhere, which go to the same server. Without it the daemon's workers filled the 1 TB server
  *  right after an install, every manager launch then needed a second server, and a refused purchase left sleeve,
- *  gangs, stockmaster and the hash spender unstarted. Capped so hacking keeps a share of the server. */
-export function cloudManagerReserve({ram={},running=new Set(),max=0,base=128,cap=0.6}){
+ *  gangs, stockmaster and the hash spender unstarted. Capped so hacking keeps a share of the server.
+ *  Only managers that fit beside the daemon (the host is never empty while the daemon runs) and that are expected to
+ *  run count: corporation-manager.js (859 GB) can never share a 1 TB host, and a manager disabled for this BitNode or
+ *  Source Files would otherwise hold RAM forever. `applicable` is the caller's set (or filter) of managers it will
+ *  actually start; omit it to count every placeable one. */
+export function cloudManagerReserve({ram={},running=new Set(),max=0,base=128,cap=0.6,applicable=null}){
+ const applies=script=>!applicable||(typeof applicable==='function'?applicable(script)!==false:typeof applicable.has==='function'?applicable.has(script):true);
  let pending=0;
- for(const [script,size]of Object.entries(ram))if(script!=='daemon.js'&&!running.has(script)&&Number.isFinite(size)&&size>0)pending+=size;
+ for(const [script,size]of Object.entries(ram))if(script!=='daemon.js'&&!running.has(script)&&Number.isFinite(size)&&size>0&&applies(script)&&cloudHostFits(max,1,size))pending+=size;
  return Math.max(0,Math.min(base+pending,Math.max(base,cap*max)));
 }
 /** cloud-run hosts reachable from home (purchased servers connect to home). */
@@ -62,19 +72,18 @@ export function importClosure(entry,read,limit=200){
 }
 /** The cloud-run server with the least free RAM that still fits the script (keeps large ones free). A script over half a
  *  server's size does not share it: corporation-manager.js (859 GB in BN1) took a fresh 1 TB server and left the
- *  daemon, sleeve, gangs and stockmaster no room; such a script gets a server of its own instead. */
+ *  daemon, sleeve, gangs and stockmaster no room; such a script gets an empty server to itself instead. */
 export function chooseCloudHost(servers,ram){
- return (Array.isArray(servers)?servers:[]).filter(s=>typeof s?.name==='string'&&s.name.startsWith(cloudHostPrefix)&&Number.isFinite(s.max)&&Number.isFinite(s.used)&&s.max-s.used>=ram&&ram<=s.max/2)
+ return (Array.isArray(servers)?servers:[]).filter(s=>typeof s?.name==='string'&&s.name.startsWith(cloudHostPrefix)&&cloudHostFits(s.max,s.used,ram))
   .sort((a,b)=>(a.max-a.used)-(b.max-b.used)||a.name.localeCompare(b.name))[0]?.name??null;
 }
-/** Smallest power-of-two size (at least 1 TB, room for several managers) affordable within budget, or null. */
+/** Smallest power-of-two size (at least 1 TB, room for several managers) affordable within budget, or null. A script
+ *  that only fits on a server of its own may still take one it fits (ram <= size) when twice its RAM is unaffordable. */
 export function cloudPurchaseRam(ram,budget,cost,maxRam){
  if(!(ram>0)||!(budget>0)||typeof cost!=='function')return null;
- for(let size=1024;size<=maxRam;size*=2){
-  if(size<ram*2)continue;
-  const price=cost(size);if(Number.isFinite(price)&&price<=budget)return size;
-  return null;
- }
+ const affordable=size=>{const price=cost(size);return Number.isFinite(price)&&price<=budget;};
+ for(let size=1024;size<=maxRam;size*=2)if(size>=ram*2&&affordable(size))return size;
+ for(let size=1024;size<=maxRam;size*=2)if(size>=ram&&affordable(size))return size;
  return null;
 }
 /** Files changed on the cloud server since `since` that belong back on home. */

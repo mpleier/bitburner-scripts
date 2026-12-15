@@ -17,6 +17,259 @@ export function optimalBoostTargets(materials, space) {
   return result;
 }
 
+const BOOST_RATE = 0.002;
+const BOOST_EXPONENT = 0.73;
+
+function boostCityTerm(stored, factors) {
+  let mult = 1;
+  for (const name of Object.keys(factors)) {
+    const factor = Number(factors[name]) || 0;
+    if (factor === 0) continue;
+    const qty = Math.max(0, Number(stored[name]) || 0);
+    mult *= Math.pow(1 + BOOST_RATE * qty, factor);
+  }
+  return Math.pow(mult, BOOST_EXPONENT);
+}
+
+function boostTerms(market) {
+  const stored = { ...(market.stored || {}) };
+  const factors = { ...(market.factors || {}) };
+  return { stored, factors };
+}
+
+function boostAllocationState(markets) {
+  return markets.map((market, index) => {
+    const key = market.key ?? String(index);
+    const { stored, factors } = boostTerms(market);
+    const initialStored = { ...stored };
+    const items = [];
+    for (const material of market.materials || []) {
+      const name = material.name;
+      const factor = Number(material.factor ?? factors[name]) || 0;
+      const size = Number(material.size) || 0;
+      const price = Number(material.price) || 0;
+      if (!(factor > 0 && size > 0 && price > 0)) continue;
+      factors[name] = factor;
+      if (!Object.prototype.hasOwnProperty.call(stored, name)) stored[name] = Number(material.stored) || 0;
+      items.push({ name, factor, size, price, stored: Math.max(0, Number(stored[name]) || 0), purchase: 0 });
+    }
+    const space = Number.isFinite(Number(market.space)) ? Math.max(0, Number(market.space)) : Infinity;
+    const capacity = Number.isFinite(Number(market.capacity)) ? Math.max(0, Number(market.capacity)) : null;
+    return { key, space, remainingSpace: space, capacity, stored, initialStored, factors, items, term: 0 };
+  });
+}
+
+function refreshTerms(states) {
+  for (const state of states) state.term = boostCityTerm(state.stored, state.factors);
+}
+
+function greedyBoostFill(states, { mode, budget = Infinity }) {
+  refreshTerms(states);
+  let remainingBudget = Number.isFinite(budget) ? Math.max(0, budget) : Infinity;
+  const EPS = 1e-9;
+  for (let iteration = 0; iteration < 2000; iteration++) {
+    if (remainingBudget <= EPS) break;
+    const candidates = [];
+    for (const state of states) {
+      if (!(state.remainingSpace > EPS)) continue;
+      for (const item of state.items) {
+        const score = state.term * item.factor * BOOST_RATE / ((1 + BOOST_RATE * item.stored) * (mode === 'cash' ? item.price : item.size));
+        if (score > 0) candidates.push({ state, item, score });
+      }
+    }
+    if (!candidates.length) break;
+    let maxScore = 0;
+    for (const candidate of candidates) if (candidate.score > maxScore) maxScore = candidate.score;
+    if (!(maxScore > 0)) break;
+    const tolerance = maxScore * (1 - 1e-12);
+    const group = candidates.filter(candidate => candidate.score >= tolerance);
+    let nextScore = 0;
+    for (const candidate of candidates) if (candidate.score < tolerance && candidate.score > nextScore) nextScore = candidate.score;
+    const dNeeded = nextScore > 0 ? (maxScore / nextScore - 1) / BOOST_RATE : Infinity;
+    let dLimit = Infinity;
+    if (mode === 'cash' && Number.isFinite(remainingBudget)) {
+      let resource = 0;
+      for (const { item } of group) resource += item.price * (1 + BOOST_RATE * item.stored);
+      if (resource > 0) dLimit = Math.min(dLimit, remainingBudget / resource);
+    }
+    const byState = new Map();
+    for (const entry of group) {
+      let list = byState.get(entry.state);
+      if (!list) byState.set(entry.state, list = []);
+      list.push(entry.item);
+    }
+    for (const [state, items] of byState) {
+      let resource = 0;
+      for (const item of items) resource += item.size * (1 + BOOST_RATE * item.stored);
+      if (resource > 0) dLimit = Math.min(dLimit, state.remainingSpace / resource);
+    }
+    let d = Math.min(dNeeded, dLimit);
+    if (!(d > 0) || !Number.isFinite(d)) break;
+    for (const { state, item } of group) {
+      const delta = (1 + BOOST_RATE * item.stored) * d;
+      if (!(delta > 0)) continue;
+      const spaceDelta = delta * item.size;
+      const budgetDelta = delta * item.price;
+      if (Number.isFinite(remainingBudget) && budgetDelta > remainingBudget) continue;
+      if (spaceDelta > state.remainingSpace + EPS) continue;
+      item.stored += delta;
+      item.purchase += delta;
+      state.stored[item.name] = item.stored;
+      state.remainingSpace = Math.max(0, state.remainingSpace - spaceDelta);
+      if (Number.isFinite(remainingBudget)) remainingBudget = Math.max(0, remainingBudget - budgetDelta);
+    }
+    refreshTerms(states);
+  }
+}
+
+/**
+ * Allocate boost purchases across city/material pairs by marginal production gain.
+ * Each market is { key, space, capacity?, stored, factors, materials:[{name,factor,size,price,stored}] }.
+ */
+export function allocateBoostPurchases({ markets = [], budget = Infinity } = {}) {
+  const states = boostAllocationState(markets);
+  const allocations = {};
+  for (const state of states) allocations[state.key] = Object.fromEntries(state.items.map(item => [item.name, 0]));
+  const activeStates = states.filter(state => state.items.length && state.space > 0);
+  if (!activeStates.length) return { allocations, cost: 0 };
+
+  const snapshot = () => {
+    let cost = 0;
+    const result = {};
+    for (const state of states) {
+      result[state.key] = Object.fromEntries(state.items.map(item => {
+        const qty = item.purchase;
+        return [item.name, qty];
+      }));
+      for (const item of state.items) cost += item.purchase * item.price;
+    }
+    return { allocations: result, cost };
+  };
+
+  const currentCost = () => states.reduce((sum, state) => sum + state.items.reduce((total, item) => total + item.purchase * item.price, 0), 0);
+
+  if (activeStates.length === 1) {
+    const state = activeStates[0];
+    if (state.items.length && state.space > 0) {
+      const currentSpace = state.items.reduce((sum, item) => sum + item.size * Math.max(0, Number(state.initialStored[item.name]) || 0), 0);
+      const totalSpace = state.capacity !== null ? state.capacity : state.space + currentSpace;
+      const targets = optimalBoostTargets(state.items.map(item => ({ name: item.name, factor: item.factor, size: item.size })), totalSpace);
+      for (const item of state.items) item.purchase = Math.max(0, (Number(targets[item.name]) || 0) - item.stored);
+      const purchaseSpace = state.items.reduce((sum, item) => sum + item.purchase * item.size, 0);
+      const spaceOptimalCost = currentCost();
+      if (purchaseSpace <= state.space + 1e-6 && (!Number.isFinite(budget) || spaceOptimalCost <= budget + 1e-9)) {
+        return snapshot();
+      }
+      for (const item of state.items) item.purchase = 0;
+    }
+  }
+
+  if (!Number.isFinite(budget)) {
+    greedyBoostFill(activeStates, { mode: 'space' });
+    return snapshot();
+  }
+
+  const spaceStates = boostAllocationState(markets).filter(state => state.items.length && state.space > 0);
+  greedyBoostFill(spaceStates, { mode: 'space' });
+  const spaceCost = spaceStates.reduce((sum, state) => sum + state.items.reduce((total, item) => total + item.purchase * item.price, 0), 0);
+  if (spaceCost <= budget + 1e-9) {
+    for (const state of states) {
+      const source = spaceStates.find(candidate => candidate.key === state.key);
+      state.items.forEach((item, index) => { item.purchase = source ? source.items[index].purchase : 0; });
+    }
+    return snapshot();
+  }
+
+  greedyBoostFill(activeStates, { mode: 'cash', budget });
+  const result = snapshot();
+  if (result.cost > budget) {
+    const scale = budget / result.cost;
+    for (const key of Object.keys(result.allocations)) {
+      for (const name of Object.keys(result.allocations[key])) result.allocations[key][name] *= scale;
+    }
+    result.cost = budget;
+  }
+  return result;
+}
+
+/**
+ * Dynamic free space for boosts: reserve input/output buffers over the next cycles plus a minimum
+ * warehouse share. Only the 90%-used guard remains as a hard safety stop.
+ */
+export function boostWarehouseHeadroom({
+  warehouse = null,
+  industry = null,
+  items = {},
+  materialData = {},
+  boostMaterials = [],
+  stored = null,
+  cycleSeconds = 10,
+  cycles = 2,
+  minBufferFraction = 0.1,
+  hardSafetyFraction = 0.9,
+} = {}) {
+  const size = Math.max(0, Number(warehouse?.size) || 0);
+  const used = Math.max(0, Number(warehouse?.sizeUsed) || 0);
+  const pressure = size > 0 ? used / size : 1;
+  const hardStop = !(size > 0) || pressure > hardSafetyFraction;
+  const sizeOf = name => {
+    const fromData = Number(materialData?.[name]?.size);
+    if (Number.isFinite(fromData) && fromData > 0) return fromData;
+    const boost = boostMaterials.find(item => item.name === name);
+    if (boost && Number(boost.size) > 0) return Number(boost.size);
+    return 0;
+  };
+  const storedOf = name => {
+    if (stored && Number.isFinite(Number(stored[name]))) return Math.max(0, Number(stored[name]));
+    return Math.max(0, Number(items?.[name]?.stored) || 0);
+  };
+  const recipe = industry?.requiredMaterials || {};
+  const produced = industry?.producedMaterials || [];
+  let outputRate = 0;
+  for (const name of produced) {
+    const item = items?.[name];
+    if (item) outputRate = Math.max(outputRate, Math.max(0, Number(item.productionAmount) || 0));
+  }
+  if (!(outputRate > 0)) {
+    for (const [name, coefficient] of Object.entries(recipe)) {
+      const item = items?.[name];
+      const rate = Number(item?.productionAmount) || 0;
+      const coeff = Number(coefficient) || 0;
+      if (rate < 0 && coeff > 0) outputRate = Math.max(outputRate, -rate / coeff);
+    }
+  }
+  let inputSpace = 0;
+  for (const [name, coefficient] of Object.entries(recipe)) {
+    const item = items?.[name];
+    const rate = Number(item?.productionAmount) || 0;
+    const consumption = rate < 0 ? -rate : Math.max(0, outputRate * Math.max(0, Number(coefficient) || 0));
+    if (!(consumption > 0)) continue;
+    const needed = consumption * Math.max(0, Number(cycleSeconds) || 0) * Math.max(0, Number(cycles) || 0);
+    const shortfall = Math.max(0, needed - storedOf(name));
+    inputSpace += shortfall * sizeOf(name);
+  }
+  let outputSpace = 0;
+  for (const name of produced) {
+    const item = items?.[name];
+    if (!item) continue;
+    const production = Math.max(0, Number(item.productionAmount) || 0);
+    const sold = Math.max(0, Number(item.actualSellAmount) || 0);
+    const net = Math.max(0, production - sold);
+    if (!(net > 0)) continue;
+    outputSpace += net * Math.max(0, Number(cycleSeconds) || 0) * Math.max(0, Number(cycles) || 0) * sizeOf(name);
+  }
+  const minimumBuffer = Math.min(1, Math.max(0, Number(minBufferFraction) || 0)) * size;
+  const bufferSpace = Math.min(size, Math.max(minimumBuffer, inputSpace + outputSpace));
+  const capacity = Math.max(0, size - bufferSpace);
+  const currentBoostSpace = boostMaterials.reduce((sum, boost) => sum + storedOf(boost.name) * sizeOf(boost.name), 0);
+  const freeSpace = hardStop ? 0 : Math.max(0, capacity - used);
+  return {
+    size, used, pressure, hardStop, bufferSpace, capacity,
+    freeSpace,
+    boostCapacity: Math.max(0, freeSpace + currentBoostSpace),
+  };
+}
+
 export function nextSaleMultiplier(item, current = 1) {
   const produced = Math.max(0, Number(item?.productionAmount) || 0);
   const sold = Math.max(0, Number(item?.actualSellAmount) || 0);

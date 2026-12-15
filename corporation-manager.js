@@ -436,6 +436,15 @@ export async function main(ns) {
 
   // ---- Hash spends ------------------------------------------------------
   const cSafeHashCost=(action,quantity=1)=>{try{return ns.hacknet.hashCost(action,quantity);}catch{return Infinity;}};
+  // The hash spender enforces a per-milestone ledger (purchases and hashes). A fallback quote must satisfy the
+  // same budget or it publishes a milestone the spender rejects while its reserve still blocks every other sink.
+  const corporateHashBudget=(key,limit,maxPurchases)=>{
+    let saved;try{saved=JSON.parse(ns.read('tasks/corporation-hash-budget.json'));}catch{}
+    const entries=saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset?saved.entries||{}:{};
+    const used=entries[key]||{purchases:0,spent:0};
+    const valid=Number.isSafeInteger(used.purchases)&&used.purchases>=0&&Number.isFinite(used.spent)&&used.spent>=0;
+    return {remainingPurchases:valid?maxPurchases-used.purchases:0,remainingHashes:valid?limit-used.spent:0,canAdd:!!entries[key]||Object.keys(entries).length<128};
+  };
   const quoteCorporateHashes=(funding,research=[],limit=5000,maxPurchases=16)=>{
     let saved;try{saved=JSON.parse(ns.read('tasks/corporation-hash-budget.json'));}catch{}
     const entries=saved?.schemaVersion===1&&saved.nodeReset===resetInfo.lastNodeReset?saved.entries||{}:{};
@@ -536,9 +545,11 @@ export async function main(ns) {
     if(!hashMilestone&&research.length){
       const r=research[0],gap=Math.max(1,r.cost-r.points),needed=Math.min(16,Math.ceil(gap/1000));
       const capacity=Math.max(available,Number((()=>{try{return ns.hacknet.hashCapacity();}catch{return 0;}})())||0);
+      const budget=corporateHashBudget(JSON.stringify(['Exchange for Corporation Research',r.division+': '+r.name,null]),20000,32);
       for(let purchases=needed;purchases>=1;purchases--){
         const cost=Number(cSafeHashCost('Exchange for Corporation Research',purchases));
         if(!(Number.isFinite(cost)&&cost>0&&cost<=capacity))continue;
+        if(!budget.canAdd||purchases>budget.remainingPurchases||cost>budget.remainingHashes)continue;
         hashMilestone={action:'Exchange for Corporation Research',label:r.division+': '+r.name,gap:Math.min(gap,purchases*1000),reward:1000,purchases,totalHashes:cost,division:r.division,research:r.name,target:r.cost,staged:true};
         break;
       }

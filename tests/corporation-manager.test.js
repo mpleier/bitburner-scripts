@@ -4,9 +4,10 @@ import { main } from '../corporation-manager.js';
 
 /** Run a real manager cycle against a minimal game API, then stop at nextUpdate. */
 async function cycle({ hashCapacity = 10000, exportCost = 20e9, cash = 3e12, wallet = 100, nodeCost = 3,
-    products = [], upgradeCosts = {}, lastProductAt = 0, playerReserve = 0, office = null, expenses = 0, revenue = 0, phases = [], advertCost = Infinity, salePrice = 'MP', extraDivision = null, material = {}, warehouse = {}, warehouseCost = Infinity, smartSupply = true, researchPoints = 40000, researchCost = Infinity, researched = [], researchNames = [],industryCosts = {}, maintaining = false, industryNames = [], savedGrowthBank = null, officeStepCost=Infinity, omitDivisions=[],divisionProfit=0,productData={},scienceFactor=undefined,researchSample=null,marketSample=null,researchCosts={},researchFail=null,upkeepSample=null, publicCompany=false, valuation=0, ownedShares=1e9, offer=null, dividendRate=0, managerOptions={}, hashes=0, hashCosts={}, calibrationSample=null, productMetricSample=null, initialUpgradeLevels={}, advertFailure=false, recoverySample=null, divisionAwareness=0, divisionPopularity=0, advertCostAfterWilsonQuote=null, initialAdvertCounts={}, warehouseAvailable=null, productHistorySample=null } = {}) {
+    products = [], upgradeCosts = {}, lastProductAt = 0, playerReserve = 0, office = null, expenses = 0, revenue = 0, phases = [], advertCost = Infinity, salePrice = 'MP', extraDivision = null, material = {}, warehouse = {}, warehouseCost = Infinity, smartSupply = true, researchPoints = 40000, researchCost = Infinity, researched = [], researchNames = [],industryCosts = {}, maintaining = false, industryNames = [], savedGrowthBank = null, officeStepCost=Infinity, omitDivisions=[],divisionProfit=0,productData={},scienceFactor=undefined,researchSample=null,marketSample=null,researchCosts={},researchFail=null,upkeepSample=null, publicCompany=false, valuation=0, ownedShares=1e9, offer=null, dividendRate=0, managerOptions={}, hashes=0, hashCosts={}, hashBudget=null, calibrationSample=null, productMetricSample=null, initialUpgradeLevels={}, advertFailure=false, recoverySample=null, divisionAwareness=0, divisionPopularity=0, advertCostAfterWilsonQuote=null, initialAdvertCounts={}, warehouseAvailable=null, productHistorySample=null } = {}) {
   const stop = new Error('test cycle complete');
   const files={};
+  if (hashBudget) files['tasks/corporation-hash-budget.json'] = JSON.stringify({schemaVersion: 1, nodeReset: 1, entries: hashBudget});
   const calls = { inputs: [], research: [], expanded: [], industries: [], exports: [], products: [], retired: [], nodes: 0, upgrades: [], logs: [], unlocks: [], tea: [], parties: [], jobs: [], adverts: [], sales: [], dividends: [], investments: [], hashes: [], sequence: [] };
   const unlocked = new Set(['Warehouse API', 'Smart Supply']);
   if (office) unlocked.add('Office API');
@@ -205,6 +206,13 @@ test('real hash worker reserves a research target the pool can hold before the b
  const tiny=await cycle({cash:100e9,wallet:1e12,researchPoints:0,researchCost:5000,hashes:150,hashCapacity:150,hashCosts:{[target]:200}});
  const tinyGoal=JSON.parse(tiny.files['tasks/corporation-hash-goal.json']);assert.equal(tinyGoal.milestone,null);assert.equal(tinyGoal.capacityNeed,200);
  assert.equal(JSON.parse(full.files['tasks/corporation-hash-goal.json']).capacityNeed,null);
+});
+test('a research milestone the hash ledger cannot fund is not published',async()=>{
+ const target='Exchange for Corporation Research',key=JSON.stringify([target,'Agri: Hi-Tech R&D Laboratory',null]);
+ const nearCap=await cycle({cash:100e9,wallet:1e12,researchPoints:0,researchCost:5000,hashes:150,hashCapacity:700,hashCosts:{[target]:200},hashBudget:{[key]:{purchases:1,spent:19900}}});
+ assert.equal(JSON.parse(nearCap.files['tasks/corporation-hash-goal.json']).milestone,null);
+ const room=await cycle({cash:100e9,wallet:1e12,researchPoints:0,researchCost:5000,hashes:150,hashCapacity:700,hashCosts:{[target]:200},hashBudget:{[key]:{purchases:1,spent:100}}});
+ assert.equal(JSON.parse(room.files['tasks/corporation-hash-goal.json']).milestone.purchases,3);
 });
 test('real hash worker can complete a foundation funding gap above its old emergency threshold',async()=>{
  const target='Sell for Corporation Funds';

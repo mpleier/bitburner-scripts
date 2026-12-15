@@ -109,7 +109,7 @@ test('native stock cleanup uses the fresh inventory and never erases old counts 
 test('cheap low-value offers cannot hide an affordable high-value augmentation from the shortlist',()=>{
  const offers=Array.from({length:8},(_,i)=>offer('Cheap'+i,1,{strength_exp:1.00001}));offers.push(offer('Useful',100,{strength_exp:10}));
  const p=planSleeveAugPurchase({sleeve:sleeve(),offers,budget:100,crimes});assert.deepEqual(p.names,['Useful']);
- const bounded=planSleeveAugPurchase({sleeve:sleeve(),offers:[offer('Useful',100,{strength_exp:10})],budget:100,crimes,horizon:1e9});assert.equal(bounded.horizon,900);
+ const bounded=planSleeveAugPurchase({sleeve:sleeve(),offers:[offer('Useful',100,{strength_exp:10})],budget:100,crimes,horizon:1e9});assert.equal(bounded.horizon,86400);
 });
 
 test('urgent home RAM reclamation takes precedence over a remote-only stock refresh',async()=>{

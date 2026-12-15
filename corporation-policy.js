@@ -469,14 +469,12 @@ export function scoreCorporationGrowth(plans,market){
 }
 
 /** A bounded share of retained capital can compete for scored growth plans each cycle. */
-export function corporationGrowthBudget(info,reserve,bank,cycleSeconds=10,developmentSpeed=false) {
+export function corporationGrowthBudget(info,reserve,bank,cycleSeconds=10,developmentSpeed=false,committed=0) {
  const cash=Number(info?.funds),revenue=Number(info?.revenue),expenses=Number(info?.expenses);
- if(![cash,revenue,expenses,reserve,cycleSeconds].every(Number.isFinite)||cash<0||reserve<0||cycleSeconds<=0||bank!==null&&(!Number.isFinite(bank)||bank<0))return 0;
+ if(![cash,revenue,expenses,reserve,cycleSeconds,committed].every(Number.isFinite)||cash<0||reserve<0||cycleSeconds<=0||committed<0||bank!==null&&(!Number.isFinite(bank)||bank<0))return 0;
  const free=Math.max(0,cash-reserve),profit=Math.max(0,revenue-expenses)*cycleSeconds;
- const retained=bank===null?free:bank;
- // Development speed retains all profit for growth. At 75% the unbudgeted quarter piled up out of reach: BN6.2
- // had $380m of funds but $100m of growth budget, against $1.2b+ upgrades. The reserve still protects operations.
- return Math.min(free,Math.max(retained+profit*(developmentSpeed?1:.25),developmentSpeed?free*.15:0));
+ const available=Math.max(0,free-committed),retained=bank===null?available:bank;
+ return Math.min(available,Math.max(retained+profit*(developmentSpeed?1:.25),developmentSpeed?free*.15:0,available));
 }
 /** Tea and party requests, not a recurring fixed expense allowance. */
 export function corporationOfficeUpkeepNeed(office,teaCostPerEmployee=500000) {

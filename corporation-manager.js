@@ -790,7 +790,7 @@ export async function main(ns) {
     const upkeepValues=corporationUpkeepResearchValues(upkeepOffices,{samples:upkeepHistory.get(division),revenue:d.lastCycleRevenue,expenses:d.lastCycleExpenses,cycleSeconds});
     const context={upkeepValues,valid:options['development-speed']&&Number.isFinite(factor)&&(d.makesProducts||qualityRows.length===operationalCities.length&&qualityRows.length>0),rate,scienceFactor:factor,products:d.makesProducts,qualityRows,
       salesReady:sales.length===operationalCities.length&&sales.length>0,sellThrough,backlog:sales.some(r=>r.backlog),pricingGap:sales.length?Math.max(0,1-sellThrough):null,
-      matureProducts:products.filter(p=>p.developmentProgress>=100).length,maxProducts:d.maxProducts,canFundProduct:productInvestment(funds(),reserve,growthBank)>=10e6};
+      matureProducts:products.filter(p=>p.developmentProgress>=100).length,maxProducts:d.maxProducts,canFundProduct:productInvestment(funds(),reserve,growthBank,Number(d.lastCycleRevenue)||0)>=10e6};
     researchContexts.set(division,context);return context;
   };
   const staffingGoals=new Map();
@@ -1201,7 +1201,7 @@ export async function main(ns) {
         ns.print('Corporation: selling materials in '+division+' — product development waits for a science multiplier of '+corporationProductScienceMinimum+'+ (currently '+science.toFixed(3)+', '+Math.round(Number(d.researchPoints)||0)+' research points).');}
       return;
     }
-    const investment=productInvestment(funds(),reserve,growthBank);if(!(investment>=10e6))return;
+    const investment=productInvestment(funds(),reserve,growthBank,Number(d.lastCycleRevenue)||0);if(!(investment>=10e6))return;
     const prefix=division===restaurant?'Apex Dining':division+' Auto',retiring=products.length>=d.maxProducts?chooseRetirement(products,prefix):null;
     const baseline=corporationProductBaseline(history,metric,retiring?.name);
     const at=Number(baseline.startedAt)||0;
@@ -1228,7 +1228,8 @@ export async function main(ns) {
     const issue = rescueShareIssue(info, reserve, minOwnership);
     if (issue > 0) { attempt('Issue emergency operating capital', () => c.issueNewShares(issue)); return; }
     // Growth capital whenever an issue is allowed; buybacks below restore ownership from spare player cash.
-    const growthIssue=recovering?0:growthShareIssue(info,{minOwnership:Number(options['issue-min-ownership']),growth:!!(options['development-speed']||growthPhase?.active)});
+    const issueMinOwnership=Math.max(Number(options['issue-min-ownership']),minOwnership);
+    const growthIssue=recovering?0:growthShareIssue(info,{minOwnership:issueMinOwnership,growth:!!(options['development-speed']||growthPhase?.active)});
     if(growthIssue>0){const before=funds();if(attempt('Issue shares for growth capital',()=>c.issueNewShares(growthIssue))){
       growthBank=investmentGrowthBank({bank:growthBank,raised:Math.max(0,funds()-before),free:Math.max(0,funds()-reserve)});
       ns.print(`Issued ${growthIssue} shares for growth capital: +$${Math.round(Math.max(0,funds()-before))}.`);}return;}

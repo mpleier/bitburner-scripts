@@ -246,7 +246,7 @@ test('unaffordable Export waits without repeatedly attempting illegal routes', a
 test('a division-wide product is created once despite six active cities', async () => {
   const { calls } = await cycle();
   assert.equal(calls.products.length, 1);
-  assert.equal(calls.products[0].cost, 29.95e9);
+  assert.equal(calls.products[0].cost, 20e6);
   assert.ok(!calls.logs.some(line => /duplicate product/.test(line)));
 });
 

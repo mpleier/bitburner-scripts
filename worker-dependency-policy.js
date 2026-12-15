@@ -38,3 +38,23 @@ export function relativeWorkerDependencies(entry, read) {
   }
   return result;
 }
+
+/** Static RAM fallbacks for the HGW workers (base 1.6 + referenced ns functions). */
+export const WORKER_RAM_FALLBACKS = Object.freeze({hack: 1.85, grow: 1.9, weak: 1.9});
+const WORKER_SCRIPTS = Object.freeze({hack: '/Remote/hack-target.js', grow: '/Remote/grow-target.js', weak: '/Remote/weak-target.js'});
+
+export function workerScriptRam(ns, file, fallback) {
+  try {
+    const ram = typeof ns?.getScriptRam === 'function' ? ns.getScriptRam(file) : 0;
+    if (Number.isFinite(ram) && ram > 0) return ram;
+  } catch {}
+  return fallback;
+}
+
+export function hackingWorkerRam(ns) {
+  return {
+    hack: workerScriptRam(ns, WORKER_SCRIPTS.hack, WORKER_RAM_FALLBACKS.hack),
+    grow: workerScriptRam(ns, WORKER_SCRIPTS.grow, WORKER_RAM_FALLBACKS.grow),
+    weak: workerScriptRam(ns, WORKER_SCRIPTS.weak, WORKER_RAM_FALLBACKS.weak),
+  };
+}

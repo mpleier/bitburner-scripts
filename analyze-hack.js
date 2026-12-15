@@ -1,4 +1,5 @@
 import { getConfiguration, disableLogs, formatMoney as importedFormatMoney, formatDuration, scanAllServers } from './helpers.js'
+import { hackingWorkerRam } from './worker-dependency-policy.js'
 
 const argsSchema = [
     ['all', false], // Set to true to report on all servers, not just the ones within our hack level
@@ -23,9 +24,7 @@ export async function main(ns) {
     let serverNames = [""]; // Provide a type hint to the IDE
     serverNames = scanAllServers(ns);
 
-    var weaken_ram = 1.75;
-    var grow_ram = 1.75;
-    var hack_ram = 1.7;
+    const { hack: hack_ram, grow: grow_ram, weak: weaken_ram } = hackingWorkerRam(ns);
 
     var hack_percent = options['hack-percent'] / 100;
     var use_est_hack_percent = false;

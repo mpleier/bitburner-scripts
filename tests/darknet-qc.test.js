@@ -122,6 +122,23 @@ test('both deployment lists include the feedback dependency',()=>{
   for(const file of ['darknet-manager.js','darknet-node.js'])assert.match(readFileSync(new URL('../'+file,import.meta.url),'utf8'),/const codeFiles = DARKNET_CODE_FILES;/);
 });
 
+for(const model of ['NIL','DeepGreen'])test(model+' retains progress when mined feedback replaces details.data',async()=>{
+ const p=puzzle(model,'z9Y8','alphanumeric');p.details.probeBudget=3;
+ const state={};let solved=false,signature=null;
+ for(let i=0;i<100;i++) {
+  p.details.data=p.logs[0]?.data??'';
+  const before=p.guesses.length;
+  const result=await solveFeedbackPassword(p.details,p.auth,p.readLogs,state);
+  assert.ok(p.guesses.length-before<=3);
+  if(result.success){assert.equal(result.password,'z9Y8');solved=true;break;}
+  assert.match(result.reason,/progress retained/);
+  if(signature===null)signature=state.signature;
+  else assert.equal(state.signature,signature,'feedback data echoed through details must not reset '+model+' progress');
+ }
+ assert.equal(solved,true,'feedback data echoed through details must not reset '+model+' progress');
+ assert.ok(signature);
+ assert.equal(new Set(p.guesses).size,p.guesses.length,'feedback data echoed through details must not repeat '+model+' guesses');
+});
 test('short feedback turns retain progress and solve without duplicate guesses',async()=>{
  for(const model of ['NIL','DeepGreen']) {
   const p=puzzle(model,'98765');p.details.probeBudget=3;

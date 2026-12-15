@@ -435,7 +435,7 @@ export async function main(ns) {
             { name: "corporation-manager.js", shouldRun: () => reqRam(256) && (resetInfo.currentNode == 3 || 3 in dictSourceFiles), shouldTail: true }, // Autopilot disables this helper when it launches the manager itself.
             { name: "go.js", shouldRun: () => reqRam(32), minRamReq: 20.2, shouldTail: false }, // Play go.js (various multipliers, but large dynamic ram requirements)
             { name: "stockmaster.js", shouldRun: () => reqRam(64), minRamReq: 32, args: openTailWindows ? ["--show-market-summary"] : [] }, // Start our stockmaster
-            { name: "hacknet-upgrade-manager.js", shouldRun: () => shouldUpgradeHacknet(), args: ["-c", "--max-payoff-time", "1E100h", "--adaptive-tiers", "--interval", "1000"], shouldTail: false }, // One persistent worker applies all four payoff/cost tiers
+            { name: "hacknet-upgrade-manager.js", shouldRun: () => shouldUpgradeHacknet(), args: ["-c", "--max-payoff-time", "4h", "--adaptive-tiers", "--interval", "1000"], shouldTail: false }, // One persistent worker applies all four payoff/cost tiers
             { name: "spend-hacknet-hashes.js", shouldRun: () => reqRam(64) && 9 in dictSourceFiles, args: [], shouldTail: false }, // Always have this running to make sure hashes aren't wasted
             { name: "sleeve.js", shouldRun: () => reqRam(64) && 10 in dictSourceFiles }, // Script to create manage our sleeves for us
             { name: "sleeve-expansion.js", shouldRun: () => reqRam(64) && resetInfo.currentNode === 10, shouldTail: false },

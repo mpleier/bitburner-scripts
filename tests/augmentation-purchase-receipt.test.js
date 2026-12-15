@@ -51,3 +51,9 @@ test('actual purchase function reports a complete empty batch and retains partia
   assert.equal(result.complete,planned===purchased);assert.equal(result.purchased,purchased);
  }
 });
+test('a deferred leftover pass that planned nothing does not block installation, but primary and planned ones still do',async()=>{
+ const empty={planned:0,purchased:0,complete:false};
+ const r=await fixture({patch:empty}).run({phase:'leftover'});assert.equal(r.ok,true);assert.equal(r.skipped,true);
+ assert.equal((await fixture({patch:empty}).run()).ok,false);
+ assert.equal((await fixture({patch:{planned:1,purchased:0,complete:false}}).run({phase:'leftover'})).ok,false);
+});

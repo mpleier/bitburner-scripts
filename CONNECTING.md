@@ -112,8 +112,9 @@ The local Node dev scripts talk to bb-api's HTTP control port directly (no `cont
 - `scripts/benchmark-go-replay.js`: without `--input`, reads `tasks/go-replay.json` and compares
   its reset markers with `tasks/automation-status.json`. `--input` stays fully offline.
 - `scripts/check-native.js`: uses `/rpc getFileNames` and `calculateRam` for script presence/RAM
-  checks. It cannot read active Source File levels (no `getResetInfo` equivalent), so the worker
-  RAM budget check reports that limitation and fails for entrypoints with budget groups.
+  checks, and reads `/Temp/ns-getResetInfo.txt` via `/rpc getFile` for the active Source File level
+  used by the worker RAM budget check. If that file is missing or unparsable the budget check
+  reports that it cannot verify and fails.
 
 When bb-api is not running or not connected, these scripts fail fast with
 `start: node <bb-api path> serve` (prefer the paths from section 1).

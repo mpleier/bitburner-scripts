@@ -166,6 +166,44 @@ test('check-native uses bb-api getFileNames/calculateRam and reports missing scr
   }
 });
 
+test('check-native restores Source-File budget checks from /Temp/ns-getResetInfo.txt and fails clearly when missing or unparsable', async () => {
+  const calls = [];
+  let resetPayload = '';
+  const { server, port } = await rpcServer((body) => {
+    if (body.method === 'getFileNames') return ['host-manager.js'];
+    if (body.method === 'calculateRam') return 6.25;
+    if (body.method === 'getFile' && body.params.filename === '/Temp/ns-getResetInfo.txt') return resetPayload;
+    return { error: 'unexpected request' };
+  }, calls);
+  try {
+    const validPayloads = [
+      JSON.stringify({ currentNode: 8, ownedSF: [[4, 3]] }),
+      JSON.stringify({ currentNode: 8, ownedSF: { 4: 3 } }),
+      JSON.stringify({ currentNode: 8, ownedSF: { $type: 'Map', $value: [[4, 3]] }, bitNodeOptions: { sourceFileOverrides: { $type: 'Map', $value: [] } } }),
+      JSON.stringify({ currentNode: 4, ownedSF: {}, bitNodeOptions: { sourceFileOverrides: { 4: 3 } } }),
+    ];
+    for (const payload of validPayloads) {
+      resetPayload = payload;
+      const before = calls.length;
+      const run = await runNode([scriptPath('check-native.js'), 'host-manager.js'], { env: { BB_CTRL_PORT: String(port) } });
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /host-manager\.js: parent \+ worker .* GB \(ready\)/);
+      assert.ok(calls.slice(before).some((call) => call.method === 'getFile' && call.params.filename === '/Temp/ns-getResetInfo.txt'));
+    }
+    resetPayload = { error: 'File does not exist. Filename: /Temp/ns-getResetInfo.txt', status: 502 };
+    const missing = await runNode([scriptPath('check-native.js'), 'host-manager.js'], { env: { BB_CTRL_PORT: String(port) } });
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /Cannot verify active Source File levels/);
+    assert.match(missing.stderr, /ns-getResetInfo\.txt/);
+    resetPayload = 'not json';
+    const malformed = await runNode([scriptPath('check-native.js'), 'host-manager.js'], { env: { BB_CTRL_PORT: String(port) } });
+    assert.equal(malformed.status, 1);
+    assert.match(malformed.stderr, /Cannot verify active Source File levels/);
+  } finally {
+    await close(server);
+  }
+});
+
 test('progress-panel collectData maps the status snapshot and tasks files to the old query shape', async () => {
   const calls = [];
   const snapshot = {

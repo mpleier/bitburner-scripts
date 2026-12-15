@@ -35,12 +35,12 @@ skips. `dw-ensure-stasis.js` and `dw-probe-neighbours.js` stayed at the root bec
 
 Deployable files: 318 → 264 (55 moved out, one policy module added). The operator tools are still in
 the repository, just no longer copied to every host; run them as `manual/dw-exec-test.js` after
-uploading the folder to the game.
+uploading the folder to the game. A later cleanup moved 16 more one-off probes from `Tasks/` plus `api-enumerate.js` into `manual/` (manual/ holds 77 diagnostic JS files; current check reports 270 deployable files).
 
 ## P3 — panel bridge path — **done**
 
 `scripts/progress-panel.cjs` now reads `process.env.HERMES_BRIDGE` and falls back to the original
-`C:/Users/mplei/Documents/Codex/bitburner-remote-api`, and prints `bridge: <resolved path>` next to
+`C:/Users/mplei/Documents/Codex/bitburner-remote-api` (the old listener is now retired; code still defaults to that path, so set `HERMES_BRIDGE` or migrate to bb-api), and prints `bridge: <resolved path>` next to
 the panel summary so a failed refresh shows where it looked.
 
 ## P4 — snapshot provenance — **done**

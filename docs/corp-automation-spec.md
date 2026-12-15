@@ -110,8 +110,8 @@ game's definitions):
 
 ### 2.3 Live corporation state (what the code is actually running against)
 
-Read with `node control.cjs automation.corpStatus` and
-`corporation.getDivision` on 2026-11-17:
+Read on 2026-11-17 with the now-retired `node control.cjs automation.corpStatus` and
+`corporation.getDivision` commands (no bb-api equivalent; unavailable from the command line):
 
 ```
 corporation      Apex Holdings (private, ownership 100%)
@@ -1420,14 +1420,16 @@ amt?=1), hasWarehouse(d, city)`.
 ## Appendix B — Audit evidence (reproducible)
 
 ```bash
+# The old control.cjs commands below are retired and have no bb-api equivalent (unavailable).
+# Use `node bb-api.cjs status` or an in-game script for live values.
 # RAM of the controller (live game; the daemon measures 677.2, see §2.2)
-node control.cjs getScriptRam '["corporation-manager.js","home"]'      # → 858.9
-node control.cjs getScriptRam '["corporation-daemon.js","home"]'       # → 677.2
+# node control.cjs getScriptRam '["corporation-manager.js","home"]'      # → 858.9
+# node control.cjs getScriptRam '["corporation-daemon.js","home"]'       # → 677.2
 
 # Current corporation snapshot (live game)
-node control.cjs automation.corpStatus '[]'
-node control.cjs corporation.getDivision '["Tobacco"]'                 # maxProducts 3, products []
-node control.cjs corporation.getDivision '["Agri"]'
+# node control.cjs automation.corpStatus '[]'
+# node control.cjs corporation.getDivision '["Tobacco"]'                 # maxProducts 3, products []
+# node control.cjs corporation.getDivision '["Agri"]'
 
 # API surface + RAM costs (offline, from the connected game)
 grep -c '"corporation\.' scripts/api-surface.json                       # → 127 lines

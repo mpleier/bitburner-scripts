@@ -1,7 +1,7 @@
 # Game-source compatibility review — 23 November 2026
 
 Reference: [`bitburner-official/bitburner-src`](https://github.com/bitburner-official/bitburner-src/tree/dev/src) `dev` @ `0c65cfb1` (19 Nov 2026).
-Scope: all deployable scripts (`*.js` in the root, `Tasks/`, `Remote/`) plus the audit inputs under `scripts/`. Hand-run diagnostics now live in `manual/`, which the sync policy skips, so the deployable set is 264 files.
+Scope: all deployable scripts (`*.js` in the root, `Tasks/`, `Remote/`) plus the audit inputs under `scripts/`. Hand-run diagnostics now live in `manual/`, which the sync policy skips, so the deployable set is 270 files (264 at review time).
 
 Status: the findings below are fixed or retracted. See "Verification" for the checks run afterwards.
 

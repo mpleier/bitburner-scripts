@@ -323,7 +323,7 @@ After TRP is installed, non-NeuroFlux augmentation resets remain possible only w
 
 ## QC pass — 23 November 2026 (Dark Net crack policy, diagnostics move)
 
-Reviewed the uncommitted change set: the shared `darknet-crack-policy.js`, the 55 diagnostics moved to `manual/`, the panel bridge override and the API snapshot provenance.
+Reviewed the uncommitted change set: the shared `darknet-crack-policy.js`, the 55 diagnostics moved to `manual/` (manual/ later grew to 77 JS files after 16 more `Tasks/` probes and `api-enumerate.js` were archived), the panel bridge override and the API snapshot provenance.
 
 - `DARKNET_CODE_FILES` replaces two 30-entry deploy literals. Both entrypoints only read it (filter/includes/spread); the array is now frozen so a later `push` from either side fails loudly instead of changing what the other script syncs. The old lists were compared entry by entry and were identical.
 - `candidatePasswords` moved out of `darknet-manager.js` and `darknet-node.js`; both keep a one-line `candidatesFor` wrapper, so call sites and the `statedPasswordFromLogs(host ? bleedLogs.get(host) : null, details)` path are unchanged. No `ns` call entered the new module.

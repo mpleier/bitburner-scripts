@@ -155,10 +155,8 @@ export async function main(ns) {
           await spread(host);
         } catch { /* the edge may have changed while we were scanning it */ }
       };
-      // Open neighbours in small parallel batches; one slow authentication must
-      // not hold up every other cache on the edge.
-      for (let i = 0; i < neighbours.length; i += 4)
-        await Promise.all(neighbours.slice(i, i + 4).map(scan));
+      // Netscript allows only one pending ns call per script, so scan neighbours sequentially.
+      for (const host of neighbours) await scan(host);
 
       const summary = `${self}: ${ownCaches.length} local cache(s), ${pending - ownCaches.length} neighbour cache(s), ${neighbours.length} connection(s).`;
       if (summary !== lastSummary) {

@@ -5,6 +5,7 @@ import {prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,pac
 import {createDarknetCredentials} from './darknet-credentials.js';
 import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords,timeoutBackoffMs} from './darknet-crack-policy.js';
 import {emptyClues,parseClueText,parseLogClues,mergeClues,clueCandidatePasswords,filterClueCandidates} from './darknet-clues.js';
+import {waitForNetworkChange as waitForNetworkChangeFor} from './darknet-network-wait.js';
 import { surveyFile, stormRequestFile } from './darknet-storm-policy.js';
 import {serviceDarknetAnchor,anchorRequestFile} from './darknet-anchor-policy.js';
 import {mazeLeaseOwned,readMazeLease,mazeLeaseIdentity} from './darknet-development-policy.js';
@@ -52,14 +53,7 @@ export async function main(ns) {
   // Every ns call is logged by default; keep only what this script prints.
   ns.disableLog("ALL");
 
-  const waitForNetworkChange = async (ms) => {
-    if (typeof ns.dnet?.nextMutation !== 'function') return ns.sleep(ms);
-    let mutation;
-    try { mutation = ns.dnet.nextMutation(); } catch { return ns.sleep(ms); }
-    if (!mutation || typeof mutation.then !== 'function') return ns.sleep(ms);
-    const next = Promise.resolve(mutation).then(() => {}, () => {});
-    return Promise.race([next, ns.sleep(ms)]);
-  };
+  const waitForNetworkChange = (ms) => waitForNetworkChangeFor(ns, ms);
 
   const hashText = (text) => {
     let h = 5381;

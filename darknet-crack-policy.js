@@ -33,7 +33,7 @@ export const DARKNET_CODE_FILES = Object.freeze([
   'darknet-navigator-policy.js', 'darknet-maze.js', 'darknet-anchor-policy.js', 'darknet-development-policy.js',
   'darknet-dictionaries.js', 'darknet-promote.js', 'darknet-stock-policy.js', 'darknet-migrate.js',
   'darknet-migration-policy.js', 'darknet-storm-policy.js', 'darknet-storm.js', 'darknet-contract-policy.js',
-  'darknet-reward-policy.js', 'darknet-clues.js', 'tasks/dnet-cache-context.json',
+  'darknet-reward-policy.js', 'darknet-clues.js', 'darknet-network-wait.js', 'tasks/dnet-cache-context.json',
 ]);
 
 /** Ordered password candidates for one host.

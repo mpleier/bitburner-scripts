@@ -1,6 +1,6 @@
 import {coordinateCharismaGoal,charismaTrainingFile} from './darknet-charisma-policy.js';
 import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery} from './darknet-ram-policy.js';
-import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT,portOps} from './darknet-throughput-policy.js';
+import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT,portOps,launchpadResultFile,darknetLaunchpadAction} from './darknet-throughput-policy.js';
 import {createDarknetCredentials} from './darknet-credentials.js';
 import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords} from './darknet-crack-policy.js';
 import {statedPasswordFromLogs} from './darknet-feedback.js';
@@ -34,6 +34,7 @@ export async function main(ns) {
   const nodeFile = "darknet-node.js";
   const launchpadFile = 'Tasks/darknet-launchpad.js';
   let launchpadSignature = null;
+  let launchpadPending = null;
   // Helper scripts are split out of the scout so each stays small enough for
   // low-RAM darknet servers (darkweb has 16 GB): the scout only cracks and
   // spreads; darknet-loot.js phishes and opens caches; darknet-stasis.js is a
@@ -380,11 +381,17 @@ export async function main(ns) {
           // Off home (cloud-run.js) this manager cannot exec on darkweb: only home connects to it. Hand the launch to a
           // small home one-shot when the scout is missing or the code changed since the last hand-off.
           const scouting = ns.ps('darkweb').some(p => p.filename === nodeFile);
-          if ((!scouting || launchpadSignature !== codeSignature) && !ns.ps('home').some(p => p.filename === launchpadFile)) {
+          const launchpadRunning = ns.ps('home').some(p => p.filename === launchpadFile);
+          let launchpadResult = null;
+          if (launchpadPending && !launchpadRunning) { try { launchpadResult = JSON.parse(ns.read(launchpadResultFile)); } catch { } }
+          const launchDecision = darknetLaunchpadAction({ codeSignature, launchpadSignature, pending: launchpadPending, scouting, launchpadRunning, result: launchpadResult, now: Date.now() });
+          launchpadSignature = launchDecision.signature;
+          launchpadPending = launchDecision.pending;
+          if (launchDecision.action === 'launch') {
             const pid = ns.exec(launchpadFile, 'home', 1, JSON.stringify(syncFiles));
-            if (pid) launchpadSignature = codeSignature;
+            if (pid) launchpadPending = { signature: codeSignature, pid, at: Date.now() };
             note('darkweb:scout', pid ? 'darkweb: scout launch handed to home (' + launchpadFile + ').' : 'darkweb: home could not run ' + launchpadFile + '; will retry.');
-          }
+          } else if (launchDecision.action === 'confirmed') note('darkweb:scout', 'darkweb: home launchpad confirmed the scout started.');
         }
       } catch { /* darkweb is optional until the player can enter the Dark Net. */ }
       // Normal roots come first. Also include any surveyed server that has a

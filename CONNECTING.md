@@ -1,65 +1,109 @@
-# Connecting to Bitburner Remote API
+# Connecting to Bitburner Remote API (bb-api)
 
-This repository contains Bitburner automation scripts plus the local Remote API client that deploys
-them into the game and drives it from the command line.
+The local API tool is at `C:/Users/mplei/workspace/bitburner-review/bb-api`.
+The local listener is the WebSocket **server** and the game connects out to it.
+The old listener in `C:/Users/mplei/Documents/Codex/bitburner-remote-api` (`listener.cjs`/`control.cjs`) is retired.
 
-Direction matters: the **local listener is the WebSocket server**, and the **game connects out to it**.
-The game exposes no API port of its own to poll.
-
-## 1. Start the game and the listener
-The game is the Bitburner desktop/Steam build. The listener lives at
-`C:/Users/mplei/Documents/Codex/bitburner-remote-api/`:
+## 1. Start the listener
 
 ```
-node listener.cjs
+cd C:/Users/mplei/workspace/bitburner-review/bb-api
+node bb-api.cjs serve
 ```
 
-Only one process can hold the port, so check before starting another:
+- Game WebSocket: `127.0.0.1:12525` (override with env `BB_PORT`).
+- HTTP control port: `127.0.0.1:12526` (override with env `BB_CTRL_PORT`); `GET /health` returns `{"connected":...}` and `POST /rpc {method, params}` is used by the CLI.
+- Only one process can hold the ports. If `ws` is missing, run `npm install` in the bb-api folder.
 
-```
-netstat -ano | grep 12525      # expect LISTENING plus an ESTABLISHED pair
-cat status.json                # state / connected / workerOnline
-```
+## 2. Game settings
 
-## 2. Configure In-Game Remote API
-In your Bitburner game, go to Options -> Remote API:
-- Hostname: `127.0.0.1`
-- Port: `12525` (from config.json)
+In Bitburner go to Options -> Remote API:
+
+- Hostname: `127.0.0.1` (`localhost` also works)
+- Port: `12525`
 - Use wss: `off`
-- Reconnection delay: `2 seconds` — the game owns reconnection
+- Click Connect (the game owns reconnection).
 
-A healthy connect appends `connect from <addr>` to `listener-events.log` and flips `status.json` to
-`"state":"synced","connected":true`.
+On every connect bb-api uploads `api-status.js` to `home`; it does not start it.
 
-## 3. Set Up Local Tool
-The command channel needs `remote-api-agent.js` running on your in-game home server:
+## 3. Verify the connection
+
+In the game console on `home` run `api-status.js` once:
+
 ```
-run remote-api-agent.js
-```
-
-`status.json` reports `workerOnline` and `workerPid` from the worker heartbeat. Without it, commands
-queue as `waiting-for-worker` and never execute. The autopilot maintains the worker after normal
-restarts when RAM allows.
-
-## 4. Use Control Commands
-From the local Codex folder, run commands like:
-```
-node control.cjs getPlayer --wait 30
-node control.cjs start '["corporation-manager.js"]' --wait 30
-node control.cjs stop '["darknet-manager.js"]' --wait 30
-node control.cjs automation.status --wait 30
-node control.cjs --status <commandId> --wait 30
+run api-status.js
 ```
 
-Receipt states are `completed`, `failed` (with `error`) and `uncertain` (outcome unknown — never
-replayed). Requests expire after five minutes; results are also written to `results/<id>.json`.
+It writes a snapshot to `/api/status.txt` every 5 s. Check it from the CLI:
 
-Methods are allowlisted by `remote-api-command-policy.js` in this repository. Queries cover player,
-servers, gang, corporation, sleeves, bladeburner, singularity and cloud; writes are limited to
-`start`/`stop` of manifest entrypoints. Arbitrary code, purchases, resets and deletions are rejected
-by design.
+```
+node bb-api.cjs status          # formatted summary
+node bb-api.cjs status --json   # raw snapshot
+node bb-api.cjs call getAllServers
+```
 
-## 5. Deployment
-The listener uploads this repository's deployable files (`.js`, `.ns`, `.script`) into the game on
-save, audits them once a minute, and keeps replaced versions in `backups/`. Markdown docs, `tests/`,
-`tasks/`, `pc-controller/` and dotfiles are never deployed.
+`serve` also mirrors the snapshot to `status.json` in the bb-api folder every 10 s as
+`{mirroredAt, connected, snapshot, error}`. State file, game, and `api-status.js` are all required
+for `status` to work.
+
+## 4. Push files
+
+bb-api does **not** watch this repository; files are pushed explicitly:
+
+```
+node bb-api.cjs push daemon.js            # default server: home
+node bb-api.cjs push somefile.js server1  # target another server
+```
+
+`push` uploads under `path.basename`, so `node bb-api.cjs push Tasks/x.js` lands as `x.js` in the
+target server's root. To keep a subfolder path (for example `Tasks/x.js`), call `pushFile` directly
+with an explicit filename and JSON-escaped content, or queue a `pushFile` request:
+
+```
+node bb-api.cjs call pushFile '{"filename":"Tasks/x.js","content":"...","server":"home"}'
+```
+
+## 5. Query the game
+
+```
+node bb-api.cjs call <method> [json-params]
+node bb-api.cjs call getFile '{"filename":"/api/status.txt","server":"home"}'
+node bb-api.cjs call getFileNames '{"server":"home"}'
+```
+
+Raw methods pass through to the game Remote API: `getFile`, `getFileNames`, `getAllFiles`,
+`getAllServers`, `calculateRam`, `getDefinitionFile`, `getFileMetadata`, `pushFile`.
+
+The queue mailbox is also available: drop `queue/<name>.json` containing
+`{"method":"getFile","params":{...}}`. `serve` polls every 2 s and writes `results/<name>.json`
+as `{at, request, result, error}`, then removes the request. Queueing accepts only `getFile`,
+`getFileNames`, `getAllFiles`, `getAllServers`, `calculateRam`, `getDefinitionFile`,
+`getFileMetadata`, `pushFile` and `agent` (with `params.ops`).
+
+## 6. Run and kill scripts (agent)
+
+The agent channel needs `api-status.js` running in-game on `home` (see step 3). It polls
+`/api/cmd.txt` every 1 s and writes `/api/cmd-result.txt`; the CLI waits up to 20 s.
+
+```
+node bb-api.cjs agent ps [host]
+node bb-api.cjs agent run <script> [args...]
+node bb-api.cjs agent kill <pid>
+node bb-api.cjs agent '[{"op":"kill","pid":123},{"op":"run","script":"daemon.js"}]'
+```
+
+Supported ops are `ps` (`host`), `kill` (`pid`, or `script`/`host`/`args`), `killall-script`
+(`script`, `host`) and `run` (`script`, `args`, `threads`; numeric CLI args become numbers).
+`run` cannot start a second copy of `api-status.js`.
+
+The old allowlisted `control.cjs` commands (`automation.status`, `automation.preflight`, remote
+`start`/`stop` etc.) have no bb-api equivalent and are unavailable.
+
+## Troubleshooting
+
+- **Port in use:** `netstat -ano | findstr 12525` (also check 12526). Only one `serve` can bind them.
+- **Game shows Reconnecting:** is `node bb-api.cjs serve` running? Check host `127.0.0.1`, port
+  `12525`, wss off.
+- **agent not answering:** is `api-status.js` running in-game on `home`? Run `run api-status.js`.
+- **`no /api/status.txt yet`:** `api-status.js` has not run in-game.
+- **`listener not running` / `game not connected`:** start `serve` and confirm the game connects.

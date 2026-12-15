@@ -293,7 +293,7 @@ async function mainLoop(ns) {
     // If not disabled, set the "follow player" sleeve to be the first sleeve with 0 shock
     followPlayerSleeve = options['disable-follow-player'] ? -1 : undefined;
     for (let i = 0; i < numSleeves; i++) // Hack below: Prioritize sleeves doing bladeburner contracts, don't have them follow player
-        if (sleeveInfo[i].shock == 0 && sleeveInfo[i].sync >= 100 )
+        if (sleeveInfo[i].shock == 0)
             followPlayerSleeve ??= i; // Skips assignment if previously assigned
     followPlayerSleeve ??= 0; // If all have shock, use the first sleeve
     if ((4 in ownedSourceFiles) && !options['disable-auto-reputation'] && Date.now() >= nextRepRefresh) {
@@ -335,7 +335,7 @@ async function mainLoop(ns) {
           (bladeburnerContractChances[i]?.[sleeveBbContractNames[i-1]]??0)>=minBbProbability&&(bladeburnerContractCounts[sleeveBbContractNames[i-1]]??0)>=minBbContracts)explicitReservations.push(i);
     }
     repContext={...repContext,reservedSleeves:sleeveReputationReservations(adaptiveBladeburnerTasks,[...bladeburnerSupportSleeves],explicitReservations)};
-    followPlayerSleeve=options['disable-follow-player']?-1:sleeveInfo.findIndex((s,i)=>s.shock===0&&s.sync>=100&&!repContext.reservedSleeves.includes(i));
+    followPlayerSleeve=options['disable-follow-player']?-1:sleeveInfo.findIndex((s,i)=>s.shock===0&&!repContext.reservedSleeves.includes(i));
     let followTarget = null;
     if ((4 in ownedSourceFiles) && followPlayerSleeve >= 0 && ['FACTION','COMPANY'].includes(playerWorkInfo.type)) {
         if (playerWorkInfo.type === 'COMPANY') followTarget = {type:'COMPANY',name:playerWorkInfo.companyName};
@@ -549,9 +549,7 @@ async function pickSleeveTask(ns, playerInfo, playerWorkInfo, i, sleeve, canTrai
     }
     if(openingTask==='recovery')return shockRecoveryTask(sleeve,i,karmaRecoveryWorker===i?'measured recovery projects an earlier gang unlock':'player and other sleeves handle immediate startup milestones');
     if(openingTask==='sync')return ['synchronize','ns.sleeve.setToSynchronize(ns.args[0])',[i],'synchronizing for useful karma, XP and reputation gains'];
-    // Must synchronize first iif you haven't maxed memory on every sleeve
-    if (sleeve.sync < 100)
-        return ["synchronize", `ns.sleeve.setToSynchronize(ns.args[0])`, [i], `syncing... ${sleeve.sync.toFixed(2)}%`];
+    // Must synchronize first only for objectives that benefit from sync; other work is allowed at any sync.
     // Opt to do shock recovery if above the --min-shock-recovery threshold
     if (sleeve.shock > options['min-shock-recovery'])
         return shockRecoveryTask(sleeve, i, `shock is above ${options['min-shock-recovery'].toFixed(0)}% (--min-shock-recovery)`);
@@ -584,6 +582,8 @@ async function pickSleeveTask(ns, playerInfo, playerWorkInfo, i, sleeve, canTrai
         };
         let untrainedStats = trainStats.filter(stat => sleeve.skills[stat] < options[`train-to-${stat}`]);
         let untrainedSmarts = trainSmarts.filter(smart => sleeve.skills[smart] < options[`study-to-${smart}`]);
+        if ((untrainedStats.length > 0 || untrainedSmarts.length > 0) && sleeve.sync < 100)
+            return ["synchronize", `ns.sleeve.setToSynchronize(ns.args[0])`, [i], `synchronizing for shared training experience... ${sleeve.sync.toFixed(2)}%`];
 
         // prioritize physical training
         if (untrainedStats.length > 0) {
@@ -640,6 +640,8 @@ async function pickSleeveTask(ns, playerInfo, playerWorkInfo, i, sleeve, canTrai
     }
     // If gangs are available, prioritize homicide until we've got the requisite -54K karma to unlock them
     if (!playerInGang && !options['disable-gang-homicide-priority'] && (2 in ownedSourceFiles) && ns.heart.break() > -54000) {
+        if (sleeve.sync < 100)
+            return ["synchronize", `ns.sleeve.setToSynchronize(ns.args[0])`, [i], `synchronizing for karma crime... ${sleeve.sync.toFixed(2)}%`];
         // Failed sleeve crimes yield no karma. Rank expected karma per second.
         if (!(4 in ownedSourceFiles)) {
             await calculateCrimeChance(ns, sleeve, 'Homicide');
@@ -656,6 +658,8 @@ async function pickSleeveTask(ns, playerInfo, playerWorkInfo, i, sleeve, canTrai
         // Hack: Without paying much attention to what's happening in bladeburner, pre-assign a variety of tasks by sleeve index
         const adaptive=adaptiveBladeburnerTasks[i];
         if(adaptive==='combat-xp'){
+            if (sleeve.sync < 100)
+                return ["synchronize", `ns.sleeve.setToSynchronize(ns.args[0])`, [i], `synchronizing for shared combat training experience... ${sleeve.sync.toFixed(2)}%`];
             const context={metadata:blackOpMetadata[bladeburnerDevelopmentPlan?.target],player:playerInfo,speedWeight:.25,levelMultipliers:combatLevelMultipliers,crimeExpMultiplier};
             const actual=await getNsDataThroughFile(ns,'ns.sleeve.getTask(ns.args[0])','/Temp/sleeve-combat-task.txt',[i]);
             const invested=actual?.type==='CRIME'&&actual.cyclesWorked>0&&actual.cyclesNeeded>actual.cyclesWorked&&cachedCrimeStats[actual.crimeType];

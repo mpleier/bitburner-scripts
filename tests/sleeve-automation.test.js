@@ -20,8 +20,8 @@ test('reputation assignments avoid duplicate factions and companies and exclude 
  const sleeves=[sleeve(),sleeve(),sleeve({shock:1}),sleeve({sync:50}),sleeve()];
  const targets=[{type:'FACTION',name:'CyberSec',workTypes:['hacking']},{type:'FACTION',name:'NiteSec',workTypes:['hacking']},{type:'COMPANY',name:'ECorp'}];
  const result=sleeveRepAssignments(sleeves,targets,{type:'FACTION',factionName:'NiteSec'},0,false);
- assert.equal(result[0].name,'NiteSec');assert.equal(result[1].name,'CyberSec');assert.equal(result[4].name,'ECorp');
- assert.equal(result[2],undefined);assert.equal(result[3],undefined);
+ assert.equal(result[0].name,'NiteSec');assert.equal(result[1].name,'CyberSec');assert.equal(result[3].name,'ECorp');
+ assert.equal(result[2],undefined);assert.equal(result[4],undefined);
  const bb=sleeveRepAssignments([sleeve(),sleeve(),sleeve(),sleeve(),sleeve()],targets,{},0,true);
  assert.equal(bb[1].name,'NiteSec');assert.equal(bb[2].name,'ECorp');assert.equal(bb[3],undefined);
 });
@@ -159,9 +159,9 @@ test('sleeve purchase diagnostics distinguish allocator deferrals from native re
 });
 
 
-test('Bladeburner support fills only a useful shortfall with healthy synchronized sleeves',()=>{
+test('Bladeburner support fills only a useful shortfall with healthy sleeves regardless of sync',()=>{
  const ready=[sleeve(),sleeve({shock:1}),sleeve({sync:99}),sleeve(),sleeve()];
- assert.deepEqual(sleeveBladeburnerSupport(ready,[],{state:'needs-recruitment',required:5,available:3}),[0,3]);
+ assert.deepEqual(sleeveBladeburnerSupport(ready,[],{state:'needs-recruitment',required:5,available:3}),[0,2]);
 });
 
 test('Bladeburner support retains existing sleeves and subtracts human team members',()=>{
@@ -182,9 +182,9 @@ test('missing or unusable Bladeburner plans never reserve support sleeves',()=>{
 
 test('sleeve priority retains recovery and explicit overrides before urgent team support',async()=>{
  const source=await readFile(new URL('../sleeve.js',import.meta.url),'utf8'),pick=source.slice(source.indexOf('async function pickSleeveTask'));
- assert.ok(pick.indexOf('if (sleeve.sync < 100)')<pick.indexOf('bladeburnerSupportSleeves.has(i)'));
  assert.ok(pick.indexOf('if (options.crime)')<pick.indexOf('bladeburnerSupportSleeves.has(i)'));
  assert.ok(pick.indexOf('bladeburnerSupportSleeves.has(i)')<pick.indexOf('if (canTrain)'));
+ assert.ok(pick.indexOf('bladeburnerSupportSleeves.has(i)')<pick.indexOf('if (sleeve.sync < 100)'));
  assert.match(source,/getActionEstimatedSuccessChance\("Contracts",c,i\)/);
  assert.match(source,/bladeburnerContractChances\[i\]\?\.\[contractName\]/);
  assert.match(source,/6 in ownedSourceFiles/);assert.doesNotMatch(source,/Player chance is too low/);

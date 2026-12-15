@@ -389,7 +389,7 @@ async function getHudData(ns, bitNode, dictSourceFiles, options, resetInfo) {
             val2.push(true,formatSixSigFigs(bb.points),'Your current unspent Bladeburner skill points');
         } else {val1.push(false);val2.push(false);}
         hudData.push(['BB Action',!!bb,bb?.action?.name||'Idle',bb?overviewStaminaText(bb.stamina):'']);
-        let teamPlan=null;try{const saved=JSON.parse(ns.read('tasks/bladeburner-team.json'));if(saved?.at<=Date.now()+5000&&Date.now()-saved.at<120000&&[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===saved.pid&&p.filename.replace(/^\//,'')==='bladeburner.js'))teamPlan=saved;}catch{}
+        let teamPlan=null;try{const saved=JSON.parse(ns.read('tasks/bladeburner-team.json'));if(saved?.nodeReset===resetInfo.lastNodeReset&&saved.at<=Date.now()+5000&&Date.now()-saved.at<120000&&[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===saved.pid&&p.filename.replace(/^\//,'')==='bladeburner.js'))teamPlan=saved;}catch{}
         const teamDetails=teamPlan?'\n'+(teamPlan.reason||teamPlan.state)
             +(teamPlan.target?'\nNext Black Op: '+teamPlan.target:'')
             +(Number.isFinite(teamPlan.rankGap)?'\nRank still needed: '+formatSixSigFigs(teamPlan.rankGap):'')

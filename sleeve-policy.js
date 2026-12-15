@@ -423,10 +423,59 @@ export function sleeveStartupPlan({sleeves=[],tasks=[],crimes={},money=0,casinoP
   return result;
 }
 
-/** Assign only useful analysis/diplomacy; healthy spare sleeves develop the blocked Black Op. */
-export function sleeveBladeburnerTasks(sleeves,tasks,plan,support=[],combatEnabled=true) {
+/** Native HRC restores 1% of the player's maximum stamina per 60 s sleeve action. */
+export const sleeveHrcStaminaGainPct = 1;
+/** Native Training grants 0.04 * stamina skill multiplier permanent max-stamina bonus per 30 s action. */
+export const sleeveTrainingStaminaBonus = 0.04;
+/** Native Field Analysis grants 0.1 * BladeburnerRank node multiplier shared rank per 30 s action. */
+export const sleeveFieldAnalysisRankGain = 0.1;
+
+/** Native Recruitment success chance: cha^0.45 / (teamSize - sleeveSize + 1). Human team size persists. */
+export function sleeveRecruitmentChance(charisma, teamSize = 0, sleeveSize = 0) {
+ const cha = Math.max(0, Number(charisma) || 0);
+ const humans = Math.max(0, (Number(teamSize) || 0) - (Number(sleeveSize) || 0));
+ return Math.pow(cha, 0.45) / (humans + 1);
+}
+
+function sleevePlanStamina(plan, settings = {}) {
+ const clamp = value => Math.max(0, Math.min(1, value));
+ const raw = plan?.stamina;
+ if (Array.isArray(raw) && raw.length >= 2 && Number.isFinite(raw[0]) && Number.isFinite(raw[1]) && raw[1] > 0)
+  return { current: raw[0], max: raw[1], fraction: clamp(raw[0] / raw[1]) };
+ if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+  const current = Number(raw.current ?? raw.value ?? raw[0]);
+  const max = Number(raw.max ?? raw.maximum ?? raw[1]);
+  if (Number.isFinite(current) && Number.isFinite(max) && max > 0) return { current, max, fraction: clamp(current / max) };
+ }
+ if (Number.isFinite(plan?.currentStamina) && Number.isFinite(plan?.maxStamina) && plan.maxStamina > 0)
+  return { current: plan.currentStamina, max: plan.maxStamina, fraction: clamp(plan.currentStamina / plan.maxStamina) };
+ let pct;
+ if (Number.isFinite(plan?.staminaPct)) pct = plan.staminaPct;
+ else if (Number.isFinite(settings.staminaPct)) pct = settings.staminaPct;
+ else if (typeof raw === 'number' && Number.isFinite(raw)) pct = raw;
+ if (Number.isFinite(pct)) {
+  const fraction = clamp(pct > 1 ? pct / 100 : pct);
+  return { current: fraction, max: 1, fraction };
+ }
+ return null;
+}
+
+function sleevePlanTeam(plan, settings = {}) {
+ const first = (...values) => values.filter(v => v !== null && v !== undefined && v !== '').map(Number).find(Number.isFinite);
+ const explicit = first(plan?.team, plan?.humanTeam, settings.team, settings.humanTeam);
+ if (explicit !== undefined) return Math.max(0, explicit);
+ const total = first(plan?.teamSize, plan?.available, settings.teamSize, settings.available);
+ if (total === undefined) return 0;
+ const supporting = first(plan?.sleeveSize, plan?.supportingSleeves, settings.sleeveSize, settings.supportingSleeves) ?? 0;
+ return Math.max(0, total - supporting);
+}
+
+/** Assign useful general actions and ranked spare-sleeve work for the player's Bladeburner state. */
+export function sleeveBladeburnerTasks(sleeves,tasks,plan,support=[],combatEnabled=true,settings={}) {
  const assignments={};
  if(!plan||!Number.isFinite(plan.chaos)||!Number.isFinite(plan.threshold)||plan.threshold<=0||plan.threshold>1)return assignments;
+ const options=settings&&typeof settings==='object'?settings:{};
+ support=Array.isArray(support)?support:[];
  const eligible=sleeves.map((s,i)=>i).filter(i=>sleeves[i].shock===0&&!support.includes(i)&&!['FACTION','COMPANY'].includes(tasks[i]?.type));
  const take=(action)=>{
   const index=eligible.find(i=>tasks[i]?.type==='BLADEBURNER'&&tasks[i]?.actionName===action)??eligible[0];
@@ -443,18 +492,127 @@ export function sleeveBladeburnerTasks(sleeves,tasks,plan,support=[],combatEnabl
  if(plan.farmingUncertain===true)take('Field Analysis');
  const supply=plan.rankSupply,runwayKnown=supply?.version===1&&[supply.supply,supply.cycleMs,supply.runwayMs,supply.speed].every(Number.isFinite)&&supply.supply>=1&&supply.cycleMs>0&&[1,5].includes(supply.speed)&&supply.runwayMs>=0&&Math.abs(supply.runwayMs-supply.supply*supply.cycleMs/supply.speed)<1;
  const lowCounts=runwayKnown?supply.runwayMs<120000:Object.values(plan.counts||{}).some(n=>Number.isFinite(n)&&n<20);
- if(runwayKnown&&!blocked&&!uncertain){
-  const horizon=Number.isFinite(plan.rankEtaMs)&&plan.rankEtaMs>0?Math.min(600000,Math.max(120000,plan.rankEtaMs)):600000;
-  const desired=Math.max(1,Math.ceil(eligible.length*Math.max(0,1-supply.runwayMs/horizon)));
-  for(let n=0;n<desired;n++)take('Infiltrate Synthoids');
- }else if(lowCounts||!blocked||uncertain||early)take('Infiltrate Synthoids');
- for(const i of eligible)assignments[i]=(blocked&&!uncertain||runwayKnown&&!blocked&&!uncertain)&&combatEnabled?'combat-xp':'Infiltrate Synthoids';
+ const flag=(...values)=>values.some(v=>v===true);
+ const contractsEnabled=flag(options.enableBladeburnerContracts,options['enable-bladeburner-contracts'],options.contracts,options.enableContracts,plan.enableBladeburnerContracts,plan['enable-bladeburner-contracts'],plan.enableContracts);
+ const teamBuilding=flag(options.enableBladeburnerTeamBuilding,options['enable-bladeburner-team-building'],options.teamBuilding,options.enableRecruitment,plan.enableBladeburnerTeamBuilding,plan['enable-bladeburner-team-building']);
+ const stamina=sleevePlanStamina(plan,options);
+ const threshold=[plan.staminaThreshold,plan.lowStaminaPct,plan.highStaminaPct,options.staminaThreshold].map(Number).find(v=>Number.isFinite(v)&&v>0&&v<=1)??0.5;
+ const lowStamina=!!stamina&&stamina.fraction<threshold;
+ const opsPlanned=plan.opsPlanned===true||plan.operationsPlanned===true||plan.blackOpsPlanned===true||plan.blackOpPlanned===true||plan.planningBlackOp===true||typeof plan.target==='string'&&plan.target.length>0||typeof plan.nextBlackOp==='string'&&plan.nextBlackOp.length>0;
+ const trainingSignal=plan.trainingEnabled===true||plan.trainingAllowed===true||plan.training===true||plan.trainingMilestone?.eligible===true||options.trainingEnabled===true||options.trainingAllowed===true;
+ const reserved=new Set([...(Array.isArray(options.reservedIndices)?options.reservedIndices:[]),...(Array.isArray(options.explicitReservations)?options.explicitReservations:[])].filter(i=>Number.isInteger(i)&&i>=0&&i<8));
+ const rich=!!(stamina||opsPlanned||contractsEnabled||teamBuilding||trainingSignal||reserved.size||options.teamSize!=null||options.player||plan.player||plan.skills||Number.isFinite(plan.rank)||Number.isFinite(plan.rankMult)||plan.actionMetrics||plan.fieldAnalysis||Number.isFinite(plan.fieldAnalysisRankGain)||Number.isFinite(plan.rankGain)||plan.disableTraining!==undefined);
+ if(!rich){
+  if(runwayKnown&&!blocked&&!uncertain){
+   const horizon=Number.isFinite(plan.rankEtaMs)&&plan.rankEtaMs>0?Math.min(600000,Math.max(120000,plan.rankEtaMs)):600000;
+   const desired=Math.max(1,Math.ceil(eligible.length*Math.max(0,1-supply.runwayMs/horizon)));
+   for(let n=0;n<desired;n++)take('Infiltrate Synthoids');
+  }else if(lowCounts||!blocked||uncertain||early)take('Infiltrate Synthoids');
+  for(const i of eligible)assignments[i]=(blocked&&!uncertain||runwayKnown&&!blocked&&!uncertain)&&combatEnabled?'combat-xp':'Infiltrate Synthoids';
+  return assignments;
+ }
+ // Caller-supplied reservations stay available for the explicit option paths in sleeve.js.
+ for(const index of [...reserved].sort((a,b)=>a-b)){const at=eligible.indexOf(index);if(at>=0)eligible.splice(at,1);}
+ // Contracts reserve sleeves 1..3 (or verified candidates) so the explicit contract option is preserved under an adaptive plan.
+ if(contractsEnabled){
+  const candidates=Array.isArray(options.contractCandidates)?options.contractCandidates:Array.isArray(options.contractReservations)?options.contractReservations:Array.isArray(plan.contractCandidates)?plan.contractCandidates:[1,2,3];
+  for(const index of candidates){
+   if(!Number.isInteger(index)||!eligible.includes(index))continue;
+   eligible.splice(eligible.indexOf(index),1);assignments[index]='Take on contracts';
+  }
+ }
+ // Team building reserves a supporting sleeve and a recruiter chosen by native Recruitment chance.
+ if(teamBuilding){
+  const supportIndex=eligible.includes(0)?0:eligible[0];
+  if(supportIndex!==undefined){eligible.splice(eligible.indexOf(supportIndex),1);assignments[supportIndex]='Support main sleeve';}
+  if(eligible.length){
+   const humanTeam=sleevePlanTeam(plan,options);
+   const charismaOf=index=>{const sleeve=sleeves[index],cha=sleeve?.skills?.charisma;return Number.isFinite(cha)?cha:plan.player?.skills?.charisma??plan.charisma??1;};
+   let recruitIndex=eligible[0],bestScore=-Infinity;
+   for(const index of eligible){
+    const score=sleeveRecruitmentChance(charismaOf(index),humanTeam+1,1);
+    if(score>bestScore+1e-12||Math.abs(score-bestScore)<=1e-12&&index===7&&recruitIndex!==7){bestScore=score;recruitIndex=index;}
+   }
+   eligible.splice(eligible.indexOf(recruitIndex),1);assignments[recruitIndex]='Recruitment';
+  }
+ }
+ const hrcCondition=lowStamina||opsPlanned;
+ let horizon=600000;
+ if(runwayKnown){
+  horizon=Number.isFinite(plan.rankEtaMs)&&plan.rankEtaMs>0?Math.min(600000,Math.max(120000,plan.rankEtaMs)):600000;
+  if(!blocked&&!uncertain){const desired=Math.max(1,Math.ceil(eligible.length*Math.max(0,1-supply.runwayMs/horizon)));for(let n=0;n<desired;n++)take('Infiltrate Synthoids');}
+ }
+ if(!hrcCondition&&(lowCounts||!blocked||uncertain||early))take('Infiltrate Synthoids');
+ // Spare healthy sleeves restore player stamina when it is low or ops are planned; Training can outrank this when explicitly enabled.
+ if(hrcCondition&&!(opsPlanned&&!lowStamina&&trainingSignal)&&eligible.length){
+  for(const index of eligible.splice(0))assignments[index]='Hyperbolic Regeneration Chamber';
+  return assignments;
+ }
+ const firstFinite=(...values)=>values.filter(v=>v!==null&&v!==undefined&&v!=='').map(Number).find(Number.isFinite);
+ const rankMult=firstFinite(plan.rankMult,plan.bladeburnerRankMult,plan.rankMultiplier,plan.nodeMultipliers?.BladeburnerRank)??1;
+ const staminaMult=firstFinite(plan.staminaMult,plan.bladeburnerSkillMults?.Stamina,plan.skills?.Stamina)??1;
+ const maxStamina=stamina?.max??firstFinite(plan.maxStamina,plan.player?.maxStamina);
+ const fieldMetric=plan.actionMetrics?.['Field Analysis'];
+ const fieldActionMs=firstFinite(fieldMetric?.time,plan.fieldAnalysis?.time,plan.fieldAnalysisTime);
+ const fieldSeconds=fieldActionMs!==undefined?Math.max(1,fieldActionMs>1000?fieldActionMs/1000:fieldActionMs):30;
+ const fieldRankGain=firstFinite(plan.fieldAnalysisRankGain,plan.fieldAnalysis?.gain,plan.sharedRankGain,fieldMetric?.gain)??sleeveFieldAnalysisRankGain*rankMult;
+ const fieldExplicitRate=firstFinite(plan.fieldAnalysisGainPerSecond,plan.sharedRankGainPerSecond,plan.rankGainPerSecond);
+ const trainingMetric=plan.actionMetrics?.Training;
+ const trainingActionMs=firstFinite(trainingMetric?.time,plan.training?.time,plan.trainingTime);
+ const trainingSeconds=trainingActionMs!==undefined?Math.max(1,trainingActionMs>1000?trainingActionMs/1000:trainingActionMs):30;
+ const trainingBonus=firstFinite(plan.training?.staminaBonus,plan.staminaBonusGain,plan.trainingStaminaBonus)??sleeveTrainingStaminaBonus*staminaMult;
+ const trainingExplicitRate=firstFinite(plan.trainingStaminaBonusPerSecond,plan.staminaBonusPerSecond);
+ const maxSt=Number.isFinite(maxStamina)&&maxStamina>0?maxStamina:1000;
+ const trainingDisabled=plan.disableTraining===true||plan.trainingEnabled===false||plan.trainingAllowed===false||options.disableTraining===true||options.trainingEnabled===false;
+ const trainingAvailable=!trainingDisabled&&(trainingSignal||!!stamina||Number.isFinite(plan.staminaBonusGain)||Number.isFinite(plan.trainingStaminaBonus)||plan.player?.skills?.agility!==undefined);
+ const combatEligible=(blocked&&!uncertain||runwayKnown&&!blocked&&!uncertain)&&combatEnabled;
+ const combatScore=combatEligible?2.4:0.5;
+ let scarcity=0.2;
+ if(runwayKnown)scarcity=Math.max(0,Math.min(1,1-supply.runwayMs/horizon));
+ else if(lowCounts)scarcity=0.8;
+ const infiltrateScore=0.6+1.4*scarcity;
+ const fieldScoreFor=index=>{
+  const sleeve=sleeves[index]||{},mults=sleeve.mults||plan.player?.mults||{};
+  const hackingExp=20*(firstFinite(mults.hacking_exp)??1),chaExp=20*(firstFinite(mults.charisma_exp)??1),intExp=0.003*(firstFinite(mults.intelligence_exp)??1);
+  const sync=Number.isFinite(sleeve.sync)?Math.max(0,Math.min(100,sleeve.sync))/100:1;
+  const expRate=(hackingExp+chaExp+intExp)/fieldSeconds*sync;
+  let score=1.1+0.35*expRate+60*(fieldRankGain/fieldSeconds);
+  if(Number.isFinite(fieldExplicitRate))score+=60*fieldExplicitRate;
+  if(plan.farmingUncertain===true)score+=0.5;
+  if(Number.isFinite(fieldMetric?.score))score+=fieldMetric.score;
+  return score;
+ };
+ const trainingScoreFor=index=>{
+  const sleeve=sleeves[index]||{},mults=sleeve.mults||plan.player?.mults||{};
+  const avgExp=firstFinite(mults.strength_exp,mults.defense_exp,mults.dexterity_exp,mults.agility_exp,plan.player?.skills?1:undefined)??1;
+  const sync=Number.isFinite(sleeve.sync)?Math.max(0,Math.min(100,sleeve.sync))/100:1;
+  const expRate=4*avgExp*sync;
+  const relativeStaminaRate=Number.isFinite(trainingExplicitRate)?trainingExplicitRate:trainingBonus/trainingSeconds/maxSt;
+  let score=1.4+700000*relativeStaminaRate+0.05*expRate;
+  if(trainingSignal)score+=3.5;
+  if(stamina)score*=0.5+0.5*stamina.fraction;
+  if(Number.isFinite(trainingMetric?.score))score+=trainingMetric.score;
+  return score;
+ };
+ const hrcScore=lowStamina?10+Math.max(0,threshold-(stamina?.fraction??0))*10:opsPlanned?4:0;
+ for(const index of eligible){
+  const fallback=combatEligible?'combat-xp':'Infiltrate Synthoids';
+  const candidates=[[fallback,fallback==='combat-xp'?combatScore:infiltrateScore]];
+  if(fallback!=='Infiltrate Synthoids')candidates.push(['Infiltrate Synthoids',infiltrateScore]);
+  if(combatEnabled&&fallback!=='combat-xp')candidates.push(['combat-xp',combatScore]);
+  candidates.push(['Field Analysis',fieldScoreFor(index)]);
+  if(trainingAvailable)candidates.push(['Training',trainingScoreFor(index)]);
+  if(hrcCondition)candidates.push(['Hyperbolic Regeneration Chamber',hrcScore]);
+  let best=candidates[0];
+  for(const candidate of candidates.slice(1))if(candidate[1]>best[1])best=candidate;
+  assignments[index]=best[0];
+ }
  return assignments;
 }
 
 /** Explicit active jobs, rather than sleeve numbers, reserve reputation capacity. */
 export function sleeveReputationReservations(adaptive={},support=[],explicit=[]) {
- return [...new Set([...support,...explicit,...Object.entries(adaptive).filter(([,action])=>['combat-xp','Diplomacy','Field Analysis'].includes(action)).map(([i])=>Number(i))])].filter(i=>Number.isSafeInteger(i)&&i>=0);
+ return [...new Set([...support,...explicit,...Object.entries(adaptive).filter(([,action])=>action&&action!=='Infiltrate Synthoids').map(([i])=>Number(i))])].filter(i=>Number.isSafeInteger(i)&&i>=0);
 }
 export function sleeveReputationTask(rep,index) {
  return rep.type==='FACTION' ?

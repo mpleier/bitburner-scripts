@@ -85,6 +85,7 @@ let adaptiveBladeburnerTasks={},bladeburnerDevelopmentPlan=null,combatGymQuotes=
 let karmaRecoveryWorker=null;
 let charismaAssist=null;
 let startupPlan={stage:'normal',assignments:{},workers:[]};
+let clearedBladeburnerArtifactsNodeReset=null;
 let sleeveXpObservation=null,sleeveReputationObservation=null,sleeveAugmentationHorizonState=null;
 const recoveryForecastCache=new Map(),recoverySearches=new Map(),recoveryPlanningState={cursor:0};
 let recoveryOffers=null,recoveryOffersAt=0,combatCompletionHolds={},sleevePurchasePlans={},sleevePurchaseCheckedAt={};
@@ -112,7 +113,7 @@ export async function main(ns) {
     charismaAssist = null;
     reputationTargets = [], reputationAssignments = {}, nextRepRefresh = 0;
     bladeburnerSupportSleeves = new Set();
-    startupPlan={stage:'normal',assignments:{},workers:[]};
+    startupPlan={stage:'normal',assignments:{},workers:[]};clearedBladeburnerArtifactsNodeReset=null;
     playerInGang = playerInBladeburner = false;worldDaemonPriority=false;
     // Ensure we have access to sleeves
     ownedSourceFiles = await getActiveSourceFiles(ns);
@@ -260,6 +261,13 @@ async function mainLoop(ns) {
     const reset=await getNsDataThroughFile(ns,'ns.getResetInfo()');
     invalidateSleeveCachesOnAugReset(reset);
     sleeveAugmentationHorizonState=sleeveAugmentationHorizon(ns,{reset});
+    if(clearedBladeburnerArtifactsNodeReset!==reset.lastNodeReset){
+        clearedBladeburnerArtifactsNodeReset=reset.lastNodeReset;
+        for(const file of ['tasks/bladeburner-sleeve-plan.json','tasks/bladeburner-team.json'])try{
+            const saved=JSON.parse(ns.read(file));
+            if(saved&&saved.nodeReset!==reset.lastNodeReset)await ns.write(file,'','w');
+        }catch{}
+    }
     const previousWdPriority=worldDaemonPriority;
     worldDaemonPriority=readNodeRoutePlan(ns)?.selected==='hacking';
     if(previousWdPriority!==worldDaemonPriority)nextRepRefresh=0;
@@ -350,12 +358,22 @@ async function mainLoop(ns) {
     if(!worldDaemonPriority&&playerInBladeburner&&!options['disable-bladeburner']&&!options['disable-bladeburner-team-support']&&!options.crime)
         try{const saved=JSON.parse(ns.read('tasks/bladeburner-team.json'));if(saved.nodeReset===reset.lastNodeReset&&saved.at<=Date.now()+5000&&Date.now()-saved.at<30000&&[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===saved.pid&&p.filename.replace(/^\//,'')==='bladeburner.js'))teamPlan=saved;}catch{}
     bladeburnerSupportSleeves=new Set(sleeveBladeburnerSupport(sleeveInfo,actualTasks,teamPlan));
+    const explicitTeamReservations=[],contractReservations=[];
+    if(playerInBladeburner&&!worldDaemonPriority&&!options['disable-bladeburner'])for(let i=0;i<numSleeves;i++){
+        if(options['enable-bladeburner-team-building']&&(i===0||i===7))explicitTeamReservations.push(i);
+        if(options['enable-bladeburner-contracts']&&i>=1&&i<=3&&Date.now()>(bladeburnerCooldown[i]||0)&&
+          (bladeburnerContractChances[i]?.[sleeveBbContractNames[i-1]]??0)>=minBbProbability&&(bladeburnerContractCounts[sleeveBbContractNames[i-1]]??0)>=minBbContracts)contractReservations.push(i);
+    }
     adaptiveBladeburnerTasks={};bladeburnerDevelopmentPlan=null;
     if(playerInBladeburner&&!worldDaemonPriority&&!options['disable-bladeburner'])try{
         const saved=JSON.parse(ns.read('tasks/bladeburner-sleeve-plan.json'));
         if(saved.nodeReset===reset.lastNodeReset&&saved.augReset===reset.lastAugReset&&saved.at<=Date.now()&&Date.now()-saved.at<30000&&[...ns.ps('home'),...(()=>{try{ns.disableLog?.('scan');return ns.scan('home').filter(h=>h.startsWith('cloud-run')).flatMap(h=>ns.ps(h));}catch{return [];}})()].some(p=>p.pid===saved.pid&&p.filename.replace(/^\//,'')==='bladeburner.js')){
             bladeburnerDevelopmentPlan=readSupportInvestment(ns,saved)||saved;
-            adaptiveBladeburnerTasks=sleeveBladeburnerTasks(sleeveInfo,actualTasks,bladeburnerDevelopmentPlan,[...bladeburnerSupportSleeves],!options['disable-combat-xp-support']&&!reset.bitNodeOptions?.disableSleeveExpAndAugmentation);
+            adaptiveBladeburnerTasks=sleeveBladeburnerTasks(sleeveInfo,actualTasks,bladeburnerDevelopmentPlan,[...bladeburnerSupportSleeves],!options['disable-combat-xp-support']&&!reset.bitNodeOptions?.disableSleeveExpAndAugmentation,{
+                enableBladeburnerContracts:!!options['enable-bladeburner-contracts'],
+                enableBladeburnerTeamBuilding:!!options['enable-bladeburner-team-building'],
+                contractCandidates:contractReservations,
+            });
         }
     }catch{}
 
@@ -365,9 +383,7 @@ async function mainLoop(ns) {
     }else combatGymQuotes=[];
     const explicitReservations=[];
     if(playerInBladeburner&&!worldDaemonPriority&&!options['disable-bladeburner'])for(let i=0;i<numSleeves;i++)if(!adaptiveBladeburnerTasks[i]){
-        if(options['enable-bladeburner-team-building']&&(i===0||i===7))explicitReservations.push(i);
-        if(options['enable-bladeburner-contracts']&&i>=1&&i<=3&&Date.now()>(bladeburnerCooldown[i]||0)&&
-          (bladeburnerContractChances[i]?.[sleeveBbContractNames[i-1]]??0)>=minBbProbability&&(bladeburnerContractCounts[sleeveBbContractNames[i-1]]??0)>=minBbContracts)explicitReservations.push(i);
+        if(explicitTeamReservations.includes(i)||contractReservations.includes(i))explicitReservations.push(i);
     }
     repContext={...repContext,reservedSleeves:sleeveReputationReservations(adaptiveBladeburnerTasks,[...bladeburnerSupportSleeves],explicitReservations)};
     followPlayerSleeve=options['disable-follow-player']?-1:sleeveInfo.findIndex((s,i)=>s.shock===0&&!repContext.reservedSleeves.includes(i));
@@ -747,6 +763,7 @@ async function pickSleeveTask(ns, playerInfo, playerWorkInfo, i, sleeve, canTrai
             if(crime)return await crimeTask(ns,crime.name,i,sleeve,'developing stats for '+bladeburnerDevelopmentPlan.target);
         }
         let [action,contractName]=adaptive&&adaptive!=='combat-xp'?[adaptive]:['Infiltrate Synthoids'];
+        if(adaptive==='Take on contracts')contractName=sleeveBbContractNames[i-1];
         // Explicit optional contract/team preferences remain available when no adaptive plan exists.
         if(!adaptive){
             if(options['enable-bladeburner-team-building']&&i===0)action='Support main sleeve';

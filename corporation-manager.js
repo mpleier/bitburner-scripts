@@ -98,11 +98,11 @@ export async function main(ns) {
   // stored stock and then skips the route when the value is <= 0, so a negated formula silently exports nothing.
   // EPROD is this division's production; EINV/10 drains backlog over ten seconds so a full warehouse keeps flowing.
   const EXPORT_FORMULA = "(EPROD+EINV/10)";
-  // Demand-driven route for a target that consumes this material: Division.ts:644-646/905-906 record target
-  // consumption as negative IPROD, Division.ts:735 gives IINV as target stock, and Division.ts:730-743 evaluates
-  // the expression per second. -IPROD is consumption and -IINV/10 leaves a tenth of surplus stock; Division.ts:758
-  // skips non-positive amounts, so target surplus clamps the export to zero. Division.ts:761-762 sums each source's
-  // importAmount without splitting, so multiple sources divide the demand between them.
+  // Demand-driven route for a target whose industry requires this material: Division.ts:644-646/905-906 record
+  // target consumption as negative IPROD, Division.ts:735 gives IINV as target stock, and Division.ts:730-743
+  // evaluates the expression per second. -IPROD is consumption and -IINV/10 leaves a tenth of surplus stock;
+  // Division.ts:758 skips non-positive amounts, so target surplus clamps the export to zero. Division.ts:761-762
+  // sums each source's importAmount without splitting, so multiple sources divide the demand between them.
   const CONSUMER_EXPORT_FORMULA = "(IPROD+IINV/10)*(-1)";
 
   // ---- AdVert budget ----------------------------------------------------
@@ -721,22 +721,28 @@ export async function main(ns) {
   // ---- Material export supply chain -------------------------------------
   // exportMaterial throws when either the source or the target warehouse is
   // missing. Both are gated on hasWarehouse so the call only fires when the
-  // route is legal. Routes are cached in exportRoutes so the attempt only
-  // happens once per (source, city, target, material) tuple per session.
+  // route is legal. exportMaterial also throws on a duplicate route, so a
+  // legacy route with the wrong amount is cancelled before being replaced.
+  // Routes are cached in exportRoutes so the attempt only happens once per
+  // (source, city, target, material, formula) tuple per session.
   const exportRoutes = new Set();
   const exportQualityNoted = new Set(); // Announce a quality-held route once per target.
-  const setupExportChain = (sourceDiv, sourceMat, targetDiv, sourceCount = 1) => {
+  const setupExportChain = (sourceDiv, sourceMat, targetDiv, sourceCount = 1, consumer = false) => {
     const d = safe(`Read ${sourceDiv}`, () => c.getDivision(sourceDiv));
     if (!d?.cities?.length) return;
+    const formula = consumer
+      ? (sourceCount > 1 ? `${CONSUMER_EXPORT_FORMULA}/${sourceCount}` : CONSUMER_EXPORT_FORMULA)
+      : EXPORT_FORMULA;
     for (const city of d.cities) {
-      const key = `${sourceDiv}|${city}|${targetDiv}|${sourceMat}`;
+      const key = `${sourceDiv}|${city}|${targetDiv}|${sourceMat}|${formula}`;
       if (exportRoutes.has(key)) continue;
       if (!safe(`Check ${sourceDiv}/${city} wh`, () => c.hasWarehouse(sourceDiv, city))) continue;
       if (!safe(`Check ${targetDiv}/${city} wh`, () => c.hasWarehouse(targetDiv, city))) continue;
       const material = safe('Read existing export routes', () => c.getMaterial(sourceDiv, city, sourceMat));
-      if (Array.isArray(material?.exports)) {
-        if (material.exports.some(route => route.division === targetDiv && route.city === city)) continue;
-      }
+      const existing = Array.isArray(material?.exports)
+        ? material.exports.find(route => route.division === targetDiv && route.city === city)
+        : null;
+      if (existing && (typeof existing.amount !== 'string' || existing.amount === formula)) continue;
       // Imported quality averages with what the target stores, and bought material is always quality 1, so a
       // route that ships equal-or-worse material only dilutes the downstream division.
       const targetMaterial = safe('Read target input quality', () => c.getMaterial(targetDiv, city, sourceMat));
@@ -745,8 +751,9 @@ export async function main(ns) {
         if (!exportQualityNoted.has(note)) { exportQualityNoted.add(note); ns.print(`Holding ${sourceMat} ${sourceDiv}→${targetDiv}: source quality ${Number(material?.quality).toFixed(2)} is not ahead of the target (${Number(targetMaterial?.quality).toFixed(2)}).`); }
         continue;
       }
-      if (Number(targetMaterial?.productionAmount) < 0) {
-        const formula = sourceCount > 1 ? `${CONSUMER_EXPORT_FORMULA}/${sourceCount}` : CONSUMER_EXPORT_FORMULA;
+      if (existing && !attempt(`Replace export ${sourceMat} → ${targetDiv}`, () =>
+        c.cancelExportMaterial(sourceDiv, city, targetDiv, city, sourceMat))) continue;
+      if (consumer) {
         if (attempt(`Export ${sourceMat} → ${targetDiv}`, () =>
           c.exportMaterial(sourceDiv, city, targetDiv, city, sourceMat, formula)))
           exportRoutes.add(key);
@@ -766,7 +773,8 @@ export async function main(ns) {
     data.sort((a,b)=>Number(b.industry.makesProducts)-Number(a.industry.makesProducts));
     for (const target of data) for (const material of Object.keys(target.industry.requiredMaterials || {})) {
       const sources = data.filter(item => item.name !== target.name && item.industry.producedMaterials?.includes(material));
-      for (const source of sources) routes.push([source.name, material, target.name, sources.length]);
+      const consumer = Object.hasOwn(target.industry.requiredMaterials || {}, material);
+      for (const source of sources) routes.push([source.name, material, target.name, sources.length, consumer]);
     }
     if (!routes.length) return;
     buyUnlock('Export');

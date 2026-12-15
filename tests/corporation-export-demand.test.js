@@ -15,7 +15,7 @@ test('a consuming target receives its consumption minus a tenth of its stock, ne
   assert.equal(evaluate(-100, 500), 50, 'leaves a tenth of the target stock as a buffer');
   assert.equal(evaluate(-100, 1000) + 0, 0, 'a full ten-second buffer stops the export');
   assert.ok(evaluate(-100, 2000) < 0, 'surplus evaluates negative, which Division.ts:758 skips so exports stay non-negative');
-  assert.match(manager, /if \(Number\(targetMaterial\?\.productionAmount\) < 0\) \{/);
+  assert.match(manager, /const consumer = Object\.hasOwn\(target\.industry\.requiredMaterials \|\| \{\}, material\);/);
   const route = manager.indexOf("const material = safe('Read existing export routes'");
   const consumer = manager.indexOf('c.exportMaterial(sourceDiv, city, targetDiv, city, sourceMat, formula)', route);
   const fallback = manager.indexOf('c.exportMaterial(sourceDiv, city, targetDiv, city, sourceMat, EXPORT_FORMULA)', route);
@@ -28,7 +28,7 @@ test('several sources to one consuming target each send only their share of dema
   const formula = manager.match(/const CONSUMER_EXPORT_FORMULA = "([^"]+)";/)?.[1];
   assert.ok(formula, 'consumer export formula must exist');
   assert.match(manager, /const sources = data\.filter\(item => item\.name !== target\.name && item\.industry\.producedMaterials\?\.includes\(material\)\);/);
-  assert.match(manager, /routes\.push\(\[source\.name, material, target\.name, sources\.length\]\);/);
+  assert.match(manager, /routes\.push\(\[source\.name, material, target\.name, sources\.length, consumer\]\);/);
   assert.match(manager, /sourceCount > 1 \? `\$\{CONSUMER_EXPORT_FORMULA\}\/\$\{sourceCount\}` : CONSUMER_EXPORT_FORMULA/);
   const split = new Function('IPROD', 'IINV', `return ${formula}/2;`);
   assert.equal(split(-100, 0), 50, 'two sources each send half the demand');

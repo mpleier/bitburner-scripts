@@ -99,6 +99,25 @@ Supported ops are `ps` (`host`), `kill` (`pid`, or `script`/`host`/`args`), `kil
 The old allowlisted `control.cjs` commands (`automation.status`, `automation.preflight`, remote
 `start`/`stop` etc.) have no bb-api equivalent and are unavailable.
 
+## 7. Local dev scripts
+
+The local Node dev scripts talk to bb-api's HTTP control port directly (no `control.cjs`):
+
+- `scripts/bb-api-client.cjs`: shared helper; base URL from `BB_CTRL_PORT` (default `12526`),
+  optional `BB_API_DIR` for reading the mirrored `status.json` (defaults to the bb-api folder above).
+- `scripts/progress-panel.cjs`: reads `/api/status.txt`, `tasks/automation-status.json`,
+  `tasks/intelligence-progress.json`, `tasks/dashboard.json` and `tasks/dashboard-summary.json`
+  through `/rpc getFile`. `ownedAugs` and live preview fields not present in those files are shown
+  as unavailable / degraded; `--offline` still re-renders the last snapshot.
+- `scripts/benchmark-go-replay.js`: without `--input`, reads `tasks/go-replay.json` and compares
+  its reset markers with `tasks/automation-status.json`. `--input` stays fully offline.
+- `scripts/check-native.js`: uses `/rpc getFileNames` and `calculateRam` for script presence/RAM
+  checks. It cannot read active Source File levels (no `getResetInfo` equivalent), so the worker
+  RAM budget check reports that limitation and fails for entrypoints with budget groups.
+
+When bb-api is not running or not connected, these scripts fail fast with
+`start: node <bb-api path> serve` (prefer the paths from section 1).
+
 ## Troubleshooting
 
 - **Port in use:** `netstat -ano | findstr 12525` (also check 12526). Only one `serve` can bind them.

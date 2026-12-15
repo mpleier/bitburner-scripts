@@ -1,4 +1,4 @@
-import {coordinateCharismaGoal,charismaTrainingFile} from './darknet-charisma-policy.js';
+import {coordinateCharismaGoal,charismaGoalFile,charismaTrainingFile} from './darknet-charisma-policy.js';
 import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery} from './darknet-ram-policy.js';
 import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT,portOps,launchpadResultFile,darknetLaunchpadAction} from './darknet-throughput-policy.js';
 import {createDarknetCredentials} from './darknet-credentials.js';
@@ -308,11 +308,22 @@ export async function main(ns) {
       // darknet objective, so it is reported as its own line every cycle and the anchor/migration work
       // below waits for it. Without this a stalled navigator (0 moves) is invisible until the node ends.
       const unsolvedMazes=snapshot.navigators.filter(n=>n&&n.phase!=='solved');
-      const labyrinthPending=unsolvedMazes.length>0||snapshot.surveys.some(r=>r&&r.modelId==='(The Labyrinth)'&&!r.rooted);
+      const goalNow=Date.now(),mazePlayer=ns.getPlayer(),mazeReset=ns.getResetInfo();
+      let charismaMazeHost=null;
+      try{
+       const goal=JSON.parse(ns.read(charismaGoalFile));
+       if(goal?.version===1&&goal.state==='target'&&typeof goal.host==='string'&&goal.host&&goal.nodeReset===mazeReset.lastNodeReset&&goal.augReset===mazeReset.lastAugReset&&goal.expiresAt>goalNow&&Number.isFinite(goal.target)&&goal.target>mazePlayer.skills.charisma)charismaMazeHost=goal.host;
+      }catch{}
+      if(!charismaMazeHost){
+       const blocked=[...managerCharismaBlocked.values()];
+       for(const r of snapshot.surveys)if(Array.isArray(r?.charismaBlocked))blocked.push(...r.charismaBlocked);
+       for(const t of blocked)if(t&&typeof t.host==='string'&&t.host&&t.modelId==='(The Labyrinth)'&&Number.isFinite(t.at)&&t.at<=goalNow&&goalNow-t.at<=120000&&Number.isFinite(t.required)&&t.required>mazePlayer.skills.charisma){charismaMazeHost=t.host;break;}
+      }
+      const labyrinthPending=unsolvedMazes.length>0||snapshot.surveys.some(r=>r&&r.modelId==='(The Labyrinth)'&&!r.rooted)||!!charismaMazeHost;
       if(labyrinthPending){
        const maze=unsolvedMazes[0];
        note('labyrinth:priority','TOP PRIORITY labyrinth: '+(maze?maze.target+' on '+maze.host+', '+maze.phase+', '+(maze.moves||0)+' moves'+(maze.error?'; '+maze.error:'')+(maze.stalls?'; '+maze.stalls+' stalled reads':''):'maze host known, waiting for a navigator')+'.');
-       const known=maze?.target||snapshot.surveys.find(r=>r&&r.modelId==='(The Labyrinth)'&&!r.rooted)?.host;
+       const known=maze?.target||snapshot.surveys.find(r=>r&&r.modelId==='(The Labyrinth)'&&!r.rooted)?.host||charismaMazeHost;
        if(typeof known==='string'&&known)await ns.write('tasks/dnet-labyrinth-target.json',JSON.stringify({schema:1,host:known,at:Date.now(),nodeReset:ns.getResetInfo().lastNodeReset}),'w');
       }
       for(const n of snapshot.navigators){const moves=Number.isSafeInteger(n.moves)?n.moves:0,position=Array.isArray(n.coords)?n.coords.join(','):'unknown';const t=n.timing,a=t?.actions?.move,radar=t?.actions?.radar;const speed=a?.count>0&&Number.isFinite(a.ms)?'; '+(a.ms/a.count/1000).toFixed(2)+'s/move, '+(n.threads||1)+' threads, '+((radar?.ms||0)/1000).toFixed(1)+'s radar, '+((t.coordinationMs||0)/1000).toFixed(1)+'s coordination':'';note('navigator:'+n.target,'Maze '+n.target+' on '+n.host+': '+n.phase+'; '+moves+' moves; position '+position+speed+'.');}

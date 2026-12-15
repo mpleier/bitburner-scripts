@@ -2090,10 +2090,12 @@ export async function main(ns) {
             return reservedPurchase = 0; // If we were previously reserving money for a purchase, reset that flag now
         }
         if(totalCost===0&&pendingAugInclNfCount>0)totalCost=1; // Give queued-only installations the same bounded countdown.
-        await ns.write('tasks/augmentation-reset-plan.json', JSON.stringify({ pending: true, augReset:resetInfo.lastAugReset, ownerPid: ns.pid, expiresAt: Date.now() + 120000 }), 'w');
-        // If we want to reset, but there is a reason to delay, don't reset
-        if (await shouldDelayInstall(ns, player, facman, speed)) // If we're currently in a state where we should not be resetting, skip reset logic
+        // Only mark an install pending once the delay gates pass: a long hold (e.g. BN8) must not block charisma training.
+        if (await shouldDelayInstall(ns, player, facman, speed)) { // If we're currently in a state where we should not be resetting, skip reset logic
+            await ns.write('tasks/augmentation-reset-plan.json', JSON.stringify({ pending: false, augReset:resetInfo.lastAugReset, ownerPid: ns.pid, expiresAt: Date.now() + 120000 }), 'w');
             return reservedPurchase = 0;
+        }
+        await ns.write('tasks/augmentation-reset-plan.json', JSON.stringify({ pending: true, augReset:resetInfo.lastAugReset, ownerPid: ns.pid, expiresAt: Date.now() + 120000 }), 'w');
 
         // Ensure the money needed for the above augs doesn't get ripped out from under us by reserving it
         if (reservedPurchase < totalCost) {

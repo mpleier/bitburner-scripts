@@ -1030,7 +1030,10 @@ async function tryUpgradeMembers(ns, dictMembers) {
     // BN8 has no gang income. Explicit user budgets still take precedence.
     // Stock API ownership does not determine gang equipment productivity.
     if (resetInfo.currentNode === 8) {
-        if (options['equipment-budget'] === null) budget /= 100;
+        // /100 left 0.002% of cash per tick (~$100k at $5b), below the cheapest item, so no member owned any equipment
+        // (2026-12-14). Equipment still raises respect and territory power here, and a full non-augmentation set is a
+        // bounded one-off (~$0.67b per member), so keep the normal 0.2%-per-tick budget. Augmentations stay throttled.
+        if (options['equipment-budget'] === null) budget /= 1;
         if (options['augmentations-budget'] === null) augBudget /= 100;
     }
     // Find out what outstanding equipment can be bought within our budget

@@ -83,18 +83,25 @@ export function hashSpendingDecision(ns,action,options={}) {
     const gap=Number.isFinite(next?.requiredRank)&&Number.isFinite(rankNow)?Math.max(0,next.requiredRank-rankNow):
      Number.isFinite(next?.rankGap)?Math.max(0,next.rankGap):0;
     rankGap=gap;
+    // Once the next BlackOp is unlocked, rank still shortens every later one (Daedalus needs maxRank). Valuing rank
+    // only against the next gate made it worthless at gap 0, so hashes were sold for cash on the Bladeburner route
+    // (2026-12-08 BN2: rank 193k, Ion Storm 175k, Daedalus 400k).
+    let finalGap=0;
+    {const rr=read('tasks/bladeburner-rank-reserves.json');
+     if(rr?.nodeReset===reset.lastNodeReset&&rr.augReset===reset.lastAugReset&&Number.isFinite(rr.maxRank)&&Number.isFinite(rankNow))finalGap=Math.max(0,rr.maxRank-rankNow);}
     if(Number.isFinite(rankNow)&&history?.knownMax&&Number.isFinite(history.maxRank)&&history.maxRank>=0)
      rankSpGain=Math.max(0,Math.floor((rankNow+100)/3)-Math.floor(Math.max(rankNow,history.maxRank)/3));
     const rate=route.development?.rankRate;
     const skillRate=Number.isFinite(rate)&&rate>0&&Number.isFinite(rankNow)&&history?.knownMax&&Number.isFinite(history.maxRank)&&history.maxRank>=0&&rankNow>=history.maxRank?rate/3:null;
-    rankSecondsSaved=Number.isFinite(rate)&&rate>0&&gap>0?Math.min(100,gap)/rate:null;
+    const valuedGap=gap>0?gap:finalGap;
+    rankSecondsSaved=Number.isFinite(rate)&&rate>0&&valuedGap>0?Math.min(100,valuedGap)/rate:null;
     const usefulRankSp=skillShortfall===null?rankSpGain:Math.min(rankSpGain,skillShortfall);
     const usefulDirectSp=skillShortfall===null?10:Math.min(10,skillShortfall);
     rankSpSecondsSaved=skillRate>0?usefulRankSp/skillRate:null;
     spSecondsSaved=skillRate>0?usefulDirectSp/skillRate:null;
     skillGoalEtaSeconds=skillRate>0&&skillShortfall!==null?skillShortfall/skillRate:null;
     // Natural rank work also generates SP: use the larger time saving, never add overlapping savings.
-    const rankValue=skillRate>0?Math.max(rankSecondsSaved||0,rankSpSecondsSaved||0):usefulRankSp;
+    const rankValue=skillRate>0||rankSecondsSaved>0?Math.max(rankSecondsSaved||0,rankSpSecondsSaved||0):usefulRankSp;
     const spValue=spSecondsSaved??usefulDirectSp;
     rankValuePerHash=Number.isFinite(rc)&&rc>0?rankValue/rc:null;
     spValuePerHash=Number.isFinite(sc)&&sc>0?spValue/sc:null;
@@ -166,7 +173,9 @@ export function hashSpendingDecision(ns,action,options={}) {
   (corporateEntries[corporateKey]||Object.keys(corporateEntries).length<128)&&corporatePurchases<=corporateMaxPurchases-corporateUsed.purchases&&corporateTotal<=corporateLimit-corporateUsed.spent;
  const corporateShape=corporate?.schemaVersion===1?corporatePurchases===1:milestone?.purchases===corporatePurchases&&Number.isFinite(milestone.totalHashes)&&milestone.totalHashes>0&&milestone.totalHashes<=corporateLimit;
  const corporatePriority=corporateFresh&&corporateShape&&corporateRemaining&&corporateReward>0&&milestone.reward===corporateReward&&Number.isFinite(milestone.gap)&&milestone.gap>0&&corporatePurchases<=corporateMaxPurchases&&Number.isFinite(corporateCost)&&corporateCost>0&&Number.isFinite(corporateTotal)&&corporateTotal>0&&corporateTotal<=corporateLimit&&corporateTotal<=hashes;
- if(corporatePriority&&!cashPurchasesNeeded&&!rankGateReady&&route?.routes?.[committedRoute]?.etaMs!==0){preferred=corporateAction;priorityCost=corporateTotal;priorityReason='Fund bounded corporation milestone: '+milestone.label;}
+ // On the Bladeburner route, rank toward the exit comes before corporation funds: destroying the BitNode resets the corporation.
+ const rankFirst=committedRoute==='bladeburner'&&preferred===rank&&rankSecondsSaved>0;
+ if(corporatePriority&&!cashPurchasesNeeded&&!rankGateReady&&!rankFirst&&route?.routes?.[committedRoute]?.etaMs!==0){preferred=corporateAction;priorityCost=corporateTotal;priorityReason='Fund bounded corporation milestone: '+milestone.label;}
  const cost=action==='__capacity__'?0:costOf(action,Number.isSafeInteger(options.quantity)&&options.quantity>1?options.quantity:1);
  const common={preferred,cashGoal:cashAllowed?cashGoal:null,cashTarget,cashPurchasesNeeded,rankHashCost,spHashCost,knownMaximumRank:history?.knownMax?Math.max(rankNow||0,history.maxRank):null,priorityCost:Number.isFinite(priorityCost)?priorityCost:null,priorityReason,rankSpGain,probe,rankNow,rankGap,rankSecondsSaved,rankSpSecondsSaved,spSecondsSaved,rankValuePerHash,spValuePerHash,rankGateReady,
   skillGoal:skillGoal?{name:skillGoal.name||null,state:skillGoal.state,cost:skillGoal.cost??null,shortfall:skillShortfall,naturalFundingSeconds:skillGoalEtaSeconds,fundingPlan:skillFundingPlan}:null,

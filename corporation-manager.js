@@ -513,6 +513,14 @@ export async function main(ns) {
     });
     const expansionFunding=firstExpansionFunding();
     let liveFunding=growthGoal?{...growthGoal,cashGap:Math.max(0,growthGoal.cost-Math.max(0,funds()-reserve))}:expansionFunding;
+    // corporationFundingGoal names no goal while any cheap plan (e.g. a $1.5m inventory boost) is affordable, so
+    // routine office upgrades in budget-wait never became hash targets and 6.6M hashes went to Sell for Money instead
+    // (2026-12-08, BN2: 11 offices waiting, corp profit $4m/s). Fund the cheapest waiting plan instead of selling.
+    if(!liveFunding){
+      const free=Math.max(0,funds()-reserve);
+      const wait=growthDecisions.filter(d=>d.state==='budget-wait'&&Number.isFinite(d.cost)&&d.cost>free).sort((a,b)=>a.cost-b.cost)[0];
+      if(wait)liveFunding={label:wait.label,cost:wait.cost,cashGap:wait.cost-free,staged:true};
+    }
     // Fund as many complete $1b receipts as the current hash balance can pay for.
     if(liveFunding&&/^(Expand |Unlock Warehouse API|Grow )/.test(liveFunding.label)){
       const receiptHashes=Math.max(1,Number(cSafeHashCost('Sell for Corporation Funds',1))||500);
@@ -555,6 +563,13 @@ export async function main(ns) {
       }
       const single=Number(cSafeHashCost('Exchange for Corporation Research',1));
       if(!hashMilestone&&Number.isFinite(single)&&single>capacity)hashCapacityNeed=single;
+    }
+    // A funds receipt priced above the pool's capacity could never be saved for; ask for cache upgrades as research does.
+    // This includes a published single-receipt target: 1100 hashes against a 1024 pool stalled it (2026-12-08).
+    if(hashCapacityNeed===null&&(liveFunding?.staged||hashMilestone?.action==='Sell for Corporation Funds')){
+      const need=hashMilestone?.action==='Sell for Corporation Funds'?Number(hashMilestone.totalHashes):Number(cSafeHashCost('Sell for Corporation Funds',1));
+      const capacity=Number((()=>{try{return ns.hacknet.hashCapacity();}catch{return 0;}})())||0;
+      if(Number.isFinite(need)&&capacity>0&&need>capacity)hashCapacityNeed=need;
     }
     const milestoneNote=hashMilestone?hashMilestone.action+' x'+hashMilestone.purchases+' ('+hashMilestone.totalHashes+' hashes) for '+hashMilestone.label:'none';
     if(milestoneNote!==lastHashMilestoneNote){

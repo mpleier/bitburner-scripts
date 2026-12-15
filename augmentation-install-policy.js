@@ -84,6 +84,9 @@ export async function prepareAugmentationPurchases(ns,{script='faction-manager.j
   current.lastAugReset!==reset.lastAugReset||current.lastNodeReset!==reset.lastNodeReset||!Number.isFinite(receipt.at)||receipt.at<started||receipt.at>now()||
   !Number.isSafeInteger(receipt.planned)||receipt.planned<0||!Number.isSafeInteger(receipt.purchased)||receipt.purchased<0||receipt.purchased>receipt.planned)
   return {ok:false,reason:'Augmentation purchase result is stale or does not match this attempt'};
+ // The leftover pass only adds optional extra augmentations. A deferred pass that planned nothing and bought nothing
+ // left installs blocked indefinitely (2026-12-08 BN1: receipts planned:0 purchased:0 complete:false every attempt).
+ if(phase==='leftover'&&receipt.complete!==true&&receipt.planned===0&&receipt.purchased===0)return {ok:true,receipt,skipped:true};
  if(receipt.complete!==true||receipt.purchased!==receipt.planned)return {ok:false,reason:'Augmentation purchase batch was deferred or incomplete'};
  return {ok:true,receipt};
 }

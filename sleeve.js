@@ -379,7 +379,8 @@ async function mainLoop(ns) {
     startupPlan=sleeveStartupPlan({sleeves:sleeveInfo,tasks:actualTasks,crimes:cachedCrimeStats,money:playerInfo.money,
         casinoPending,gangAvailable:needsKarma,inGang:playerInGang,karma:ns.heart.break(),intelligence:playerInfo.skills.intelligence,
         externalKarmaPerSecond,recoveryRates:recoveryObservation.sleeves.map(s=>s.rate),nodeMultiplier:crimeNodeMultiplier,previousWorkers:startupPlan.stage==='gang-karma'?startupPlan.workers:[],enabled:adaptiveStartup,
-        earlyMoneyTarget:Number(options['early-money-target']),bitNodeAgeSeconds:timeInBitnode/1000,earlyMoneySeconds:Number(options['early-money-seconds'])});
+        earlyMoneyTarget:Number(options['early-money-target']),bitNodeAgeSeconds:timeInBitnode/1000,earlyMoneySeconds:Number(options['early-money-seconds']),
+        shockRecoveryHorizonSeconds:Number(options['shock-recovery-horizon-hours'])*3600,karmaPending:needsKarma});
     if(adaptiveStartup&&startupPlan.stage==='gang-karma'){
         const planningStarted=performance.now();
         if(karmaRecoveryWorker!==null&&sleeveInfo[karmaRecoveryWorker]?.shock>0){startupPlan.workers=[...new Set([...startupPlan.workers,karmaRecoveryWorker])];startupPlan.assignments[karmaRecoveryWorker]='karma';}
@@ -550,8 +551,8 @@ async function pickSleeveTask(ns, playerInfo, playerWorkInfo, i, sleeve, canTrai
     if(openingTask==='recovery')return shockRecoveryTask(sleeve,i,karmaRecoveryWorker===i?'measured recovery projects an earlier gang unlock':'player and other sleeves handle immediate startup milestones');
     if(openingTask==='sync')return ['synchronize','ns.sleeve.setToSynchronize(ns.args[0])',[i],'synchronizing for useful karma, XP and reputation gains'];
     // Must synchronize first only for objectives that benefit from sync; other work is allowed at any sync.
-    // Opt to do shock recovery if above the --min-shock-recovery threshold
-    if (sleeve.shock > options['min-shock-recovery'])
+    // Explicit --min-shock-recovery thresholds keep strict recovery above the configured value.
+    if (options['min-shock-recovery'] > 0 && sleeve.shock > options['min-shock-recovery'])
         return shockRecoveryTask(sleeve, i, `shock is above ${options['min-shock-recovery'].toFixed(0)}% (--min-shock-recovery)`);
     // To time-balance between being useful and recovering from shock more quickly - sleeves have a random chance to be put
     // on shock recovery. To avoid frequently interrupting tasks that take a while to complete, only re-roll every so often.
@@ -715,9 +716,6 @@ async function pickSleeveTask(ns, playerInfo, playerWorkInfo, i, sleeve, canTrai
         /*   */ `ns.sleeve.setToBladeburnerAction(ns.args[0], ns.args[1], ns.args[2])`, [i, action, contractName ?? ''],
         /*   */ `doing ${action}${contractName ? ` - ${contractName}` : ''} in Bladeburner.`];
     }
-    // If there's nothing more productive to do (above) and there's still shock, prioritize recovery
-    if (sleeve.shock > 0)
-        return shockRecoveryTask(sleeve, i, `there appears to be nothing better to do`);
     // Earn cash when no useful reputation target remains; explicit crime overrides stay authoritative.
     var crime = options.crime || (4 in ownedSourceFiles ? bestSleeveCrime(sleeve,cachedCrimeStats,'money',crimeNodeMultiplier) : chooseSleeveCrime(null, await calculateCrimeChance(ns, sleeve, 'Homicide'), options['homicide-chance-threshold']));
     return await crimeTask(ns, crime, i, sleeve, `there appears to be nothing better to do`);

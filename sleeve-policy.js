@@ -1,3 +1,4 @@
+import {sleeveShockRecoveryWorthwhile} from './sleeve-development-policy.js';
 export function sleeveCrimeChance(sleeve, stats, nodeMultiplier = 1) {
   if (!(stats?.difficulty > 0)) return 0;
   const skills = ['hacking','strength','defense','dexterity','agility','charisma'];
@@ -199,7 +200,7 @@ export const sleeveRecoveryPerSecond = 0.0015;
 
 /** Opening milestones take precedence over paid training and optional reputation work. */
 export function sleeveStartupPlan({sleeves=[],tasks=[],crimes={},money=0,casinoPending=true,
-  gangAvailable=false,inGang=false,karma=0,intelligence=0,previousWorkers=[],enabled=true,nodeMultiplier=1,externalKarmaPerSecond=0,recoveryRates=[],earlyMoneyTarget=0,bitNodeAgeSeconds=0,earlyMoneySeconds=0}) {
+  gangAvailable=false,inGang=false,karma=0,intelligence=0,previousWorkers=[],enabled=true,nodeMultiplier=1,externalKarmaPerSecond=0,recoveryRates=[],earlyMoneyTarget=0,bitNodeAgeSeconds=0,earlyMoneySeconds=0,shockRecoveryHorizonSeconds=24*3600,karmaPending=false}) {
   const assignments={},result={stage:'normal',urgent:false,assignments,workers:[]};
   if(!enabled)return result;
   const rate=(s,objective)=>{
@@ -289,9 +290,11 @@ export function sleeveStartupPlan({sleeves=[],tasks=[],crimes={},money=0,casinoP
     if(synchronize){assignments[synchronize.index]='sync';result.etaSeconds=Number.isFinite(synchronize.eta)?synchronize.eta:null;}
     return result;
   }
-  // Outside urgent milestones, remove shock for augmentation access and restore useful XP/rep output.
+  // Outside urgent milestones, remove shock only when recovery pays off over the horizon.
   for(let i=0;i<sleeves.length;i++){
-    if(sleeves[i].shock>0)assignments[i]='recovery';
+    if(!karmaPending&&sleeves[i].shock>0&&Number(shockRecoveryHorizonSeconds)>0&&
+      sleeveShockRecoveryWorthwhile({shock:sleeves[i].shock,intelligence:sleeves[i].skills?.intelligence,horizonSeconds:Number(shockRecoveryHorizonSeconds)}))
+      assignments[i]='recovery';
   }
   if(Object.keys(assignments).length)result.stage='conditioning';
   return result;

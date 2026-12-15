@@ -26,7 +26,10 @@ test('critical reputation outranks generic training while recovery and explicit 
  vm.runInNewContext(source.slice(start,end)+';globalThis.pick=pickSleeveTask;',context);
  const ns={enums:{UniversityClassType:{algorithms:'Algorithms',leadership:'Leadership'},CityName:{Sector12:'Sector-12'},LocationName:{Sector12PowerhouseGym:'Gym'}}};
  assert.equal((await context.pick(ns,{}, {},0,sleeve(),true))[0],"work for faction 'Daedalus' (hacking)");
+ assert.equal((await context.pick(ns,{}, {},0,{...sleeve(),shock:1},true))[0],"work for faction 'Daedalus' (hacking)");
+ context.options['min-shock-recovery']=0.5;
  assert.equal((await context.pick(ns,{}, {},0,{...sleeve(),shock:1},true))[0],'recovery');
+ context.options['min-shock-recovery']=0;
  context.options.crime='Mug';assert.equal((await context.pick(ns,{}, {},0,sleeve(),true))[0],'explicit-crime');
  context.options.crime=null;context.reputationAssignments[0].priority=1;
  assert.match((await context.pick(ns,{}, {},0,sleeve(),true))[0],/^train /);

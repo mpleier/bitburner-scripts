@@ -7,7 +7,8 @@ Spec: [`docs/corp-automation-spec.md`](corp-automation-spec.md) §4.3 (tick orde
 This document covers the part of the corporation automation that runs every cycle:
 **products, research, staffing, warehouse upgrades, material buying/selling and upgrade purchasing**.
 Bootstrap/creation/city expansion live in `corporation-bootstrap.js`/`corporation-expansion.js`
-(other card); finance, shares, dividends and splits live in `corporation-finance.js` (other card).
+(other card); finance, shares, dividends and splits decisions live in `corporation-lifecycle.js`
+and are executed by `corporation-manager.js` (other card).
 
 ## 1. Shape of the implementation
 

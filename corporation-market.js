@@ -10,7 +10,7 @@
  * never calls sell* for a city without a warehouse (the live API throws there).
  */
 
-import { optimalBoostTargets } from './automation-policy.js';
+import { allocateBoostPurchases, boostWarehouseHeadroom } from './automation-policy.js';
 import {
   formulaSalePrice,
   inferProductMarkup,
@@ -236,24 +236,36 @@ export function planBoosts({
     size: Number(materialData[boost.name]?.size) || boost.size,
   })).filter(boost => !(boost.name in recipe));
   if (!materials.length) return { ...base, reason: 'Division has no boost materials' };
-  const share = Number(config?.market?.boostWarehouseFraction ?? 0.6);
-  const targets = optimalBoostTargets(materials, Number(warehouse.size) * share);
+  const stored = Object.fromEntries(BOOST_MATERIALS.map(boost => [boost.name, Number(items[boost.name]?.stored) || 0]));
+  const factors = Object.fromEntries(materials.map(boost => [boost.name, boost.factor]));
+  const headroom = boostWarehouseHeadroom({
+    warehouse, industry, items, materialData, boostMaterials: materials, stored,
+    cycleSeconds, minBufferFraction: Number(config?.market?.boostMinimumBufferFraction ?? 0.1),
+  });
+  if (headroom.hardStop) return { ...base, reason: 'Warehouse is full' };
+  if (!(headroom.freeSpace > 0)) return { ...base, reason: 'No warehouse space for boosts' };
+  const key = `${division}/${city}`;
+  const allocation = allocateBoostPurchases({
+    budget,
+    markets: [{
+      key, space: headroom.freeSpace, capacity: headroom.boostCapacity, stored, factors,
+      materials: materials.map(boost => ({
+        name: boost.name, factor: boost.factor, size: boost.size,
+        price: Number(items[boost.name]?.marketPrice) || 0, stored: stored[boost.name],
+      })),
+    }],
+  });
+  const quantities = allocation.allocations[key] || {};
   const rows = materials.map(boost => {
-    const item = items[boost.name] || {};
-    const target = Number(targets[boost.name]) || 0;
-    const stored = Number(item.stored) || 0;
-    const price = Number(item.marketPrice) || 0;
-    const need = Math.max(0, target - stored);
-    return { name: boost.name, need, cost: need * price, price, stored };
+    const need = Math.max(0, Number(quantities[boost.name]) || 0);
+    const price = Number(items[boost.name]?.marketPrice) || 0;
+    return { name: boost.name, need, cost: need * price, price, stored: stored[boost.name] };
   });
   const total = rows.reduce((sum, row) => sum + row.cost, 0);
   if (!(total > 0)) return { ...base, reason: 'Boost targets are already met' };
-  const spend = Math.max(0, Math.min(budget, total));
-  const scale = total > 0 ? spend / total : 0;
-  if (!(scale > 0)) return { ...base, reason: 'Boost purchase would exceed the budget' };
   return {
-    ...base, ready: true, cost: total * scale,
-    orders: rows.filter(row => row.need > 0).map(row => ({ name: row.name, rate: row.need * scale / cycleSeconds, need: row.need * scale })),
+    ...base, ready: true, cost: total,
+    orders: rows.filter(row => row.need > 0).map(row => ({ name: row.name, rate: row.need / cycleSeconds, need: row.need })),
     reason: `Boosting ${rows.filter(row => row.need > 0).map(row => row.name).join(', ')}`,
   };
 }

@@ -16,7 +16,7 @@ import { isScriptPaused } from './automation-control.js';
  * expansion and finances. All discretionary spending preserves operating reserves.
  * Investor ownership cannot be recovered; share actions preserve min-ownership.
  * Custom products and existing export routes are preserved. */
-import { optimalBoostTargets, chooseRetirement, upgradeReturn } from './automation-policy.js';
+import { allocateBoostPurchases, boostWarehouseHeadroom, chooseRetirement, upgradeReturn } from './automation-policy.js';
 
 export async function main(ns) {
  registerAutomation(ns);
@@ -111,9 +111,6 @@ export async function main(ns) {
   // ---- Office upkeep ----------------------------------------------------
   // Upkeep is budgeted across offices rather than spending a fixed party amount.
 
-
-  // ---- Boost target -----------------------------------------------------
-  const BOOST_WAREHOUSE_FRACTION = 0.60;
 
   // ---- Research orders --------------------------------------------------
   const MATERIAL_RESEARCH_ORDER = [
@@ -347,7 +344,7 @@ export async function main(ns) {
         const claimed=kind=>[...growthPlans.values()].some(p=>p.market&&p.market.division===division&&p.market.city===city&&p.market.kind===kind);
         const officeCost=Number(safe('Quote rung office',()=>c.getOfficeSizeUpgradeCost(division,city,3)));
         const officeLabel='Grow office '+division+'/'+city;
-        // Storage still applies there: boost materials fill 60% of the warehouse, so a product division's own 70%
+        // Storage still applies there: boost materials use the dynamic warehouse headroom, so a product division's own 70%
         // storage trigger never fired and BN6 Tobacco's boosts stayed capped at a level-1 warehouse.
         if(!info.makesProducts&&Number.isFinite(officeCost)&&officeCost>0&&!claimed('development')){
           // Score the relative output gain, as runOffice does: material output scales with office production^0.4.
@@ -963,7 +960,7 @@ export async function main(ns) {
   ];
   const boostKeys = { 'Real Estate': 'realEstateFactor', Hardware: 'hardwareFactor', Robots: 'robotFactor', 'AI Cores': 'aiCoreFactor' };
   // buyMaterial sets a rate the game charges every PURCHASE cycle until
-  // overwritten. Every early return in manageBoosts must zero the rate,
+  // overwritten. Every early return in boost collection must zero the rate,
   // otherwise a stale rate from a prior cycle keeps draining funds.
   const recipeBoosts = division => {
     const d = safe('Read boost recipe division', () => c.getDivision(division));
@@ -974,40 +971,61 @@ export async function main(ns) {
     for (const b of boosts.filter(item => !(item.name in recipe)))
       attempt(`Clear ${b.name} buy rate`, () => c.buyMaterial(division, city, b.name, 0));
   };
-  const manageBoosts = (city, division = agri) => {
+  const collectBoostContext = (city, division = agri) => {
     clearBoostRates(division,city);
-    if(boostBudget<=0||marketRows.get(division+'/'+city)?.backlog)return;
+    if(marketRows.get(division+'/'+city)?.backlog)return null;
     const wh = safe("Read warehouse", () => c.getWarehouse(division, city));
-    if (!wh) return;
-    const full = wh.sizeUsed / Math.max(1, wh.size) > 0.9;
+    if (!wh) return null;
+    if (wh.sizeUsed / Math.max(1, wh.size) > 0.9) return null;
     const divisionInfo = safe(`Read ${division}`, () => c.getDivision(division));
     const industry = safe('Read industry factors', () => c.getIndustryData(divisionInfo?.industry));
     const materials = boosts.filter(b => !(b.name in (industry?.requiredMaterials || {}))).map(b => ({ ...b,
       factor: Number.isFinite(industry?.[boostKeys[b.name]]) ? industry[boostKeys[b.name]] : b.factor,
       size: Number(safe(`Read ${b.name} size`, () => c.getMaterialData(b.name))?.size) || b.size,
     }));
-    const targets = optimalBoostTargets(materials, wh.size * BOOST_WAREHOUSE_FRACTION);
-    const plan = materials.map((b) => {
-      const item = safe(`Read ${b.name}`, () => c.getMaterial(division, city, b.name));
-      const target = targets[b.name];
+    if (!materials.length) return null;
+    const names = new Set([...boosts.map(b => b.name), ...Object.keys(industry?.requiredMaterials || {}), ...(industry?.producedMaterials || [])]);
+    const items = {}, materialData = {};
+    for (const name of names) {
+      items[name] = safe(`Read ${name}`, () => c.getMaterial(division, city, name));
+      const boost = boosts.find(b => b.name === name);
+      materialData[name] = { size: Number(safe(`Read ${name} size`, () => c.getMaterialData(name))?.size) || boost?.size || 0 };
+    }
+    const stored = Object.fromEntries(boosts.map(b => [b.name, Number(items[b.name]?.stored) || 0]));
+    const factors = Object.fromEntries(materials.map(b => [b.name, b.factor]));
+    const headroom = boostWarehouseHeadroom({
+      warehouse: wh, industry, items, materialData, boostMaterials: materials, stored, cycleSeconds,
+    });
+    if (headroom.hardStop || !(headroom.freeSpace > 0)) return null;
+    const key = division+'/'+city;
+    return {
+      city, division, wh, divisionInfo, industry, materials, items, stored, factors,
+      market: {
+        key, space: headroom.freeSpace, capacity: headroom.boostCapacity, stored, factors,
+        materials: materials.map(b => ({ name: b.name, factor: b.factor, size: b.size,
+          price: Number(items[b.name]?.marketPrice) || 0, stored: stored[b.name] })),
+      },
+    };
+  };
+  const applyBoostAllocation = (context, allocated = {}) => {
+    const { city, division, divisionInfo, materials, items, factors } = context;
+    const plan = materials.map(b => {
+      const item = items[b.name] || {};
       const price = Number(item?.marketPrice) || 0;
-      const need = full || price <= 0 ? 0 : Math.max(0, target - (Number(item?.stored) || 0));
-      return {name:b.name,need,cost:need*price,stored:Number(item?.stored)||0,factor:b.factor};
+      const need = Math.max(0, Number(allocated[b.name]) || 0);
+      return { name:b.name, need, cost:need*price, stored:Number(item?.stored)||0, factor:b.factor };
     });
     const total = plan.reduce((a, p) => a + p.cost, 0);
-    if (total <= 0) { clearBoostRates(division, city); return; }
-    const spend = Math.max(0, Math.min(boostBudget, total, funds() - reserve));
-    const scale = total > spend ? spend / total : 1;
-    const committed=total*scale;
+    if (total <= 0) return 0;
+    const committed = total;
     // Value the stock through the division-wide multiplier: these boosts raise output in every city.
-    const factorsByName=Object.fromEntries(materials.map(b=>[b.name,b.factor]));
-    const benefit=divisionBoostGain({before:Object.fromEntries(plan.map(p=>[p.name,p.stored])),after:Object.fromEntries(plan.map(p=>[p.name,p.stored+p.need*scale])),factors:factorsByName,divisionMult:divisionInfo?.productionMult});
+    const benefit=divisionBoostGain({before:Object.fromEntries(plan.map(p=>[p.name,p.stored])),after:Object.fromEntries(plan.map(p=>[p.name,p.stored+p.need])),factors,divisionMult:divisionInfo?.productionMult});
     boostBudget-=committed;
     capitalPurchase('Boost inventory '+division+'/'+city,committed,()=>{
-      for(const p of plan)if(!attempt('Set boost order',()=>c.buyMaterial(division,city,p.name,p.need*scale/cycleSeconds))){clearBoostRates(division,city);return false;}
+      for(const p of plan)if(p.need>0&&!attempt('Set boost order',()=>c.buyMaterial(division,city,p.name,p.need/cycleSeconds))){clearBoostRates(division,city);return false;}
       reserve+=committed;return true;
     },benefit/Math.max(1,committed),0,committed,{kind:'production',division,city,scope:'division'});
-
+    return committed;
   };
 
   // ---- Research ---------------------------------------------------------
@@ -1574,9 +1592,19 @@ export async function main(ns) {
         boostBootstrapFloor??=funds()*.5;
         remainingBoostBudget=corporationBoostBootstrap({funds:funds(),reserve,revenue:info.revenue,expenses:info.expenses,criticalGap:critical?.gap||0,floor:boostBootstrapFloor});
       }
-      for(let index=0;index<boostLocations.length;index++){
-        boostBudget=remainingBoostBudget/(boostLocations.length-index);const allowance=boostBudget;
-        manageBoosts(boostLocations[index].city,boostLocations[index].division);remainingBoostBudget-=allowance-boostBudget;
+      if(remainingBoostBudget>0&&boostLocations.length){
+        const contexts=boostLocations.map(location=>collectBoostContext(location.city,location.division)).filter(Boolean);
+        if(contexts.length){
+          const availableBudget=Math.max(0,Math.min(remainingBoostBudget,funds()-reserve));
+          boostBudget=availableBudget;
+          const allocation=allocateBoostPurchases({budget:availableBudget,markets:contexts.map(context=>context.market)});
+          for(const context of contexts){
+            remainingBoostBudget-=applyBoostAllocation(context,allocation.allocations[context.market.key]);
+            boostBudget=Math.max(0,remainingBoostBudget);
+          }
+        }
+      } else {
+        for(const location of boostLocations)clearBoostRates(location.division,location.city);
       }
       if(completedCycle)growthMarket=observeCorporationGrowth(growthMarket,{scope:JSON.stringify([resetInfo.lastNodeReset,info.name]),at:Date.now(),rows:[...marketRows.values()]});
       const route=readNodeRoutePlan(ns),remainingMs=route?.routes?.[route.selected]?.etaMs;

@@ -1,4 +1,4 @@
-import {daedalusEntryEtaMs} from './red-pill-policy.js';
+import {daedalusEntryPlan,projectedHackMultiplier} from './red-pill-policy.js';
 import {bladeburnerRankSupply,readBladeburnerRankReserves} from './bladeburner-reserve-policy.js';
 import {readXpCapacity,xpCapacityKey} from './xp-capacity-policy.js';
 import {bladeburnerStaminaChance} from './bladeburner-policy.js';
@@ -65,7 +65,9 @@ export function estimateDaemonRoute(snapshot, observation={}) {
         else if(!s.daedalus){
             stages.push({name:'Installed augmentation requirement',current:s.installedAugs,target:s.daedalusAugsRequired,etaMs:null});
             stages.push({name:'Daedalus wealth requirement',gapCash:Math.max(0,100e9-s.worth),etaMs:s.worth>=100e9?0:positive(observation.cashRate)?(100e9-s.worth)/observation.cashRate*1000:null});
-            stages.push({name:'Daedalus entry stats',hacking:s.hacking,targetHack:2500,combatReady:s.combatReady,etaMs:s.hacking>=2500?0:daedalusEntryEtaMs(s)});
+            const entry=daedalusEntryPlan(s,observation);
+            stages.push({name:'Daedalus entry stats',hacking:s.hacking,targetHack:entry.targetHack??2500,combatReady:s.combatReady,
+                etaMs:entry.etaMs,path:entry.path,entryPath:entry.path,combatEtaMs:entry.combatEtaMs,hackingEtaMs:entry.hackingEtaMs});
             stages.push({name:'Acquire and install The Red Pill, then measure post-reset XP',etaMs:null});
         }
         else {
@@ -92,8 +94,11 @@ export function estimateDaemonRoute(snapshot, observation={}) {
     if(!measured || !positive(measured.rate) || !positive(s.hackMult) || !finite(s.exp) || !positive(measured.low) || !positive(measured.high) || measured.low>measured.rate || measured.rate>measured.high || !Number.isFinite(requiredExp))
         return {...unknown('Need at least 60 seconds of measured hacking XP'),stages};
     if(gap===0)return {...unknown('Hacking level and XP snapshot disagree; waiting for a fresh sample'),stages};
-    return {etaMs:gap/measured.rate*1000,lowerMs:gap/measured.high*1000,upperMs:gap/measured.low*1000,
-        actionable:!!dedicated,phase:'xp',xpGap:gap,xpRate:measured.rate,
+    const projectedMult=projectedHackMultiplier(s,observation);
+    const postExp=positive(projectedMult)&&projectedMult>s.hackMult?routeRequiredExperience(s.wdHack,projectedMult):null;
+    const best=postExp!==null&&postExp<gap?{gap:postExp,multiplier:projectedMult}:{gap,multiplier:s.hackMult};
+    return {etaMs:best.gap/measured.rate*1000,lowerMs:best.gap/measured.high*1000,upperMs:best.gap/measured.low*1000,
+        actionable:!!dedicated,phase:'xp',xpGap:best.gap,xpRate:measured.rate,xpMultiplier:best.multiplier,
         reason:dedicated?'Measured dedicated XP; assumes current multipliers and throughput':'Income-mode XP estimate; awaiting a dedicated XP observation',stages};
 }
 
@@ -214,7 +219,13 @@ ${suppliedHacking?`    s.hackMult*=${JSON.stringify(multipliers.HackingLevelMult
             return [k,{need,rate}];
         }));
     }}catch{}
-    try{if(ns.serverExists('w0r1d_d43m0n'))s.wdHack=ns.getServerRequiredHackingLevel('w0r1d_d43m0n');}catch{}
+    try{if(ns.serverExists('w0r1d_d43m0n')){const level=ns.getServerRequiredHackingLevel('w0r1d_d43m0n');if(Number.isFinite(level)&&level>0)s.wdHack=level;}}catch{}
+    ${Number.isFinite(multipliers.WorldDaemonDifficulty)&&multipliers.WorldDaemonDifficulty>0?`if(!(Number.isFinite(s.wdHack)&&s.wdHack>0))s.wdHack=${3000*multipliers.WorldDaemonDifficulty};`:''}
+    try{const overview=JSON.parse(ns.read('tasks/overview-status.json'));
+        if(overview&&Number.isFinite(overview.at)&&overview.at<=s.at+5000&&s.at-overview.at<=30000&&
+            Number.isFinite(overview.rates?.xp)&&overview.rates.xp>0&&overview.rates.sampling!==true&&overview.hasRedPill===s.hasRedPill)
+            s.hackingXpRate=overview.rates.xp;
+    }catch{}
     const daemon=ns.ps('home').find(p=>p.filename.replace(/^\//,'')==='daemon.js');
     s.xpMode=daemon?.args.includes('--xp-only')||daemon?.args.includes('-x')||daemon?.args.includes('--x')?'xp':daemon?'income':'off';
     s.xpCapacity=(${readXpCapacity.toString()})(ns,daemon,r,s.at);

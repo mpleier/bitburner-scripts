@@ -5,20 +5,108 @@ const nonnegative=x=>Number.isFinite(x)&&x>=0;
 export const DAEDALUS_COMMIT_MS=6*3600000;
 /** Runs younger than this are not committed: the 5-minute cash rate still contains the post-install casino burst. */
 export const DAEDALUS_COMMIT_MIN_RUN_MS=15*60000;
-/** Time to 1,500 in every combat stat by gym training one stat at a time (one player action slot); 0 when already
- *  there, null when any needed rate is unknown. Conservative: work-for-factions trains all four stats at once with
- *  Homicide and only finishes the last one at the gym. */
-export function daedalusEntryEtaMs(s){
-    if(s?.combatReady)return 0;
-    const t=s?.combatTraining;if(!t||typeof t!=='object')return null;
-    let seconds=0;
-    for(const k of ['strength','defense','dexterity','agility']){
-        const e=t[k];if(!e||!nonnegative(e.need))return null;
-        if(e.need===0)continue;if(!positive(e.rate))return null;
-        seconds+=e.need/e.rate;
-    }
-    return seconds*1000;
+function requiredHackExperience(skill,mult){
+    if(!Number.isSafeInteger(skill)||skill<1||!positive(mult))return null;
+    let value=Math.max(0,Math.exp((skill/mult+200)/32)-534.6);
+    if(!Number.isFinite(value))return null;
+    const level=exp=>Math.max(1,Math.floor(mult*(32*Math.log(exp+534.6)-200)));
+    let delta=Math.max(Number.MIN_VALUE,Math.abs(value*Number.EPSILON));
+    for(let i=0;i<64&&level(value)<skill;i++){value+=delta;delta*=2;}
+    return Number.isFinite(value)&&level(value)>=skill?value:null;
 }
+function daedalusHackTarget(s){
+    const raw=s?.daedalusHackTarget??s?.daedalusHackRequired??2500;
+    return Number.isFinite(raw)&&raw>0?Math.floor(raw):2500;
+}
+function hackingXpRate(s,observation){
+    const candidates=[];
+    const add=(source,keys)=>{
+        for(const key of keys){
+            let value=source;
+            for(const part of key.split('.'))value=value?.[part];
+            if(value&&typeof value==='object'){
+                if(value.sampling!==true&&positive(value.rate))candidates.push(value);
+            }else if(positive(value))candidates.push(value);
+        }
+    };
+    add(observation,['xpModes.xp','xpModes.income','rates.xp','hackingXpRate','hackXpRate','xpRate','xpPerSecond','hackXpPerSecond','overview.rates.xp']);
+    add(s,['hackingXpRate','hackXpRate','xpRate','xpPerSecond','hackXpPerSecond','rates.xp','overview.rates.xp']);
+    for(const candidate of candidates){
+        const rate=typeof candidate==='number'?candidate:candidate.rate;
+        if(!positive(rate))continue;
+        if(typeof candidate==='object'&&Number.isFinite(candidate.at)&&Number.isFinite(s?.at)&&
+            (candidate.at>s.at||s.at-candidate.at>10*60000))continue;
+        return rate;
+    }
+    return null;
+}
+/** Effective post-install hacking multiplier from planned augmentation stats, or null when no projection exists. */
+export function projectedHackMultiplier(s,observation={}){
+    for(const value of [observation?.postInstallHackMult,s?.postInstallHackMult,observation?.projectedHackMult,s?.projectedHackMult])
+        if(positive(value))return value;
+    const current=positive(s?.hackMult)?s.hackMult:positive(s?.hackingMultiplier)?s.hackingMultiplier:null;
+    if(current===null)return null;
+    for(const value of [observation?.plannedHackMult,s?.plannedHackMult])if(positive(value))return value;
+    let factor=1;
+    for(const value of [observation?.plannedHackMultFactor,s?.plannedHackMultFactor,s?.postInstallHackMultFactor])
+        if(positive(value)){factor=value;break;}
+    if(factor===1){
+        for(const list of [s?.plannedAugmentations,s?.plannedAugs,observation?.plannedAugmentations,observation?.plannedAugs]){
+            if(!list)continue;
+            const items=Array.isArray(list)?list:typeof list==='object'?Object.values(list):[];
+            let product=1;
+            for(const item of items){
+                const stats=item?.stats??item;
+                const value=stats?.hacking??stats?.hacking_mult??item?.hacking;
+                if(positive(value))product*=value;
+            }
+            if(product>1){factor=product;break;}
+        }
+    }
+    const projected=current*factor;
+    return Number.isFinite(projected)&&projected>0?projected:null;
+}
+function daedalusHackingEta(s,observation,target){
+    const mult=positive(s?.hackMult)?s.hackMult:positive(s?.hackingMultiplier)?s.hackingMultiplier:null;
+    if(Number.isFinite(s?.hacking)&&s.hacking>=target)
+        return {etaMs:0,currentEtaMs:0,postInstallEtaMs:null,multiplier:mult,projectedMult:null,rate:null};
+    const rate=hackingXpRate(s,observation);
+    if(!positive(rate))return {etaMs:null,currentEtaMs:null,postInstallEtaMs:null,multiplier:mult,projectedMult:null,rate:null};
+    let currentEtaMs=null,postInstallEtaMs=null,projectedMult=null;
+    if(positive(mult)&&nonnegative(s.exp)){
+        const required=requiredHackExperience(target,mult);
+        if(required!==null)currentEtaMs=Math.max(0,required-s.exp)/rate*1000;
+        projectedMult=projectedHackMultiplier(s,observation);
+        if(positive(projectedMult)&&projectedMult>mult){
+            const postRequired=requiredHackExperience(target,projectedMult);
+            if(postRequired!==null)postInstallEtaMs=postRequired/rate*1000;
+        }
+    }
+    const known=[currentEtaMs,postInstallEtaMs].filter(Number.isFinite);
+    return {etaMs:known.length?Math.min(...known):null,currentEtaMs,postInstallEtaMs,multiplier:mult,projectedMult,rate};
+}
+/** Time to a Daedalus entry requirement: combat 1,500 (one gym action at a time) or hacking 2,500 at the current
+ *  XP rate, including a post-install multiplier projected from planned hacking augmentations. Minimum path wins. */
+export function daedalusEntryPlan(s,observation={}){
+    let combatEtaMs=null;
+    if(s?.combatReady)combatEtaMs=0;
+    else if(s?.combatTraining&&typeof s.combatTraining==='object'){
+        let seconds=0,known=true;
+        for(const k of ['strength','defense','dexterity','agility']){
+            const e=s.combatTraining[k];if(!e||!nonnegative(e.need)){known=false;break;}
+            if(e.need===0)continue;if(!positive(e.rate)){known=false;break;}
+            seconds+=e.need/e.rate;
+        }
+        if(known)combatEtaMs=seconds*1000;
+    }
+    const targetHack=daedalusHackTarget(s),hacking=daedalusHackingEta(s,observation,targetHack);
+    let etaMs=null,path=null;
+    if(combatEtaMs!==null){etaMs=combatEtaMs;path='combat';}
+    if(hacking.etaMs!==null&&(etaMs===null||hacking.etaMs<etaMs)){etaMs=hacking.etaMs;path='hacking';}
+    return {etaMs,path,combatEtaMs,hackingEtaMs:hacking.etaMs,currentHackEtaMs:hacking.currentEtaMs,
+        postInstallHackEtaMs:hacking.postInstallEtaMs,plannedHackMult:hacking.projectedMult,targetHack,xpRate:hacking.rate};
+}
+export function daedalusEntryEtaMs(s,observation){return daedalusEntryPlan(s,observation).etaMs;}
 const hours=ms=>ms===0?'now':(ms/3600000).toFixed(1)+'h';
 /** Red Pill plan to keep when the route snapshot fails. Dropping it removed the reset hold: on 2026-11-29 a
  *  starved snapshot worker left no plan, and an ordinary install erased ~930k Daedalus reputation. The previous
@@ -73,17 +161,18 @@ export function planRedPill(s, observation={}, {route='hacking',recoveryMs=60000
         if(ready)return {...base,active:true,stage:'join',holdResets:true,reserve:100e9,reason:'Preserve the Daedalus invitation requirements'};
         // Commit: hold optional resets once 1,500 combat and $100b are both expected within one run. Without this the
         // stats could only be met by a run that resets did not interrupt, and resets came every 12-15 minutes.
-        const entryEtaMs=augsMet?daedalusEntryEtaMs(s):null;
+        const entryPlan=augsMet?daedalusEntryPlan(s,observation):null;
+        const entryEtaMs=entryPlan?.etaMs??null,entryPath=entryPlan?.path??null;
         const cashEtaMs=!augsMet?null:s.worth>=100e9?0:positive(observation.cashRate)?(100e9-s.worth)/observation.cashRate*1000:null;
         const etaMs=entryEtaMs!==null&&cashEtaMs!==null?Math.max(entryEtaMs,cashEtaMs):null;
         const runMs=Number.isFinite(s.at)&&Number.isFinite(s.augReset)?s.at-s.augReset:Number.isFinite(s.augReset)?now-s.augReset:0;
         const limit=previousStage==='commit'?2*DAEDALUS_COMMIT_MS:DAEDALUS_COMMIT_MS;
         if(etaMs!==null&&etaMs<=limit&&(previousStage==='commit'||runMs>=DAEDALUS_COMMIT_MIN_RUN_MS))
-            return {...base,active:true,stage:'commit',holdResets:true,reserve:100e9,entryEtaMs,cashEtaMs,etaMs,
-                reason:`Committed to Daedalus: 1,500 combat in ~${hours(entryEtaMs)}, $100b in ~${hours(cashEtaMs)}; optional resets held`};
+            return {...base,active:true,stage:'commit',holdResets:true,reserve:100e9,entryEtaMs,entryPath,cashEtaMs,etaMs,
+                reason:`Committed to Daedalus: ${entryPath==='hacking'?`hacking ${entryPlan.targetHack} in`:'1,500 combat in'} ~${hours(entryEtaMs)}, $100b in ~${hours(cashEtaMs)}; optional resets held`};
         const estimate=etaMs!==null?` (estimated ${hours(etaMs)}; commits within ${hours(DAEDALUS_COMMIT_MS)})`:
-            augsMet?` (estimate unavailable: combat ${entryEtaMs===null?'unknown':hours(entryEtaMs)}, cash ${cashEtaMs===null?'unknown':hours(cashEtaMs)})`:'';
-        return {...base,stage:'prepare',entryEtaMs,cashEtaMs,etaMs,reason:'Build augmentation count and entry stats before committing to Daedalus'+estimate};
+            augsMet?` (estimate unavailable: ${entryPath==='hacking'?'hacking':'combat'} ${entryEtaMs===null?'unknown':hours(entryEtaMs)}, cash ${cashEtaMs===null?'unknown':hours(cashEtaMs)})`:'';
+        return {...base,stage:'prepare',entryEtaMs,entryPath,cashEtaMs,etaMs,reason:'Build augmentation count and entry stats before committing to Daedalus'+estimate};
     }
     if(s.redPillOffered!==true)return {...base,stage:'unavailable',reason:'Daedalus does not offer The Red Pill in this node'};
     if(!positive(s.redPillRep)||!nonnegative(s.redPillPrice)||!nonnegative(s.rep))

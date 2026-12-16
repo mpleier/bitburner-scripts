@@ -675,6 +675,7 @@ export async function main(ns) {
             const s=await getNsDataThroughFile(ns,quote.source,'/Temp/node-route-snapshot.txt',[],false,1,0,true);
             s.snapshotRam={required:quote.required,free:quote.free,singularity:quote.singularity,bladeburner:quote.bladeburner};
             s.worth+=Math.max(0,stocksValue||0);
+            try{const facman=getFactionManagerOutput(ns),planned=facman?.speedSnapshot?.ready;if(Array.isArray(planned))s.plannedAugmentations=planned.map(a=>({name:a.name,stats:a.stats||{}}));}catch{}
             if(s.bb)s.bb.disabled=options['disable-bladeburner']||isScriptPaused(ns,'bladeburner.js')||!achievementActionAllowed(ns,'bladeburner');
             routeObservation=sampleRouteProgress(routeObservation,s);
             const routes={hacking:estimateDaemonRoute(s,routeObservation),bladeburner:estimateBladeburnerRoute(s.bb)};

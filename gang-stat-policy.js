@@ -28,13 +28,17 @@ export function gangStatFundingAnchor(rates,protectedNames=[],wantedTolerance=0)
  return choices.sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name)||a.task.localeCompare(b.task))[0]??null;
 }
 /** Compare native skill points, including gear/ascension XP multipliers, rather than raw XP. */
-export function chooseGangStatTraining(member,tasks,seconds,project,fallback='Train Combat'){
+export function chooseGangStatTraining(member,tasks,seconds,project,fallback='Train Combat',isHackGang=null){
  if(!member||!Number.isFinite(seconds)||seconds<=0||typeof project!=='function')return fallback;
- const keys=['hack','str','def','dex','agi','cha'];let best=fallback,gain=-Infinity;
+ const keys=['hack','str','def','dex','agi','cha'];
+ // Weight native skill gains by the stats the gang type's tasks actually use.
+ const weights=typeof isHackGang==='boolean'?(isHackGang?{hack:1}:{str:1,def:1,dex:1,agi:1}):null;
+ let best=fallback,value=-Infinity,total=-Infinity;
  for(const name of trainingNames){
   if(!tasks?.[name])continue;
-  const next=project(member,tasks[name],seconds),value=keys.reduce((sum,k)=>sum+Math.max(0,next[k]-member[k]),0);
-  if(Number.isFinite(value)&&(value>gain||value===gain&&name===fallback)){gain=value;best=name;}
+  const next=project(member,tasks[name],seconds),gains=keys.map(k=>Math.max(0,next[k]-member[k]));
+  const sum=gains.reduce((s,g)=>s+g,0),score=weights?keys.reduce((s,k,i)=>s+gains[i]*(weights[k]||0),0):sum;
+  if(Number.isFinite(score)&&(score>value||(score===value&&(sum>total||(sum===total&&name===fallback))))){value=score;total=sum;best=name;}
  }
  return best;
 }

@@ -577,10 +577,8 @@ async function optimizeGangCrime(ns, myGangInfo) {
     const supportTasks={};
     const protectedTaskFor=name=>memberProtectedTask(name)||supportTasks[name]||(statAnchor?.name===name?statAnchor.task:null);
     const dictMembers = await getGangInfoDict(ns, myGangMembers, 'getMemberInformation');
-    // Tolerate our wanted level increasing, as long as reputation increases several orders of magnitude faster and we do not currently have a penalty more than -0.01%
-    // Wanted level cannot fall below 1, so at the floor the crew must accept
-    // wanted growth while it builds the Respect needed to dilute the penalty.
-    const wantedGainTolerance=myGangInfo.wantedLevel<=1.25?Math.max(1,gangWantedTolerance(myGangInfo,wantedPenaltyThreshold)):gangWantedTolerance(myGangInfo,wantedPenaltyThreshold);
+    // Tolerate wanted growth budgeted for the proposed plan's respect rate and post-plan penalty.
+    let wantedGainTolerance=gangWantedTolerance(myGangInfo,wantedPenaltyThreshold);
     let optStat=await updateGrowthFocus(ns,myGangInfo,dictMembers);
     refreshForecastWantedLimits(dictMembers,myGangInfo);
     await refreshTrainingPlans(ns,dictMembers,myGangInfo);
@@ -664,52 +662,66 @@ async function optimizeGangCrime(ns, myGangInfo) {
 
     // Run "the algorithm"
     const start = Date.now(); // Time the algorithms
-    let bestTaskAssignments = null, bestWanted = myGangInfo.wantedLevelGainRate;
-    let bestTotalGain = myGangInfo.wantedLevelGainRate > wantedGainTolerance ? 0 : // Forget our past achievements, we're gaining wanted levels too fast right now
-        optStat == "respect" ? myGangInfo.respectGainRate : optStat == 'money' ? myGangInfo.moneyGainRate :
-            gangObjectiveValue({money:myGangInfo.moneyGainRate,respect:myGangInfo.respectGainRate},optStat,objectiveWeight); // Compare the same objective used for proposed tasks.
-    if(purchaseFocusQuote&&optStat!=='stats'){
-        const candidate=Object.fromEntries(myGangMembers.map(name=>[name,memberTaskRates[name]?.find(t=>t.name===purchaseFocusQuote.assignments[name]?.name)]));
-        if(Object.values(candidate).every(Boolean)){
-            const totals=gangTaskTotals(candidate),value=Object.values(candidate).reduce((sum,t)=>sum+t[optStat],0);
-            if(betterGangPlan(totals.wanted,value,bestWanted,bestTotalGain,wantedGainTolerance))
-                [bestTaskAssignments,bestTotalGain,bestWanted]=[candidate,value,totals.wanted];
-        }
-    }
-    const crewPlan=planGangWantedCrew(memberTaskRates,Object.fromEntries(myGangMembers.map(m=>[m,protectedTaskFor(m)||assignedTasks[m]])),wantedGainTolerance,optStat,myGangMembers.filter(m=>protectedTaskFor(m)));
-    if(crewPlan&&betterGangPlan(crewPlan.wanted,crewPlan.value,bestWanted,bestTotalGain,wantedGainTolerance))
-        [bestTaskAssignments,bestTotalGain,bestWanted]=[crewPlan.assignments,crewPlan.value,crewPlan.wanted];
-    for (let shuffle = 0; shuffle < 100; shuffle++) { // We can discover more optimal results by greedy-optimizing gang members in a different order. Try a few.
-        let proposedTasks = {}, totalWanted = 0, totalGain = 0;
-        shuffleArray(myGangMembers.slice()).forEach((member, index) => {
-            const taskRates = memberTaskRates[member];
-            // "Greedy" optimize one member at a time, but as we near the end of the list, we can no longer expect future members to make for wanted increases
-            const sustainableTasks = (index < myGangMembers.length - 2) ? taskRates : taskRates.filter(c => (totalWanted + c.wanted) <= wantedGainTolerance);
-            // Find the crime with the best gain (If we can't generate value for any tasks, then we should only be training)
-            const protectedTask=protectedTaskFor(member);
-            const bestTask = protectedTask ? taskRates.find(t=>t.name===protectedTask) : taskRates[0][optStat] == 0 ?
-                taskRates.find(t => t.name === gangTrainingTaskName(assignedTasks[member],isHackGang)) :
-                (totalWanted > wantedGainTolerance || sustainableTasks.length == 0) ? taskRates.find(t => t.name === strWantedReduction) : sustainableTasks[0];
-            [proposedTasks[member], totalWanted, totalGain] = [bestTask, totalWanted + bestTask.wanted, totalGain + bestTask[optStat]];
-        });
-        // Compare both recovery paths. A ratio-only greedy repair can overshoot and sacrifice too much production.
-        const trainingMembers=myGangMembers.filter(m=>protectedTaskFor(m));
-        for(const selectDowngrade of [nextWantedDowngrade,largestWantedDowngrade]) {
-            const candidateTasks={...proposedTasks};
-            let candidateWanted=totalWanted,candidateGain=totalGain;
-            for(let steps=0;candidateWanted>wantedGainTolerance&&steps<myGangMembers.length*allTaskNames.length;steps++) {
-                const change=selectDowngrade(candidateTasks,memberTaskRates,trainingMembers,optStat);
-                if(!change)break;
-                const old=candidateTasks[change.name],next=change.task;
-                candidateWanted+=next.wanted-old.wanted;candidateGain+=next[optStat]-old[optStat];candidateTasks[change.name]=next;
+    let bestTaskAssignments = null;
+    const plannedSignatures=new Set();
+    for(let pass=0;pass<3;pass++){
+        bestTaskAssignments=null;
+        let bestWanted = myGangInfo.wantedLevelGainRate;
+        let bestTotalGain = myGangInfo.wantedLevelGainRate > wantedGainTolerance ? 0 : // Forget our past achievements, we're gaining wanted levels too fast right now
+            optStat == "respect" ? myGangInfo.respectGainRate : optStat == 'money' ? myGangInfo.moneyGainRate :
+                gangObjectiveValue({money:myGangInfo.moneyGainRate,respect:myGangInfo.respectGainRate},optStat,objectiveWeight); // Compare the same objective used for proposed tasks.
+        if(purchaseFocusQuote&&optStat!=='stats'){
+            const candidate=Object.fromEntries(myGangMembers.map(name=>[name,memberTaskRates[name]?.find(t=>t.name===purchaseFocusQuote.assignments[name]?.name)]));
+            if(Object.values(candidate).every(Boolean)){
+                const totals=gangTaskTotals(candidate),value=Object.values(candidate).reduce((sum,t)=>sum+t[optStat],0);
+                if(betterGangPlan(totals.wanted,value,bestWanted,bestTotalGain,wantedGainTolerance))
+                    [bestTaskAssignments,bestTotalGain,bestWanted]=[candidate,value,totals.wanted];
             }
-            if(betterGangPlan(candidateWanted,candidateGain,bestWanted,bestTotalGain,wantedGainTolerance))
-                [bestTaskAssignments,bestTotalGain,bestWanted]=[candidateTasks,candidateGain,candidateWanted];
         }
-    }
-    if(bestTaskAssignments) {
-        const trainingMembers=myGangMembers.filter(m=>protectedTaskFor(m));
-        bestTaskAssignments=improveGangPlan(bestTaskAssignments,memberTaskRates,optStat,wantedGainTolerance,trainingMembers);
+        const crewPlan=planGangWantedCrew(memberTaskRates,Object.fromEntries(myGangMembers.map(m=>[m,protectedTaskFor(m)||assignedTasks[m]])),wantedGainTolerance,optStat,myGangMembers.filter(m=>protectedTaskFor(m)));
+        if(crewPlan&&betterGangPlan(crewPlan.wanted,crewPlan.value,bestWanted,bestTotalGain,wantedGainTolerance))
+            [bestTaskAssignments,bestTotalGain,bestWanted]=[crewPlan.assignments,crewPlan.value,crewPlan.wanted];
+        for (let shuffle = 0; shuffle < 100; shuffle++) { // We can discover more optimal results by greedy-optimizing gang members in a different order. Try a few.
+            let proposedTasks = {}, totalWanted = 0, totalGain = 0;
+            shuffleArray(myGangMembers.slice()).forEach((member, index) => {
+                const taskRates = memberTaskRates[member];
+                // "Greedy" optimize one member at a time, but as we near the end of the list, we can no longer expect future members to make for wanted increases
+                const sustainableTasks = (index < myGangMembers.length - 2) ? taskRates : taskRates.filter(c => (totalWanted + c.wanted) <= wantedGainTolerance);
+                // Find the crime with the best gain (If we can't generate value for any tasks, then we should only be training)
+                const protectedTask=protectedTaskFor(member);
+                const bestTask = protectedTask ? taskRates.find(t=>t.name===protectedTask) : taskRates[0][optStat] == 0 ?
+                    taskRates.find(t => t.name === gangTrainingTaskName(assignedTasks[member],isHackGang)) :
+                    (totalWanted > wantedGainTolerance || sustainableTasks.length == 0) ? taskRates.find(t => t.name === strWantedReduction) : sustainableTasks[0];
+                [proposedTasks[member], totalWanted, totalGain] = [bestTask, totalWanted + bestTask.wanted, totalGain + bestTask[optStat]];
+            });
+            // Compare both recovery paths. A ratio-only greedy repair can overshoot and sacrifice too much production.
+            const trainingMembers=myGangMembers.filter(m=>protectedTaskFor(m));
+            for(const selectDowngrade of [nextWantedDowngrade,largestWantedDowngrade]) {
+                const candidateTasks={...proposedTasks};
+                let candidateWanted=totalWanted,candidateGain=totalGain;
+                for(let steps=0;candidateWanted>wantedGainTolerance&&steps<myGangMembers.length*allTaskNames.length;steps++) {
+                    const change=selectDowngrade(candidateTasks,memberTaskRates,trainingMembers,optStat);
+                    if(!change)break;
+                    const old=candidateTasks[change.name],next=change.task;
+                    candidateWanted+=next.wanted-old.wanted;candidateGain+=next[optStat]-old[optStat];candidateTasks[change.name]=next;
+                }
+                if(betterGangPlan(candidateWanted,candidateGain,bestWanted,bestTotalGain,wantedGainTolerance))
+                    [bestTaskAssignments,bestTotalGain,bestWanted]=[candidateTasks,candidateGain,candidateWanted];
+            }
+        }
+        if(bestTaskAssignments) {
+            const trainingMembers=myGangMembers.filter(m=>protectedTaskFor(m));
+            bestTaskAssignments=improveGangPlan(bestTaskAssignments,memberTaskRates,optStat,wantedGainTolerance,trainingMembers);
+        }
+        if(!bestTaskAssignments)break;
+        const plannedRespect=gangTaskTotals(bestTaskAssignments).respect;
+        const signature=myGangMembers.map(name=>name+':'+(bestTaskAssignments[name]?.name||'')).join('|');
+        if(plannedSignatures.has(signature))break;
+        plannedSignatures.add(signature);
+        if(pass===2||!Number.isFinite(plannedRespect))break;
+        const nextTolerance=gangWantedTolerance(myGangInfo,wantedPenaltyThreshold,Math.max(0,plannedRespect));
+        if(!Number.isFinite(nextTolerance)||Math.abs(nextTolerance-wantedGainTolerance)<=1e-12)break;
+        wantedGainTolerance=nextTolerance;
     }
     // A large wanted backlog suppresses respect, power and ascension progress.
     // Put every unprotected member on the best wanted-reduction task until the
@@ -865,7 +877,7 @@ async function tryAscendMembers(ns, gangInfo,trainingLocks=trainingEpisodes) {
         const recoveryUntil=Object.fromEntries(Object.entries(ascensionRecoveries).filter(([,r])=>r.until>sampledAt).map(([n,r])=>[n,(r.until-sampledAt)/1000]));
         const recoveryTasks=Object.fromEntries(Object.entries(ascensionRecoveries).map(([n,r])=>[n,r.task]));
         const firstAvailable=firstAscension&&Object.keys(ascensions).length>0;
-        const crew=firstAvailable?{plans:[],deferred:[],diagnostics:{model:'first-ascension',simulations:0},forecasts:{},waitingForecasts:{},trainingAlternatives:{},nextOffset:ascensionValuationCursor}:Object.keys(ascensions).length?forecastGangCrewAscensions({members,gang:gangInfo,training,tasks:allTaskStats,assignments:assignedTasks,fixedTasks:options.manualTasks||{},
+        const crew=firstAvailable?{plans:[],deferred:[],diagnostics:{model:'first-ascension',simulations:0},forecasts:{},waitingForecasts:{},trainingAlternatives:{},nextOffset:ascensionValuationCursor}:Object.keys(ascensions).length?forecastGangCrewAscensions({members,gang:gangInfo,training,isHackGang,tasks:allTaskStats,assignments:assignedTasks,fixedTasks:options.manualTasks||{},
             evaluate:(m,g,task)=>memberBestValue(m,g,null,task),names:Object.keys(ascensions),ascensions,goals,warfare,committedTraining,recoveryUntil,recoveryTasks,mixedTraining:options['power-focus']===true,repeatAscensions:options['power-focus']===true,aggressiveAscensions:aggression.active,referenceTraining:trainingReference,developmentCycles:!options['no-training'],wantedPreparation:true,trainingOptions:['Train Combat','Train Hacking','Train Charisma'],
             economicReview:true,ignoreRespectLoss:options['ignore-ascension-respect-loss']===true,otherCashRate:context?.otherCashRate||0,horizonSeconds:growthHorizon.seconds,bonusSeconds:growthHorizon.bonusSeconds,
             windows:options['no-training']?[2,20,60,120,200,300].filter(seconds=>seconds<=options['min-training-ticks']*territoryTickTime/1000):[2,5,10,20,60,120,200,300],
@@ -1319,7 +1331,7 @@ async function enableOrDisableWarfare(ns, myGangInfo) {
         if(context.active&&context.duty&&territoryTickDetected&&Number.isFinite(territoryNextTick)&&context.rivals.every(r=>r.samples>=3&&myGangInfo.power/(myGangInfo.power+r.power)>=.65)&&growthHorizon.seconds>=2060){
             const members=await getGangInfoDict(ns,myGangMembers,'getMemberInformation'),at=Date.now(),locked=myGangMembers.filter(n=>memberProtectedTask(n));
             const planned=gangCommittedTraining({...trainingEpisodes,...ascensionRecoveries},members,lastMemberReset,at);
-            const forecast=forecastGangCrewTraining({members,gang:myGangInfo,training:allTaskStats['Train '+(isHackGang?'Hacking':'Combat')],tasks:allTaskStats,assignments:assignedTasks,fixedTasks:options.manualTasks||{},
+            const forecast=forecastGangCrewTraining({members,gang:myGangInfo,training:allTaskStats['Train '+(isHackGang?'Hacking':'Combat')],isHackGang,tasks:allTaskStats,assignments:assignedTasks,fixedTasks:options.manualTasks||{},
                 evaluate:(m,g,task)=>memberBestValue(m,g,null,task),committedTraining:planned,warfare:context,horizonSeconds:Math.min(3600,growthHorizon.seconds),bonusSeconds:growthHorizon.bonusSeconds,maxPlanningMs:50,maxSimulations:0,retainBaseline:true});
             const before=gangWarfarePowerPerTick(members,myGangInfo.territory,0,locked),after=gangWarfarePowerPerTick(members,myGangInfo.territory,1,locked);
             const maxDefense=Math.max(...Object.values(members).map(m=>m.def));
@@ -1526,7 +1538,7 @@ function memberBestValue(member,gang,shadow=null,forcedTask=null){
  if(options.manualTasks?.[member.name])return rate(options.manualTasks[member.name]);
  if(forcedTask&&allTaskStats[forcedTask])return rate(forcedTask);
  const defaultTraining='Train '+(isHackGang?'Hacking':'Combat');
- const bestTraining=growthFocus==='stats'?chooseGangStatTraining(member,allTaskStats,60,projectGangMember,defaultTraining):defaultTraining;
+ const bestTraining=growthFocus==='stats'?chooseGangStatTraining(member,allTaskStats,60,projectGangMember,defaultTraining,isHackGang):defaultTraining;
  let best=rate(bestTraining);
  for(const task of allTaskNames){
   if(task.startsWith('Train ')||task==='Territory Warfare')continue;
@@ -1575,7 +1587,7 @@ async function refreshTrainingPlans(ns,members,gang){
  const ascensionRecovering=Object.values(ascensionRecoveries).some(recovery=>recovery.until>at);
  const candidates=rows.filter(row=>(!ascensionRecovering||options['power-focus'])&&row.permitted&&!row.mandatory&&!row.urgent&&(!active.length||active.some(a=>a.name===row.name))).map(row=>row.name);
  const weight=purchaseFocusQuote?.weight??gangObjectiveWeight(purchaseGoal);
- const crew=candidates.length?forecastGangCrewTraining({members,gang,training:task,mixedTraining:options['power-focus']===true,trainingOptions:['Train Combat','Train Hacking','Train Charisma'],allowJointTraining:true,activeTraining,growthFirst:true,prioritizeWeakTraining:true,recruitmentSprint:myGangMembers.length<12,tasks:allTaskStats,assignments:assignedTasks,fixedTasks:options.manualTasks||{},
+ const crew=candidates.length?forecastGangCrewTraining({members,gang,training:task,mixedTraining:options['power-focus']===true,trainingOptions:['Train Combat','Train Hacking','Train Charisma'],allowJointTraining:true,activeTraining,growthFirst:true,prioritizeWeakTraining:true,recruitmentSprint:myGangMembers.length<12,isHackGang,tasks:allTaskStats,assignments:assignedTasks,fixedTasks:options.manualTasks||{},
   evaluate:(m,state,forced)=>memberBestValue(m,state,weight,forced),names:candidates,recoveryUntil,recoveryTasks,committedTraining:gangCommittedTraining(ascensionRecoveries,members,lastMemberReset,at),warfare:gangWarfareContext(gang,lastOtherGangInfo?.gangs?lastOtherGangInfo:gangRivalsSnapshot,gangWarfareThreshold(),Date.now(),{detected:territoryTickDetected,paddingMs:territoryTickWaitPadding,intervalMs:updateInterval,restoreMs:postTickRestoreMs,periodMs:territoryTickTime,powerFocusEnabled:!options['disable-adaptive-growth']&&(options['power-focus']||!options['money-focus']),powerPriority:options['power-focus']===true,trainingFirst:gangTrainingFirst(),incomeFunding}),
   horizonSeconds:growthHorizon.seconds,bonusSeconds:growthHorizon.bonusSeconds,goals,otherCashRate:context?.otherCashRate||0,
   maxPlanningMs:150,maxSimulations:60,valuationOffset:trainingValuationCursor}):{forecasts:{},diagnostics:{model:'whole-crew',simulations:0},nextOffset:trainingValuationCursor};

@@ -28,7 +28,7 @@ function essentialHarness(restricted){
   ps:()=>[],scan:()=>[],getScriptRam:()=>0,getServerUsedRam:()=>0,singularity:{getUpgradeHomeRamCost:()=>0}};
  const begin=src.indexOf('    async function ensureEssentialHomeRam('),end=src.indexOf('    /** Logic to steal 10b',begin);
  assert.ok(begin>0&&end>begin,'ensureEssentialHomeRam source must be extractable');
- const context={ns,unlockedSFs:{4:1},achievementActionAllowed:()=>true,isScriptPaused:()=>false,
+ const context={ns,unlockedSFs:{4:1},achievementActionAllowed:()=>true,isScriptPaused:()=>false,bitNodeMults:{HacknetNodeMoney:1},
   resetInfo:{currentNode:1,lastAugReset:1,bitNodeOptions:{restrictHomePCUpgrade:restricted}},
   options:{},spendingPlan,essentialHomeRamSource:'',claimSpending,
   getPlayerMoneySources:async()=>({sinceInstall:{casino:1e11}}),

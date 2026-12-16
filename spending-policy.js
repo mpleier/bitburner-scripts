@@ -2,8 +2,18 @@ import {gangPowerBudgetPriority} from './gang-growth-speed-policy.js';
 import {gangCorporationCapital} from './gang-safety-policy.js';
 import {augmentationSavingsTarget} from './progression-improvements-policy.js';
 import {corporationHashCapacityNeed} from './hacknet-policy.js';
+/** Hacknet production (money and hashes) is multiplied by HacknetNodeMoney (calculateHashGainRate in
+ * Hacknet/formulas/HacknetServers.ts), so 0 stops hashes even with SF9 servers. Resets clear hashes
+ * (HashManager.prestige); Sell for Money itself is unscaled (applyEffectOfHashUpgrade), so an override
+ * or held hashes keep hashes useful. */
+export function hacknetBudgetUseful(bitNodeMults, signals={}) {
+ const value=Number(bitNodeMults?.HacknetNodeMoney);
+ if(!Number.isFinite(value)||value>0)return true;
+ if(signals.hashesUseful===true)return true;
+ return Number(signals.hashes)>0;
+}
 /** One-minute player-cash allowances. Corporation funds and stock capital remain separate. */
-export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),ownerPid,reset,signals={},stocks=0}) {
+export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),ownerPid,reset,signals={},stocks=0,bitNodeMults}) {
  const weights = node===10 ? {home:20,servers:5,hacknet:5,gang:5,sleeves:10,graft:15,soa:10,sleeveExpansion:28,corporation:2,shares:2} :
   {home:homeRam<128?50:35,servers:15,hacknet:20,gang:5,sleeves:5,graft:15,soa:13,sleeveExpansion:0,corporation:2,shares:3};
  // Share buybacks turn spare player cash back into corporation ownership. They had to share the small corporation
@@ -21,6 +31,9 @@ export function spendingPlan({money,reserve=0,homeRam=0,node=1,epoch=Date.now(),
  if(signals.bottleneck==='cash'&&node!==9)priorities.cash.hacknet=.35;
  if(priorities[signals.bottleneck]){for(const [category,factor]of Object.entries(priorities[signals.bottleneck]))weights[category]*=factor;reasons.push('Progression bottleneck: '+signals.bottleneck);}
  for(const [category,active]of Object.entries(signals.activeCategories||{}))if(active===false&&category in weights)weights[category]=0;
+ if(!hacknetBudgetUseful(bitNodeMults,signals)){weights.hacknet=0;reasons.push('Hacknet has no value: HacknetNodeMoney is 0 and hashes have no useful spend');}
+ const homeTargets=[signals.essentialHomeRam?.target,signals.fullHomeRam?.target].filter(t=>Number.isFinite(t)&&t>0&&t<=2**30);
+ if(homeTargets.length&&homeRam>=Math.max(...homeTargets)){weights.home=0;reasons.push('Home RAM targets met');}
  const gear=signals.gangEquipmentPriority;
  // Completion outranks discretionary goals while its finish line is unblocked.
  const collect=signals.completionPriority!==true&&gear&&Number.isFinite(gear.remainingCost)&&gear.remainingCost>0&&Number.isSafeInteger(gear.remainingCount)&&gear.remainingCount>0&&weights.gang>0;

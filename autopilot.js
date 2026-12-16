@@ -985,7 +985,7 @@ export async function main(ns) {
             signals.activeCategories={graft:!!unlockedSFs[10]&&!!unlockedSFs[4],soa:!!unlockedSFs[4],sleeves:!!unlockedSFs[10],sleeveExpansion:resetInfo.currentNode===10&&!!unlockedSFs[10],gang:!!unlockedSFs[2],corporation:!options['disable-corporation']&&!!unlockedSFs[3]};
             signals.activeCategories.shares=signals.activeCategories.corporation;signals.activeCategories.home=achievementActionAllowed(ns,'homeRam')&&!resetInfo.bitNodeOptions?.restrictHomePCUpgrade;
             let stocks=0;if(corporationStartup)try{stocks=await getStocksValue(ns);}catch{/* No TIX access or RAM: cash only. */}
-            spending=spendingPlan({money:player.money,reserve:Number(ns.read('reserve.txt'))||0,homeRam,node:resetInfo.currentNode,ownerPid:ns.pid,reset:resetInfo.lastAugReset,signals,stocks});
+            spending=spendingPlan({money:player.money,reserve:Number(ns.read('reserve.txt'))||0,homeRam,node:resetInfo.currentNode,ownerPid:ns.pid,reset:resetInfo.lastAugReset,signals,stocks,bitNodeMults});
             await ns.write('tasks/spending-plan.json',JSON.stringify(spending), 'w');
             // stockmaster never sells to meet a reserve, so raise a startup that only stocks cover by liquidating once;
             // the relaunched trader then keeps the startup in cash because augmentationCashReserve includes it.
@@ -1600,7 +1600,7 @@ export async function main(ns) {
         if(!recoveryTarget&&maximum<128){if(options['disable-casino'])return;const sources=await getPlayerMoneySources(ns);if((sources.sinceInstall.casino||0)<=1e10)return;}
         if(!options['disable-adaptive-spending'])await ns.write('tasks/spending-plan.json',JSON.stringify(spendingPlan({money:player.money,
             reserve:Math.max(0,Number(ns.read('reserve.txt'))||0),homeRam:ns.getServerMaxRam('home'),node:resetInfo.currentNode,
-            ownerPid:ns.pid,reset:resetInfo.lastAugReset,signals:{bottleneck:'ram',essentialHomeRam:{target},bootstrapRam:target}})),'w');
+            ownerPid:ns.pid,reset:resetInfo.lastAugReset,signals:{bottleneck:'ram',essentialHomeRam:{target},bootstrapRam:target},bitNodeMults})),'w');
         try{await getNsDataThroughFile(ns,`(${essentialHomeRamSource})(ns,ns.args[0],ns.args[1],(${claimSpending.toString()}),(${achievementActionAllowed.toString()}))`,
             '/Temp/essential-home-ram.txt',[ns.pid,target],false,1,0,true);}catch{/* Normal RAM manager retries when its workers fit. */}
     }

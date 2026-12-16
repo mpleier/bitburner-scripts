@@ -60,22 +60,28 @@ export function gangEquipmentCasinoReset({money, casinoEarnings, remainingCost, 
  return result(true, null);
 }
 
-/** Gang achievements that all-equipment collection can help with. */
-export const GANG_ACHIEVEMENTS = ['GANG', 'FULL_GANG', 'GANG_TERRITORY', 'GANG_MEMBER_POWER'];
+/** Gang achievements that all-equipment collection can help with (only member power uses equipment stats). */
+export const GANG_ACHIEVEMENTS = ['GANG_MEMBER_POWER'];
+export const GANG_MEMBER_POWER_THRESHOLD = 10000;
 /**
  * Whether collecting every gang equipment item (gangs.js --prioritize-all-equipment, plus autopilot's casino refill
- * resets) can still pay off. By 2026-11-29 it had spent $543b of $1,025b casino winnings in BN13 for $0.7b of gang
- * income, with all four gang achievements owned and 100% territory. It is wanted only while a gang achievement is
- * missing (or achievement status is unknown). Territory below 100% is no longer a reason: in BN6.2 on 2026-11-30 it
- * spent $59b of $93b income in one augmentation cycle with power ~10k against rivals at <=88, where territory gained
- * per clash grows only with log(power ratio)/log(50) (src/Gang/Gang.ts calculateTerritoryGain). Ordinary
- * return-based equipment buying continues. `territory` is accepted for callers and reported, not gated on.
+ * resets) can still pay off. Equipment only helps GANG_MEMBER_POWER: achieve any member stat of 10000
+ * (src/Achievements/Achievements.ts). Trigger only while the achievement is missing and some member stat is still
+ * below that threshold, or when explicitly requested. Never in softcap-0 mode: GangSoftcap=0 fixes every positive
+ * task at 1 respect/money regardless of stats, so equipment cannot change output. Territory is reported only.
  * @returns {{wanted:boolean, reason:string}}
  */
-export function gangEquipmentCollectionWanted({owned = null, territory = null} = {}) {
- if (!Array.isArray(owned)) return {wanted: true, reason: 'achievement status unknown'};
- const missing = GANG_ACHIEVEMENTS.filter(id => !owned.includes(id));
- if (missing.length) return {wanted: true, reason: 'missing ' + missing.join(', ')};
+export function gangEquipmentCollectionWanted({owned = null, members = null, territory = null, explicit = false, force = false, softcapZero = false} = {}) {
+ if (softcapZero) return {wanted: false, reason: 'gang softcap zero'};
+ if (explicit || force) return {wanted: true, reason: 'explicit flag'};
  const where = Number.isFinite(territory) ? ' (territory ' + (territory * 100).toFixed(1) + '%)' : '';
- return {wanted: false, reason: 'all gang achievements owned' + where};
+ if (Array.isArray(owned) && owned.includes('GANG_MEMBER_POWER')) return {wanted: false, reason: 'GANG_MEMBER_POWER owned' + where};
+ const rows = Array.isArray(members) ? members : members && typeof members === 'object' ? Object.values(members) : [];
+ if (!rows.length) return {wanted: false, reason: 'gang member stats unknown' + where};
+ const keys = ['hack', 'str', 'def', 'dex', 'agi', 'cha'];
+ const below = rows.some(m => keys.some(k => Number.isFinite(m?.[k]) && m[k] < GANG_MEMBER_POWER_THRESHOLD));
+ const reached = rows.some(m => keys.some(k => Number.isFinite(m?.[k]) && m[k] >= GANG_MEMBER_POWER_THRESHOLD));
+ if (reached) return {wanted: false, reason: 'GANG_MEMBER_POWER threshold reached' + where};
+ if (!below) return {wanted: false, reason: 'gang member stats unknown' + where};
+ return {wanted: true, reason: 'GANG_MEMBER_POWER below ' + GANG_MEMBER_POWER_THRESHOLD + where};
 }

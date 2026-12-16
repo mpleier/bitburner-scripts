@@ -7,6 +7,7 @@ import {intelligenceProgress} from './intelligence-policy.js';
 import {captureAugmentationEconomics,augmentationEconomicsChange,invalidateAugmentationFunding} from './augmentation-economics-policy.js';
 import {captureAugmentationOwnership} from './augmentation-ownership-policy.js';
 import {gangEquipmentCasinoReset,gangEquipmentCollectionWanted} from './gang-equipment-collection-policy.js';
+import {gangSoftcapZero} from './gang-stat-policy.js';
 import {launchCooldown,recordLaunch,launchCooldownKey,benignExitNote,singleInstanceScripts,recordedArgs} from './launch-cooldown-policy.js';
 import {managerCapacityPlan,postCasinoInfrastructure} from './manager-capacity-policy.js';
 import {priorityManagerPlan,automaticManagerScripts,moduleManifest,corporationControllerReady,corporationWorthCreating} from './automation-manifest.js';
@@ -87,7 +88,7 @@ const argsSchema = [ // The set of all command line arguments
     ['disable-wait-for-4s', false], // If true, will doesn't wait for the 4S Tix API to be acquired under any circumstantes
     ['disable-rush-gangs', false], // Set to true to disable focusing work-for-faction on Karma until gangs are unlocked
     ['disable-casino', false], // Set to true to disable running the casino.js script automatically
-    ['fully-fund-gang-equipment', true], // Replenish casino cash with early resets until every gang equipment item is owned.
+    ['fully-fund-gang-equipment', null], // null: only while GANG_MEMBER_POWER still needs stats; true: explicit all-equipment; false: disable.
     ['casino-gang-income-minutes', 15], // Skip/cancel casino when gang income can replace the needed cash within this many minutes. 0 disables.
     ['casino-max-minutes', 30], // Hard cap on an autopilot-launched casino.js run. The watchdog keeps the fleet alive after it fires. 0 disables the cap.
     ['spend-hashes-on-server-hacking-threshold', 0.1], // Threshold for how good hacking multipliers must be to merit spending hashes for boosting hack income. Set to a large number to disable this entirely.
@@ -1498,6 +1499,7 @@ export async function main(ns) {
 
     /** Cash needed to finish the current gang equipment collection, from the gang controller's own plan. */
     function gangEquipmentCashTarget(ns, reset = resetInfo) {
+        if (gangSoftcapZero(bitNodeMults?.GangSoftcap)) return null;
         try {
             const p = JSON.parse(ns.read('tasks/gang-equipment-priority.json'));
             if (p?.schemaVersion === 1 && p.enabled === true && p.nodeReset === reset.lastNodeReset &&
@@ -2340,12 +2342,16 @@ export async function main(ns) {
     /** --fully-fund-gang-equipment, applied only while collecting every item can still pay off
      *  (see gangEquipmentCollectionWanted). Logs each change of decision once. */
     function gangEquipmentCollectionActive(ns) {
-        if (options['fully-fund-gang-equipment'] === false) return false;
+        const flag = options['fully-fund-gang-equipment'];
+        if (flag === false) return false;
+        if (gangSoftcapZero(bitNodeMults?.GangSoftcap)) return false;
         let goals, saved;
         try { goals = JSON.parse(ns.read('tasks/achievement-goals.json')); } catch { }
         try { saved = JSON.parse(ns.read('tasks/gang-status.json')); } catch { }
-        const territory = resetInfo && saved && saved.nodeReset === resetInfo.lastNodeReset ? Number(saved.moneyPolicy?.territory) : NaN;
-        const decision = gangEquipmentCollectionWanted({owned: Array.isArray(goals?.owned) ? goals.owned : null, territory});
+        const sameReset = resetInfo && saved && saved.nodeReset === resetInfo.lastNodeReset;
+        const territory = sameReset ? Number(saved.moneyPolicy?.territory) : NaN;
+        const members = sameReset ? saved.memberStats : null;
+        const decision = gangEquipmentCollectionWanted({owned: Array.isArray(goals?.owned) ? goals.owned : null, members, territory, explicit: flag === true, softcapZero: gangSoftcapZero(bitNodeMults?.GangSoftcap)});
         if (gangCollectionDecision !== decision.reason) {
             gangCollectionDecision = decision.reason;
             log(ns, `INFO: Gang all-equipment collection ${decision.wanted ? 'on' : 'off'}: ${decision.reason}.`, false);

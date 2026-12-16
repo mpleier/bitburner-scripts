@@ -7,7 +7,7 @@ import {planGangEquipmentCollection} from './gang-equipment-collection-policy.js
 import {gangAttritionCooldown,gangMonitorBackoff,publishGangAttemptCoverage,gangAttritionCalibration,planGangAttrition,observeGangAttrition,gangAttritionSignature,startGangAttrition,stopGangAttrition} from './gang-attrition-policy.js';
 import {readSelectedGangBundleGoal} from './gang-augmentation-bundle-policy.js';
 import {gangComparisonBudget,recordGangComparisonTiming} from './gang-policy.js';
-import {gangEarlyFundingAnchor,chooseGangStatTraining,gangStatSupportCrew,gangStatReputationAnchor,gangMoneyAllowed,gangTerritoryDevelopmentFocus,gangTerritoryTrend,gangIncomeEscape,gangStatFundingAnchor,gangStatPriorityAllowed,gangStatTaskRate,gangCommittedTraining,gangTrainingScheduleTask} from './gang-stat-policy.js';
+import {gangEarlyFundingAnchor,chooseGangStatTraining,gangStatSupportCrew,gangStatReputationAnchor,gangMoneyAllowed as baseGangMoneyAllowed,gangSoftcapZero,planGangSoftcapZeroAssignments,gangTerritoryDevelopmentFocus,gangTerritoryTrend,gangIncomeEscape,gangStatFundingAnchor,gangStatPriorityAllowed,gangStatTaskRate,gangCommittedTraining,gangTrainingScheduleTask} from './gang-stat-policy.js';
 import {publishGangMeasurements} from './gang-measurement-policy.js';
 import {assessGangTraineePulse,selectGangTraineePulses,releaseGangPreparationTraining,persistGangIncome,restoreGangIncome,observeGangIncome,gangPlannedEquipmentCash,releaseGangIncomeTraining,gangDevelopmentCashTarget,gangIncomeFunding,gangPreparationPhase,gangPreparationStatus,gangPowerSpendingFraction,gangTraineePulse,gangPowerPurchaseAllowed,gangPowerAscensionWeights} from './gang-power-policy.js';
 import {validateGangTraineePulse} from './gang-pulse-policy.js';
@@ -53,6 +53,8 @@ const crimes = ["Mug People", "Deal Drugs", "Strongarm Civilians", "Run a Con", 
     "Ransomware", "Phishing", "Identity Theft", "DDoS Attacks", "Plant Virus", "Fraud & Counterfeiting", "Money Laundering", "Cyberterrorism"];
 let pctTraining = 0.20;
 let multGangSoftcap = 0.0;
+let zeroGangSoftcap = false;
+function gangMoneyAllowed(gang){return !zeroGangSoftcap&&baseGangMoneyAllowed(gang);}
 let allTaskNames = (/**@returns{string[]}*/() => undefined)();
 let allTaskStats = (/**@returns{{[taskName: string]: GangTaskStats;}}*/() => undefined)();
 let assignedTasks = (/**@returns{{[gangMemberName: string]: string;}}*/() => ({}))(); // Each member will independently attempt to scale up the crime they perform until they are ineffective or we start generating wanted levels
@@ -140,7 +142,7 @@ export async function main(ns) {
     const runOptions = getConfiguration(ns, argsSchema);
     if (!runOptions || await instanceCount(ns) > 1) return; // Prevent multiple instances of this script from being started, even with different args.
     assignedTasks = {}, lastMemberReset = {}, nextRepRefresh = 0, nextRecruitCheck = 0;
-    gangRivalsSnapshot=null;ascensionRecoveries={};wantedPreparation=null;expectedAscensions={};trainingReference=[];trainingEpisodes={};trainingValuationCursor=0;trainingDiagnostics=null;ascensionDiagnostics=null;ascensionValuationCursor=0;lastAscensionReason='';lastWantedEmergencyLog=0;equipmentValuationItems={};equipmentValuationCursor=0;trainingPlans={};trainingForecasts={};purchaseGoal=null;purchaseFocusQuote=null;purchaseFocusContext=null;purchaseTimingContext=null;growthFocus='respect';plannedAscensions=new Set();equipmentOpportunity=null;equipmentDiagnostics=null;
+    gangRivalsSnapshot=null;ascensionRecoveries={};wantedPreparation=null;expectedAscensions={};trainingReference=[];trainingEpisodes={};trainingValuationCursor=0;trainingDiagnostics=null;ascensionDiagnostics=null;ascensionValuationCursor=0;lastAscensionReason='';lastWantedEmergencyLog=0;equipmentValuationItems={};equipmentValuationCursor=0;trainingPlans={};trainingForecasts={};purchaseGoal=null;purchaseFocusQuote=null;purchaseFocusContext=null;purchaseTimingContext=null;growthFocus='respect';plannedAscensions=new Set();equipmentOpportunity=null;equipmentDiagnostics=null;zeroGangSoftcap=false;
     for(const flag of ['training-first','power-training-always','ignore-ascension-equipment-cost']){if(runOptions[flag]==='false')runOptions[flag]=false;else if(runOptions[flag]==='true')runOptions[flag]=true;}
     updateGrowthFocus.incomeSaveState=undefined;updateGrowthFocus.incomeReason=undefined;
     lastPreparationReason='';incomeFunding=null;incomeObservation=null;equipmentFundingQuote=null;preparationPhase=null;pendingPowerPulse=null;powerCalibration=[];
@@ -287,6 +289,7 @@ async function initialize(ns) {
     try{options.manualTasks=gangManualTasks(options['manual-task-overrides']??'{}',allTaskNames);}catch(error){log(ns,'ERROR: '+error.message);return false;}
     allTaskStats = await getGangInfoDict(ns, allTaskNames, 'getTaskStats');
     multGangSoftcap = (await tryGetBitNodeMultipliers(ns)).GangSoftcap;
+    zeroGangSoftcap = gangSoftcapZero(multGangSoftcap);
     myGangMembers = await getNsDataThroughFile(ns, 'ns.gang.getMemberNames()');
     const dictMembers = await (/**@returns{Promise<{[gangMember: string]: GangMemberInfo;}>}*/() =>
         getGangInfoDict(ns, myGangMembers, 'getMemberInformation'))();
@@ -298,6 +301,7 @@ async function initialize(ns) {
      wantedPreparation=restoreGangWantedPreparation(saved,resetInfo,myGangMembers,lastMemberReset);
      if(Object.values(ascensionRecoveries).some(e=>e.until>Date.now()))wantedPreparation=null;
     }catch{}
+    if(zeroGangSoftcap){trainingEpisodes={};ascensionRecoveries={};wantedPreparation=null;trainingPlans={};trainingForecasts={};trainingReference=[];lastMemberReset={};await saveGangTraining(ns);}
     try{const saved=JSON.parse(ns.read('tasks/gang-growth.json'));
         if(saved.nodeReset===resetInfo.lastNodeReset&&saved.augReset===resetInfo.lastAugReset&&typeof saved.equipmentDiagnostics?.nextPurchaseCursor==='string'&&saved.equipmentDiagnostics.nextPurchaseCursor.length<=1024)equipmentPurchaseCursor=saved.equipmentDiagnostics.nextPurchaseCursor;
         if(saved.nodeReset===resetInfo.lastNodeReset&&saved.augReset===resetInfo.lastAugReset)comparisonTiming=gangComparisonBudget(saved.equipmentDiagnostics?.comparisonTiming).history;
@@ -401,8 +405,10 @@ async function mainLoop(ns) {
         await updateMemberActivities(ns);
     }
     if (!tickObserved&&timing.prepare) {
-        isReadyForNextTerritoryTick = true;
-        await prepareGangPowerPulse(ns,myGangInfo);
+        if(typeof zeroGangSoftcap==='undefined'||!zeroGangSoftcap){
+            isReadyForNextTerritoryTick = true;
+            await prepareGangPowerPulse(ns,myGangInfo);
+        }
     }
     // Detect if territory power has been updated in the last tick (or if we have no power, assume it has ticked and we just haven't generated power yet)
     if (tickObserved || (isReadyForNextTerritoryTick && myGangInfo.power != lastTerritoryPower) || timing.overdue || timing.management) {
@@ -462,7 +468,7 @@ async function onTerritoryTick(ns, myGangInfo, tick={observed:false,at:Date.now(
     await recruitAvailableMembers(ns);
     let dictMembers = await getGangInfoDict(ns, myGangMembers, 'getMemberInformation');
     for(const [name,task]of Object.entries(options.manualTasks||{}))if(dictMembers[name])assignedTasks[name]=task;
-    if(gangPlanningShouldYield(territoryNextTick,Date.now(),territoryTickWaitPadding,onTerritoryTick.slowPhaseMs||0))return;
+    if((typeof zeroGangSoftcap==='undefined'||!zeroGangSoftcap)&&gangPlanningShouldYield(territoryNextTick,Date.now(),territoryTickWaitPadding,onTerritoryTick.slowPhaseMs||0))return;
     await refreshTerritoryTrend(ns,myGangInfo,resetInfo);
     await updateGrowthFocus(ns,myGangInfo,dictMembers);
     // Distinguish "the pass yielded before ascension" from "no candidates": without this the growth
@@ -486,10 +492,10 @@ async function onTerritoryTick(ns, myGangInfo, tick={observed:false,at:Date.now(
     plannedAscensions=new Set();ascensionComparisonQuotes={};
     // Preserve existing bursts, but compare newly proposed training with ascension at a boundary.
     if(wantedPreparation&&!activeWantedPreparation()){wantedPreparation=null;await saveGangTraining(ns);}
-    if(gangPlanningShouldYield(territoryNextTick,Date.now(),territoryTickWaitPadding,onTerritoryTick.slowPhaseMs||0))return;
+    if((typeof zeroGangSoftcap==='undefined'||!zeroGangSoftcap)&&gangPlanningShouldYield(territoryNextTick,Date.now(),territoryTickWaitPadding,onTerritoryTick.slowPhaseMs||0))return;
     const trainingLocks=trainingEpisodes;
     await refreshTrainingPlans(ns,dictMembers,myGangInfo);
-    if(gangPlanningShouldYield(territoryNextTick,Date.now(),territoryTickWaitPadding,onTerritoryTick.slowPhaseMs||0))return;
+    if((typeof zeroGangSoftcap==='undefined'||!zeroGangSoftcap)&&gangPlanningShouldYield(territoryNextTick,Date.now(),territoryTickWaitPadding,onTerritoryTick.slowPhaseMs||0))return;
     if (!options['no-auto-ascending']) {
         const recoveryBefore=JSON.stringify(ascensionRecoveries);
         await tryAscendMembers(ns, myGangInfo,trainingLocks); dictMembers = await getGangInfoDict(ns, myGangMembers, 'getMemberInformation');
@@ -498,14 +504,14 @@ async function onTerritoryTick(ns, myGangInfo, tick={observed:false,at:Date.now(
             await refreshTrainingPlans(ns,dictMembers,myGangInfo);
         }
     }
-    if(gangPlanningShouldYield(territoryNextTick,Date.now(),territoryTickWaitPadding,onTerritoryTick.slowPhaseMs||0))return;
+    if((typeof zeroGangSoftcap==='undefined'||!zeroGangSoftcap)&&gangPlanningShouldYield(territoryNextTick,Date.now(),territoryTickWaitPadding,onTerritoryTick.slowPhaseMs||0))return;
     const gearStarted=Date.now();
     await tryUpgradeMembers(ns, dictMembers); // Upgrade members if possible
     onTerritoryTick.slowPhaseMs=Math.max(Date.now()-gearStarted,(onTerritoryTick.slowPhaseMs||0)*.9);
-    if(gangPlanningShouldYield(territoryNextTick,Date.now(),territoryTickWaitPadding,onTerritoryTick.slowPhaseMs))return;
+    if((typeof zeroGangSoftcap==='undefined'||!zeroGangSoftcap)&&gangPlanningShouldYield(territoryNextTick,Date.now(),territoryTickWaitPadding,onTerritoryTick.slowPhaseMs))return;
     await enableOrDisableWarfare(ns, await getNsDataThroughFile(ns,'ns.gang.getGangInformation()')); // Update whether we should be participating in gang warfare
     // There's a chance we do training instead of work for this next tick. If training, we primarily train our main stat, with a small chance to train less-important stats
-    const task = !options['disable-adaptive-growth'] || Math.random() >= pctTraining ? null : "Train " + (Math.random() < 0.1 ? "Charisma" : Math.random() < (isHackGang ? 0.1 : 0.9) ? "Combat" : "Hacking")
+    const task = (typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap)?null:!options['disable-adaptive-growth'] || Math.random() >= pctTraining ? null : "Train " + (Math.random() < 0.1 ? "Charisma" : Math.random() < (isHackGang ? 0.1 : 0.9) ? "Combat" : "Hacking")
     const changedWork=await updateMemberActivities(ns, dictMembers, task); // Set everyone working on the next activity
     if (!task) await optimizeGangCrime(ns, changedWork?await waitForGameUpdate(ns, myGangInfo):await getNsDataThroughFile(ns,'ns.gang.getGangInformation()'));  // Finally, see if we can improve rep gain rates by micro-optimizing individual member crimes
     const status = await getNsDataThroughFile(ns, 'ns.gang.getGangInformation()');
@@ -518,6 +524,7 @@ async function onTerritoryTick(ns, myGangInfo, tick={observed:false,at:Date.now(
         ascensionMeasurements:measurements?{at:measurements.at,attempts:measurements.attempts,rejected:measurements.rejected,unknownOutcomes:measurements.unknownOutcomes,reasons:measurements.reasons,budget:measurements.budget,activeRecoveries:measurements.recoveries.length,latestRecovery:measurements.completed.at(-1)??null,latestRecruitment:measurements.recruitments.at(-1)??null,progress:measurements.progress?{windows:measurements.progress.windows,comparison:measurements.progress.comparison}:null}:null,
         nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,growthFocus,moneyPolicy:{allowed:gangMoneyAllowed(status),territory:status.territory,threshold:.9,earlyFunding:optimizeGangCrime.earlyFunding??null},purchaseGoal,purchaseFocus:purchaseFocusQuote?{...purchaseFocusQuote,assignments:undefined}:null,trainingPlans,trainingForecasts,trainingEpisodes,trainingDiagnostics,ascensionDiagnostics,ascensionRecoveries,equipmentOpportunity,equipmentDiagnostics,
         equipmentOwnership:Object.fromEntries(Object.values(actualMembers).map(m=>[m.name,{upgrades:m.upgrades,augmentations:m.augmentations}])),
+        memberStats:Object.fromEntries(Object.values(actualMembers).map(m=>[m.name,{hack:m.hack,str:m.str,def:m.def,dex:m.dex,agi:m.agi,cha:m.cha}])),
         manualTasks:options.manualTasks,territoryRecovery:gangRecoveryStatus(status,actualMembers),
         postTickRestoreMs,incomeFunding,incomeObservation:incomeObservation?{...incomeObservation,baseline:undefined}:null,preparationPhase,powerCalibration,readiness:gangObservedReadiness(status,lastOtherGangInfo,gangWarfareThreshold(),Math.max(0,tick.bonusMs-24*Math.max(0,completedAt-tick.at)),completedAt,
             gangWarfarePowerPerTick(actualMembers,status.territory,status.territoryWarfareEngaged?1:status.territoryClashChance,Object.keys(options.manualTasks||{}))),preparation:preparationFor(status),warfareThreshold:gangWarfareThreshold(),info:status,tasks:assignedTasks,actualTasks:Object.fromEntries(Object.values(actualMembers).map(m=>[m.name,m.task]))}), 'w');
@@ -529,6 +536,7 @@ async function onTerritoryTick(ns, myGangInfo, tick={observed:false,at:Date.now(
  * @param {GangGenInfo} myGangInfo
  * Consolidated logic for telling members what to do **/
 async function updateMemberActivities(ns, dictMemberInfo = null, forceTask = null, myGangInfo = null) {
+    if(typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap&&forceTask==='Territory Warfare')forceTask=null;
     const dictMembers = dictMemberInfo || (await getGangInfoDict(ns, myGangMembers, 'getMemberInformation'));
     const workOrders = [],expectedMembers=[];
     const maxMemberDefense = Math.max(...Object.values(dictMembers).map(m => m.def));
@@ -582,6 +590,19 @@ async function optimizeGangCrime(ns, myGangInfo) {
     // wanted growth while it builds the Respect needed to dilute the penalty.
     const wantedGainTolerance=myGangInfo.wantedLevel<=1.25?Math.max(1,gangWantedTolerance(myGangInfo,wantedPenaltyThreshold)):gangWantedTolerance(myGangInfo,wantedPenaltyThreshold);
     let optStat=await updateGrowthFocus(ns,myGangInfo,dictMembers);
+    if(typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap){
+        const planned=planGangSoftcapZeroAssignments({members:dictMembers,taskStats:allTaskStats,taskNames:allTaskNames,project:projectGangMember});
+        trainingPlans={};trainingForecasts={};trainingEpisodes={};ascensionRecoveries={};trainingReference=[];wantedPreparation=null;
+        growthFocus='respect';optStat='respect';purchaseFocusQuote=null;purchaseFocusContext=null;incomeEscape=null;
+        let changed=false;
+        if(planned.task)for(const name of myGangMembers){
+            if(options.manualTasks?.[name])continue;
+            const task=planned.assignments[name]||planned.task;
+            if(assignedTasks[name]!==task){assignedTasks[name]=task;changed=true;}
+        }
+        if(changed)await updateMemberActivities(ns,dictMembers);
+        return;
+    }
     refreshForecastWantedLimits(dictMembers,myGangInfo);
     await refreshTrainingPlans(ns,dictMembers,myGangInfo);
     // Before the twelve-member roster, keep one low-respect member training as a bounded power
@@ -818,6 +839,7 @@ async function doRecruitMember(ns) {
 /** @param {NS} ns
  * Check if any members are deemed worth ascending to increase a stat multiplier **/
 async function tryAscendMembers(ns, gangInfo,trainingLocks=trainingEpisodes) {
+    if(typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap){ascensionDiagnostics={passAt:Date.now(),reason:'Softcap zero: ascensions disabled'};expectedAscensions={};plannedAscensions=new Set();return;}
     ascensionDiagnostics={passAt:Date.now(),reason:'No eligible candidates'};expectedAscensions={};
     if(activeWantedPreparation()){ascensionDiagnostics={reason:'Wanted preparation in progress'};return;}
     const dictAscensionResults=await getGangInfoDict(ns,myGangMembers,'getAscensionResult');
@@ -986,6 +1008,13 @@ async function tryAscendMembers(ns, gangInfo,trainingLocks=trainingEpisodes) {
  * @param {{[gangMember: string]: GangMemberInfo;}} dictMembers
  * Upgrade any missing equipment / augmentations of members if we have the budget for it **/
 async function tryUpgradeMembers(ns, dictMembers) {
+    if(typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap){
+        equipmentDiagnostics={mode:'softcap-zero',disabled:true};equipmentOpportunity=null;equipmentFundingQuote=null;
+        const at=Date.now();
+        await ns.write('tasks/gang-equipment-priority.json',JSON.stringify({schemaVersion:1,enabled:false,at,ownerPid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,reason:'softcap-zero'}),'w');
+        await ns.write('tasks/gang-growth.json',JSON.stringify({schemaVersion:2,at,pid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,powerPriority:false,powerFocus:false,softcapZero:true,incomePersistence:null,incomeContribution:null,incomeFunding:null,equipmentFundingQuote:null,equipmentOpportunity:null,equipmentDiagnostics,horizon:growthHorizon,expectedAscensions:{},wantedPreparation:null,ascension:ascensionDiagnostics?{at:ascensionDiagnostics.passAt,skipped:ascensionDiagnostics.skipped??null,reason:ascensionDiagnostics.reason??null}:{skipped:'not-evaluated'},recruitmentSprint:false}),'w');
+        return;
+    }
     if(growthHorizon.seconds<=20&&!options['disable-adaptive-growth']&&!options['prioritize-all-equipment'])return;
     // Update equipment costs to take into account discounts
     const dictEquipmentCosts = await getGangInfoDict(ns, equipments.map(e => e.name), 'getEquipmentCost');
@@ -1268,8 +1297,10 @@ async function waitForGameUpdate(ns, oldGangInfo,expectedAssignments=null) {
  * @param {NS} ns
  * @param {GangGenInfo} myGangInfo **/
 async function enableOrDisableWarfare(ns, myGangInfo) {
+    const zeroSoftcap = typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap;
+    if(zeroSoftcap&&!myGangInfo.territoryWarfareEngaged){warfareFinished=false;return;}
     const otherGangs = await getNsDataThroughFile(ns, 'ns.gang.getAllGangInformation()'); // Returns dict of { [gangName]: { "power": Number, "territory": Number } }
-    warfareFinished = warfareDecision(myGangInfo,otherGangs,gangWarfareThreshold()).finished;
+    warfareFinished = zeroSoftcap?false:warfareDecision(myGangInfo,otherGangs,gangWarfareThreshold()).finished;
     if (warfareFinished && !myGangInfo.territoryWarfareEngaged) return;
     let lowestWinChance = 1, totalWinChance = 0, totalActiveGangs = 0;
     let lowestWinChanceGang = "";
@@ -1283,20 +1314,21 @@ async function enableOrDisableWarfare(ns, myGangInfo) {
     const averageWinChance = totalActiveGangs ? totalWinChance / totalActiveGangs : 0;
     let lease;try{lease=JSON.parse(ns.read('tasks/gang-attrition.json'));}catch{}
     const activeLease=lease?.state==='active'&&lease.nodeReset===resetInfo.lastNodeReset&&lease.augReset===resetInfo.lastAugReset&&lease.ownerPid===ns.pid&&lease.deadline>Date.now()&&!options['disable-attrition'];
-    if(activeLease&&!options['disable-attrition'])return;
+    if(!zeroSoftcap&&activeLease&&!options['disable-attrition'])return;
 
     const routineDecision=warfareDecision(myGangInfo,otherGangs,gangWarfareThreshold());
     // Unreadable rival observations must not silently drop a running engagement: the game keeps
     // clashing until the controller says otherwise, so a stale read would waste that progress.
     const decisionUnknown=routineDecision.reason==='invalid-observations';
     let shouldEngage = routineDecision.engage;
+    if(zeroSoftcap)shouldEngage=false;
     let history=null;try{history=JSON.parse(ns.read('tasks/gang-attrition-observations.json')||'[]');}catch{}
     const calibration=gangAttritionCalibration(history,{nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,faction:myGangFaction},Date.now());
     let attempts=null;try{attempts=JSON.parse(ns.read('tasks/gang-attrition-attempts.json')||'[]');}catch{}
     const monitorHealth=gangMonitorBackoff(attempts,{nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,faction:myGangFaction},Date.now());
     await ns.write('tasks/gang-monitor-health.json',JSON.stringify({schemaVersion:1,at:Date.now(),ownerPid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,faction:myGangFaction,...monitorHealth}),'w');
     await ns.write('tasks/gang-attrition-calibration.json',JSON.stringify({schemaVersion:1,at:Date.now(),ownerPid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,faction:myGangFaction,...calibration}),'w');
-    const conditionalEnabled=options['aggressive-warfare']===true&&gangWarfareThreshold()===.7&&!options['disable-attrition']&&options['power-focus']===true&&!options['disable-adaptive-growth'];
+    const conditionalEnabled=!zeroSoftcap&&options['aggressive-warfare']===true&&gangWarfareThreshold()===.7&&!options['disable-attrition']&&options['power-focus']===true&&!options['disable-adaptive-growth'];
     let conditional=false;
     if(conditionalEnabled&&!shouldEngage&&lowestWinChance>=.65&&monitorHealth.known&&!monitorHealth.suspended&&calibration.known&&!calibration.suspended){
         if(Date.now()>=nextAggressionQuote){
@@ -1313,7 +1345,7 @@ async function enableOrDisableWarfare(ns, myGangInfo) {
         conditional=aggressionQuote?.engage===true&&aggressionQuote.expiresAt>Date.now();
         if(conditional)shouldEngage=true;
     }
-    if(monitorHealth.known&&!monitorHealth.suspended&&calibration.known&&!calibration.suspended&&!shouldEngage&&lowestWinChance<.7&&!options['disable-attrition']&&options['power-focus']&&!options['disable-adaptive-growth']&&myGangInfo.territoryClashChance===0&&!myGangInfo.territoryWarfareEngaged&&myGangMembers.length>=9&&myGangMembers.length<=12&&Date.now()>=nextAttritionQuote&&!(lease?.nodeReset===resetInfo.lastNodeReset&&lease.augReset===resetInfo.lastAugReset&&lease.cooldownUntil>Date.now())){
+    if(!zeroSoftcap&&monitorHealth.known&&!monitorHealth.suspended&&calibration.known&&!calibration.suspended&&!shouldEngage&&lowestWinChance<.7&&!options['disable-attrition']&&options['power-focus']&&!options['disable-adaptive-growth']&&myGangInfo.territoryClashChance===0&&!myGangInfo.territoryWarfareEngaged&&myGangMembers.length>=9&&myGangMembers.length<=12&&Date.now()>=nextAttritionQuote&&!(lease?.nodeReset===resetInfo.lastNodeReset&&lease.augReset===resetInfo.lastAugReset&&lease.cooldownUntil>Date.now())){
         nextAttritionQuote=Date.now()+60000;
         const context=gangWarfareContext(myGangInfo,lastOtherGangInfo,gangWarfareThreshold(),Date.now(),{detected:territoryTickDetected,paddingMs:territoryTickWaitPadding,intervalMs:updateInterval,restoreMs:postTickRestoreMs,periodMs:territoryTickTime,powerPriority:true,trainingFirst:gangTrainingFirst(),incomeFunding});
         if(context.active&&context.duty&&territoryTickDetected&&Number.isFinite(territoryNextTick)&&context.rivals.every(r=>r.samples>=3&&myGangInfo.power/(myGangInfo.power+r.power)>=.65)&&growthHorizon.seconds>=2060){
@@ -1335,8 +1367,8 @@ async function enableOrDisableWarfare(ns, myGangInfo) {
             }
         }
     }
-    if (!decisionUnknown && (shouldEngage != myGangInfo.territoryWarfareEngaged || conditional)) {
-        const transition=await getNsDataThroughFile(ns, `(() => {const allowed=(${gangMutationAllowed.toString()})(ns,ns.args[1]);const g=ns.gang.getGangInformation();const decision=(${warfareDecision.toString()})(g,ns.gang.getAllGangInformation(),ns.args[2]);const routine=decision.engage;const proof=ns.args[3]?(${conditional?gangAggressionGuardSource():'()=>({valid:false})'})(ns,ns.args[1],Date.now()):null;const aggressive=proof?.valid===true;const engage=decision.reason==='invalid-observations'?g.territoryWarfareEngaged:!!(allowed&&(routine||ns.args[0]&&aggressive));if(g.territoryWarfareEngaged!==engage)ns.gang.setTerritoryWarfare(engage);const reset=ns.getResetInfo(),result={at:Date.now(),ownerPid:ns.args[1],nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,faction:g.faction,requested:ns.args[0],before:g.territoryWarfareEngaged,engaged:ns.gang.getGangInformation().territoryWarfareEngaged,minimum:decision.minimum,expectedTerritoryPerUpdate:decision.expectedTerritoryPerUpdate,cohortProfitable:decision.cohortProfitable,blockedByWorstOpponent:decision.blockedByWorstOpponent,reason:!allowed?'control-blocked':decision.reason==='invalid-observations'?'invalid-observations-kept':routine?'routine-threshold-met':aggressive?'conditional-approved':decision.reason};ns.write('tasks/gang-warfare-decision.json',JSON.stringify(result),'w');return result;})()`, '/Temp/gang-warfare-decision.txt',[shouldEngage,ns.pid,gangWarfareThreshold(),conditional]);
+    if (zeroSoftcap?myGangInfo.territoryWarfareEngaged:!decisionUnknown && (shouldEngage != myGangInfo.territoryWarfareEngaged || conditional)) {
+        const transition=await getNsDataThroughFile(ns, `(() => {const allowed=(${gangMutationAllowed.toString()})(ns,ns.args[1]);const g=ns.gang.getGangInformation();const decision=(${warfareDecision.toString()})(g,ns.gang.getAllGangInformation(),ns.args[2]);const routine=decision.engage;const proof=ns.args[3]?(${conditional?gangAggressionGuardSource():'()=>({valid:false})'})(ns,ns.args[1],Date.now()):null;const aggressive=proof?.valid===true;const engage=decision.reason==='invalid-observations'?g.territoryWarfareEngaged:!!(allowed&&(routine||ns.args[0]&&aggressive));const finalEngage=ns.args[4]?false:engage;if(g.territoryWarfareEngaged!==finalEngage)ns.gang.setTerritoryWarfare(finalEngage);const reset=ns.getResetInfo(),result={at:Date.now(),ownerPid:ns.args[1],nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,faction:g.faction,requested:ns.args[0],before:g.territoryWarfareEngaged,engaged:ns.gang.getGangInformation().territoryWarfareEngaged,minimum:decision.minimum,expectedTerritoryPerUpdate:decision.expectedTerritoryPerUpdate,cohortProfitable:decision.cohortProfitable,blockedByWorstOpponent:decision.blockedByWorstOpponent,reason:!allowed?'control-blocked':ns.args[4]?'softcap-zero':decision.reason==='invalid-observations'?'invalid-observations-kept':routine?'routine-threshold-met':aggressive?'conditional-approved':decision.reason};ns.write('tasks/gang-warfare-decision.json',JSON.stringify(result),'w');return result;})()`, '/Temp/gang-warfare-decision.txt',[shouldEngage,ns.pid,gangWarfareThreshold(),conditional,zeroSoftcap]);
         const key=JSON.stringify([transition?.engaged,transition?.reason]);
         if(enableOrDisableWarfare.lastDecision!==key||transition?.before!==transition?.engaged){
             enableOrDisableWarfare.lastDecision=key;
@@ -1441,6 +1473,11 @@ async function refreshTerritoryTrend(ns,gang,reset){
  }catch{territoryTrend=null;}
 }
 async function updateGrowthFocus(ns,gang,members){
+ if(typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap){
+  growthFocus='respect';purchaseFocusQuote=null;purchaseFocusContext=null;purchaseTimingContext=null;incomeEscape=null;incomeFunding=null;incomeObservation=null;
+  if(updateGrowthFocus.incomeReason!=='Softcap zero: respect/reputation only'){updateGrowthFocus.incomeReason='Softcap zero: respect/reputation only';ns.print?.('INFO: Gang softcap is zero; focusing on respect/reputation only.');}
+  return growthFocus;
+ }
  const snapshot=await getNsDataThroughFile(ns,'({player:ns.getPlayer(),income:{at:Date.now(),sources:ns.getMoneySources().sinceInstall},prices:Object.fromEntries(JSON.parse(ns.args[0]).map(n=>[n,ns.gang.getEquipmentCost(n)]))})',
   '/Temp/gang-income-funding.txt',[JSON.stringify(equipments.map(e=>e.name))]);
  const player=snapshot.player;
@@ -1539,6 +1576,13 @@ function gangWarfareThreshold(){return options['warfare-win-chance'];}
 function gangTrainingFirst(){return options['training-first']===true&&options['power-focus']===true&&!options['disable-adaptive-growth'];}
 function preparationFor(gang){return gangPreparationStatus(gang,lastOtherGangInfo?.gangs?lastOtherGangInfo:gangRivalsSnapshot,gangWarfareThreshold(),Date.now(),gangTrainingFirst());}
 async function refreshTrainingPlans(ns,members,gang){
+ if(typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap){
+  const changed=Object.keys(trainingPlans||{}).length>0||Object.keys(trainingEpisodes||{}).length>0||Object.keys(ascensionRecoveries||{}).length>0||trainingReference.length>0||!!wantedPreparation;
+  trainingPlans={};trainingForecasts={};trainingEpisodes={};ascensionRecoveries={};trainingReference=[];wantedPreparation=null;
+  trainingDiagnostics={model:'softcap-zero',recruitmentSprint:false};
+  if(changed)await saveGangTraining(ns);
+  return;
+ }
  if(options['disable-adaptive-growth'])return;
  trainingPlans={};trainingForecasts={};
  if(wantedPreparation){trainingReference=[];trainingPlans=Object.fromEntries(myGangMembers.map(n=>[n,false]));trainingDiagnostics={model:activeWantedPreparation()?'wanted-preparation':'ascension-review',recruitmentSprint:false,until:wantedPreparation.until};return;}
@@ -1596,10 +1640,12 @@ function activeWantedPreparation(name=null){
 }
 function memberProtectedTask(name){
  if(options.manualTasks?.[name])return options.manualTasks[name];
+ if(typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap)return null;
  if(activeWantedPreparation(name))return 'Vigilante Justice';
  return memberNeedsTraining(name)?gangTrainingScheduleTask(ascensionRecoveries[name])||gangTrainingScheduleTask(trainingEpisodes[name])||gangTrainingTaskName(assignedTasks[name],isHackGang):null;
 }
 function memberRecoveryProtected(name){
+ if(typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap)return !!options.manualTasks?.[name];
  return !!options.manualTasks?.[name]||!!activeWantedPreparation(name)||
   gangTrainingRequired(lastMemberReset[name],Date.now(),options['min-training-ticks'],territoryTickTime)||
   ascensionRecoveries[name]?.until>Date.now();
@@ -1611,6 +1657,7 @@ function expectedAscensionAt(name){
  return times.length?Math.min(...times):null;
 }
 function memberNeedsTraining(name){
+ if(typeof zeroGangSoftcap!=='undefined'&&zeroGangSoftcap)return false;
  if(!options['disable-adaptive-growth']&&typeof trainingPlans[name]==='boolean')return trainingPlans[name];
  return gangTrainingRequired(lastMemberReset[name],Date.now(),options['min-training-ticks'],territoryTickTime);
 }

@@ -3,31 +3,45 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gangEquipmentCollectionWanted, GANG_ACHIEVEMENTS} from '../gang-equipment-collection-policy.js';
 
-test('the live BN13 state turns all-equipment collection off', () => {
- // 2026-11-29: all four gang achievements owned, territory 1; $543b already spent for $0.7b of gang income.
- const r = gangEquipmentCollectionWanted({owned: ['NS2', ...GANG_ACHIEVEMENTS, 'TOR'], territory: 1});
- assert.deepEqual(r, {wanted: false, reason: 'all gang achievements owned (territory 100.0%)'});
+const below = {A: {hack: 100, str: 5000, def: 4000, dex: 3000, agi: 2000, cha: 1000}};
+const reached = {A: {hack: 100, str: 10000, def: 4000, dex: 3000, agi: 2000, cha: 1000}};
+
+test('only GANG_MEMBER_POWER is an equipment achievement goal', () => {
+ assert.deepEqual(GANG_ACHIEVEMENTS, ['GANG_MEMBER_POWER']);
 });
 
-test('collection stays on only while a gang achievement is missing or unknown', () => {
- assert.match(gangEquipmentCollectionWanted({owned: ['GANG', 'FULL_GANG', 'GANG_TERRITORY'], territory: 1}).reason, /missing GANG_MEMBER_POWER/);
- for (const input of [{}, {owned: null, territory: 1}])
-  assert.equal(gangEquipmentCollectionWanted(input).wanted, true);
+test('owned GANG_MEMBER_POWER, other missing gang achievements, or a reached threshold turn collection off', () => {
+ for (const owned of [['GANG_MEMBER_POWER'], ['GANG_MEMBER_POWER', 'GANG', 'FULL_GANG'], ['NS2', ...GANG_ACHIEVEMENTS, 'TOR']])
+  assert.equal(gangEquipmentCollectionWanted({owned, members: below, territory: 1}).wanted, false);
+ assert.equal(gangEquipmentCollectionWanted({owned: ['GANG', 'FULL_GANG', 'GANG_TERRITORY'], members: below, territory: 1}).wanted, true);
+ assert.equal(gangEquipmentCollectionWanted({owned: [], members: reached, territory: 1}).wanted, false);
 });
 
-test('territory below 100% no longer keeps collecting every item (BN6.2: $59b of $93b in one cycle)', () => {
- assert.deepEqual(gangEquipmentCollectionWanted({owned: GANG_ACHIEVEMENTS, territory: .337}), {wanted: false, reason: 'all gang achievements owned (territory 33.7%)'});
- assert.equal(gangEquipmentCollectionWanted({owned: GANG_ACHIEVEMENTS, territory: NaN}).wanted, false);
- assert.equal(gangEquipmentCollectionWanted({owned: GANG_ACHIEVEMENTS}).wanted, false);
+test('missing achievement triggers only while a member stat is below 10000; unknown stats fail closed', () => {
+ assert.equal(gangEquipmentCollectionWanted({owned: [], members: below, territory: .5}).wanted, true);
+ for (const input of [{}, {owned: null, members: null}, {owned: [], members: {}}, {owned: [], members: {A: {str: 'unknown'}}}])
+  assert.equal(gangEquipmentCollectionWanted(input).wanted, false);
 });
 
-test('autopilot routes every all-equipment use through the gate', () => {
+test('an explicit flag requests collection, but never in softcap-0 mode', () => {
+ assert.equal(gangEquipmentCollectionWanted({owned: [], members: reached, explicit: true}).wanted, true);
+ assert.equal(gangEquipmentCollectionWanted({owned: ['GANG_MEMBER_POWER'], force: true}).wanted, true);
+ assert.equal(gangEquipmentCollectionWanted({owned: [], members: below, explicit: true, softcapZero: true}).wanted, false);
+});
+
+test('autopilot routes every all-equipment use through the gate and passes member stats and softcap state', () => {
  const s = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
  assert.match(s, /import \{gangEquipmentCasinoReset,gangEquipmentCollectionWanted\} from '\.\/gang-equipment-collection-policy\.js';/);
- // The option itself is consulted only in its definition and inside the gate.
+ assert.match(s, /import \{gangSoftcapZero\} from '\.\/gang-stat-policy\.js';/);
+ assert.doesNotMatch(s, /\['fully-fund-gang-equipment', true\]/);
+ // The option itself is consulted only inside the gate.
  const uses = [...s.matchAll(/options\['fully-fund-gang-equipment'\]/g)].map(m => m.index);
  const gate = s.indexOf('function gangEquipmentCollectionActive(ns)');
  assert.equal(uses.length, 1); assert.ok(uses[0] > gate && uses[0] < gate + 300);
+ assert.match(s, /gangSoftcapZero\(bitNodeMults\?\.GangSoftcap\)/);
+ assert.match(s, /saved\.memberStats/);
+ assert.match(s, /explicit: flag === true, softcapZero:/);
+ assert.match(s, /function gangEquipmentCashTarget\(ns, reset = resetInfo\) \{\n\s*if \(gangSoftcapZero\(bitNodeMults\?\.GangSoftcap\)\) return null;/);
  assert.match(s, /const collectAll = gangEquipmentCollectionActive\(ns\);\n\s*const gangArgs = \[\.\.\.\(collectAll \?/);
  assert.match(s, /if\(playerInGang&&existingGang&&collectAll!==collecting\)/, 'a running gangs.js is restarted when the decision flips either way');
  assert.match(s, /if\(gangEquipmentCollectionActive\(ns\)&&playerInGang&&!shouldReset&&/, 'the casino refill reset loop is gated');

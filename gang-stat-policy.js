@@ -1,5 +1,59 @@
 import {gangFundingETA} from './gang-funding-diagnostics-policy.js';
 const trainingNames=['Train Combat','Train Hacking','Train Charisma'];
+const gangStatKeys=['hack','str','def','dex','agi','cha'];
+/** GangSoftcap <= 0 makes the production exponent zero: a positive-base task pays exactly 1 respect/money. */
+export function gangSoftcapZero(multiplier){
+ const value=typeof multiplier==='object'&&multiplier!==null?multiplier.GangSoftcap:multiplier;
+ return Number.isFinite(value)&&value<=0;
+}
+/** Respect stat weight for a task; productive respect requires this to be above zero. */
+export function gangSoftcapZeroTaskStatWeight(task,member,scale=4){
+ if(!task||!member)return 0;
+ let weight=0;
+ for(const key of gangStatKeys)weight+=(Number(task[key+'Weight'])||0)/100*(Number(member[key])||0);
+ return weight-scale*(Number(task.difficulty)||0);
+}
+/** Lowest wanted gain among positive-base-respect tasks; Mug People for combat, Ransomware for hacking. */
+export function gangSoftcapZeroTask(taskStats,taskNames=null){
+ const names=Array.isArray(taskNames)?taskNames:Object.keys(taskStats||{});
+ const candidates=names.filter(name=>typeof name==='string'&&!name.startsWith('Train ')&&name!=='Territory Warfare'&&
+  Number.isFinite(taskStats?.[name]?.baseRespect)&&taskStats[name].baseRespect>0)
+  .map(name=>({name,wanted:Number.isFinite(taskStats[name].baseWanted)?taskStats[name].baseWanted:Infinity}))
+  .sort((a,b)=>a.wanted-b.wanted||a.name.localeCompare(b.name));
+ return candidates[0]?.name??null;
+}
+/** Shortest training task that makes the chosen productive task exceed a positive respect stat weight. */
+export function gangSoftcapZeroTrainingTask(member,targetTask,taskStats,project){
+ if(!member||!targetTask)return null;
+ if(gangSoftcapZeroTaskStatWeight(targetTask,member)>0)return null;
+ const available=trainingNames.filter(name=>taskStats?.[name]);
+ if(!available.length)return null;
+ if(typeof project!=='function')return available[0];
+ let best=null;
+ for(const name of available){
+  const training=taskStats[name],weightAt=seconds=>gangSoftcapZeroTaskStatWeight(targetTask,project(member,training,seconds),4);
+  let high=60;
+  for(let i=0;weightAt(high)<=0&&i<32;i++)high*=2;
+  if(!(weightAt(high)>0))continue;
+  let low=0;
+  for(let i=0;i<60;i++){const mid=(low+high)/2;if(weightAt(mid)>0)high=mid;else low=mid;}
+  if(!best||high<best.seconds||high===best.seconds&&name<best.task)best={task:name,seconds:high};
+ }
+ return best?.task??available[0];
+}
+/** Softcap-0 assignment: every productive member works the lowest-wanted respect task, others train only until productive. */
+export function planGangSoftcapZeroAssignments({members=null,taskStats=null,taskNames=null,project=null}={}){
+ const task=gangSoftcapZeroTask(taskStats,taskNames),assignments={},training={};
+ if(!task)return {task:null,assignments,training};
+ const target=taskStats[task];
+ for(const member of Object.values(members||{})){
+  if(typeof member?.name!=='string')continue;
+  const trainingTask=gangSoftcapZeroTrainingTask(member,target,taskStats,project);
+  assignments[member.name]=trainingTask||task;
+  if(trainingTask)training[member.name]=trainingTask;
+ }
+ return {task,assignments,training};
+}
 /** Skill priority can defer the development shopping list, but never an unmet cash reserve.
  *  power-training-always keeps combat training after safe warfare readiness; the
  *  caller suppresses it while an augmentation/recruitment goal is active. */
@@ -57,11 +111,12 @@ export function gangCommittedTraining(episodes,members,lastReset,now=Date.now())
  });
 }
 
-/** Income is permitted strictly above ninety percent territory; unknown is locked. */
-export function gangMoneyAllowed(gang) {
- return Number.isFinite(gang?.territory)&&gang.territory>.9&&gang.territory<=1;
+/** Income is permitted strictly above ninety percent territory; unknown is locked. Softcap 0 never allows money. */
+export function gangMoneyAllowed(gang,softcapZero=false) {
+ return !softcapZero&&Number.isFinite(gang?.territory)&&gang.territory>.9&&gang.territory<=1;
 }
-export function gangTerritoryDevelopmentFocus(gang,members,desired,options={}) {
+export function gangTerritoryDevelopmentFocus(gang,members,desired,options={},softcapZero=false) {
+ if(softcapZero)return 'respect';
  if(gangMoneyAllowed(gang))return desired;
  return members<12||options['no-training']||options['disable-adaptive-growth']||options['reputation-focus']?'respect':'stats';
 }

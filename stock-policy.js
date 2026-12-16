@@ -124,7 +124,7 @@ export function restoreStockHistory(raw,{reset,settings,mock,has4s,quotes,pid,pr
 
 /** One-sigma Wilson interval keeps uncertainty at all-up/all-down endpoints. */
 export function stockForecastBounds(prob,samples,z=1) {
- if(!Number.isFinite(prob)||prob<0||prob>1||!Number.isSafeInteger(samples)||samples<=0||!Number.isFinite(z)||z<=0)return {lower:0,upper:1};
+ if(!Number.isFinite(prob)||prob<0||prob>1||!Number.isFinite(samples)||samples<=0||!Number.isFinite(z)||z<=0)return {lower:0,upper:1};
  const z2=z*z,denom=1+z2/samples,center=(prob+z2/(2*samples))/denom;
  const half=z*Math.sqrt(prob*(1-prob)/samples+z2/(4*samples*samples))/denom;
  return {lower:Math.max(0,center-half),upper:Math.min(1,center+half)};
@@ -134,7 +134,180 @@ export function stockForecastUncertainty(prob,samples) {
  return Number.isFinite(prob)&&prob>=0&&prob<=1?Math.max(0,prob>=.5?prob-bounds.lower:bounds.upper-prob):1;
 }
 
-/** Weak estimated exits need distinct market ticks; strong/native reversals exit immediately. */
+/** Normalized game constants with safe live defaults. */
+export function stockConstants(raw) {
+ const c=raw&&typeof raw==='object'?raw:{};
+ const positive=(v,f)=>Number.isFinite(v)&&v>0?v:f;
+ return {
+  commission:positive(c.StockMarketCommission,100000),
+  tickMs:positive(c.msPerStockUpdate,6000),
+  minTickMs:positive(c.msPerStockUpdateMin,4000),
+  cycleLength:positive(c.TicksPerCycle,75)
+ };
+}
+
+/** Exponentially decayed up-count over newest-first price history. */
+export function stockDecayedForecast(history,halfLife=10) {
+ if(!Array.isArray(history)||history.length<2)return .5;
+ const rate=Number.isFinite(halfLife)&&halfLife>0?Math.pow(.5,1/halfLife):.5;
+ let weight=1,up=0,down=0;
+ for(let i=1;i<history.length;i++){
+  const newer=history[i-1],older=history[i];
+  if(!Number.isFinite(newer)||!Number.isFinite(older)||newer<=0||older<=0)continue;
+  if(newer>older)up+=weight;else if(newer<older)down+=weight;
+  weight*=rate;
+ }
+ const total=up+down;
+ return total>0?up/total:.5;
+}
+
+/** Effective sample size for a decayed count with the given half-life. */
+export function stockEffectiveSamples(halfLife=10) {
+ if(!Number.isFinite(halfLife)||halfLife<=0)return 1;
+ const rate=Math.pow(.5,1/halfLife);
+ return (1+rate)/(1-rate);
+}
+
+/** Fast decayed estimate with a single calibrated Wilson uncertainty. */
+export function stockEstimateForecast(history,{halfLife=10,fastHalfLife=3}={}) {
+ const prob=stockDecayedForecast(history,halfLife);
+ const nearTermForecast=stockDecayedForecast(history,fastHalfLife);
+ const samples=stockEffectiveSamples(halfLife);
+ const probStdDev=stockForecastUncertainty(prob,samples);
+ const conservativeEdge=Math.max(0,Math.abs(prob-.5)-probStdDev);
+ return {prob,nearTermForecast,longTermForecast:prob,samples,probStdDev,conservativeEdge};
+}
+
+/** Conservative per-tick return using one uncertainty subtraction. */
+export function stockConservativeEdge(prob,uncertainty,vol) {
+ if(!Number.isFinite(prob)||!Number.isFinite(vol)||vol<0)return 0;
+ const u=Number.isFinite(uncertainty)&&uncertainty>=0?uncertainty:1;
+ return vol*Math.max(0,Math.abs(prob-.5)-u);
+}
+
+/** Expected net return over the intended hold after spread and round-trip commission. */
+export function stockExpectedNetReturn({prob,uncertainty=0,vol,horizon,spreadPct=0,commission=100000,notional=Infinity,commissionSides=2}={}) {
+ const edge=stockConservativeEdge(prob,uncertainty,vol);
+ const h=Math.max(0,Number.isFinite(horizon)?horizon:0);
+ const spread=Number.isFinite(spreadPct)?Math.min(.999999,Math.max(0,spreadPct)):1;
+ const long=!(prob<.5);
+ const directional=long?Math.pow(1+edge,h)*(1-spread)-1:1-Math.pow(Math.max(0,1-edge),h)/(1-spread);
+ const commissionCost=Number.isFinite(notional)&&notional>0?commissionSides*commission/notional:0;
+ return {edge,gross:directional,spread,commissionCost,net:directional-commissionCost};
+}
+
+/** Tracks ticks since the last detected cycle boundary and detects aggregate reversals. */
+export function stockCycleStep(state,observations,{cycleLength=75,threshold=.18,minReversals=3,detectionLag=0}={}) {
+ const previous=state&&Number.isFinite(state.ticksSinceBoundary)?state:{ticksSinceBoundary:0,boundaryDetected:false};
+ let reversals=0,total=0;
+ for(const o of observations||[]){
+  if(!o||!Number.isFinite(o.previousProb)||!Number.isFinite(o.fastProb))continue;
+  total++;
+  const prevSide=o.previousProb>.5?1:o.previousProb<.5?-1:0;
+  const fastSide=o.fastProb>.5?1:o.fastProb<.5?-1:0;
+  const strong=Math.abs(o.previousProb-.5)>=(Number.isFinite(o.minEdge)?o.minEdge:.03);
+  const crossed=Math.abs(o.fastProb-.5)>=(Number.isFinite(o.reversalMargin)?o.reversalMargin:.03);
+  if(strong&&crossed&&prevSide&&fastSide&&prevSide!==fastSide)reversals++;
+ }
+ const needed=Math.max(minReversals,Math.ceil(total*threshold));
+ const boundaryDetected=total>0&&reversals>=needed;
+ const lag=Math.max(0,Math.min(cycleLength-1,Math.floor(detectionLag)||0));
+ const ticksSinceBoundary=boundaryDetected?lag:((previous.ticksSinceBoundary||0)+1)%cycleLength;
+ return {ticksSinceBoundary,boundaryDetected,reversals,needed};
+}
+
+/** Expected ticks to the next cycle boundary. */
+export function stockTicksToNextFlip(cycleTick,cycleLength=75,detected=true) {
+ if(!Number.isFinite(cycleLength)||cycleLength<1)return 1;
+ if(!detected)return Math.max(1,Math.floor(cycleLength/2));
+ const phase=((Math.floor(Number.isFinite(cycleTick)?cycleTick:0)%cycleLength)+cycleLength)%cycleLength;
+ return Math.max(1,cycleLength-phase);
+}
+
+/** Hysteresis exit: hold on the same side and exit only on an estimated reversal. */
+export function stockEstimatedExitDecision(stock,{prob=stock.prob,hysteresis=.04}={}) {
+ if(!Number.isFinite(prob))return {sell:false,reason:'invalid-forecast',band:hysteresis};
+ const long=stock.sharesLong>0,short=stock.sharesShort>0;
+ const sell=long?prob<.5-hysteresis:short?prob>.5+hysteresis:false;
+ return {sell,reason:sell?'estimated-reversal':long||short?'forecast-supports-position':'no-position',side:long?'long':short?'short':'none',prob,band:hysteresis};
+}
+
+/** Rank positive-net-edge candidates by edge and allocate across all of them with dynamic per-name caps. */
+export function stockPlanEntries(candidates,{maxHoldings=0,holdings=0,cash=0,diversification=.34,commission=100000,margin=0,horizon=1,disableShorts=false}={}) {
+ const investable=Math.max(0,Math.min(cash,Math.max(0,maxHoldings-holdings)));
+ const items=[];
+ for(const raw of candidates||[]){
+  if(!raw||!Number.isFinite(raw.prob)||!Number.isFinite(raw.vol)||raw.vol<0)continue;
+  const side=raw.prob>.5?'long':'short';
+  if(side==='short'&&(disableShorts||raw.shortAllowed===false))continue;
+  if(side==='long'&&raw.longAllowed===false)continue;
+  const ask=raw.ask,bid=raw.bid;
+  if(!(ask>=bid&&bid>0))continue;
+  const spreadPct=(ask-bid)/ask;
+  const uncertainty=Number.isFinite(raw.uncertainty)?raw.uncertainty:Number.isFinite(raw.probStdDev)?raw.probStdDev:0;
+  const edge=stockConservativeEdge(raw.prob,uncertainty,raw.vol);
+  if(!(edge>0))continue;
+  const h=Math.max(0,Number.isFinite(raw.horizon)?raw.horizon:horizon);
+  if(h<=0)continue;
+  const gross=side==='long'?Math.pow(1+edge,h)*(1-spreadPct)-1:1-Math.pow(Math.max(0,1-edge),h)/(1-spreadPct);
+  if(!(gross>margin))continue;
+  const price=side==='long'?ask:bid;
+  const maxShares=Number.isFinite(raw.maxShares)?Math.max(0,raw.maxShares):0;
+  const ownedShares=Number.isFinite(raw.ownedShares)?Math.max(0,raw.ownedShares):0;
+  const capacityShares=Math.max(0,maxShares-ownedShares);
+  const positionValue=Number.isFinite(raw.positionValue)?Math.max(0,raw.positionValue):0;
+  const minNotional=2*commission/Math.max(1e-9,gross-margin);
+  items.push({raw,sym:raw.sym,side,edge,gross,spreadPct,price,uncertainty,capacityShares,positionValue,horizon:h,minNotional});
+ }
+ items.sort((a,b)=>(b.gross-a.gross)||(b.edge-a.edge)||String(a.sym).localeCompare(String(b.sym)));
+ if(!items.length||investable<=commission)return {candidates:items,plans:[],investable,cash:investable};
+ const maxFraction=Math.min(1,Math.max(diversification,1/items.length));
+ const rooms=new Map(items.map((it,i)=>[i,Math.max(0,Math.min(maxHoldings*maxFraction-it.positionValue,it.capacityShares*it.price))]));
+ const waterfill=pending=>{
+  const budgets=new Map(pending.map(i=>[i,0]));
+  let active=pending.filter(i=>rooms.get(i)-budgets.get(i)>commission);
+  let remaining=investable,guard=0;
+  while(remaining>commission&&active.length&&guard++<20){
+   const totalWeight=active.reduce((s,i)=>s+items[i].edge,0)||active.length;
+   let consumed=0;
+   for(const i of active){
+    const it=items[i];
+    const share=remaining*(it.edge/totalWeight);
+    const allocated=budgets.get(i);
+    const room=Math.max(0,rooms.get(i)-allocated);
+    const add=Math.min(share,room);
+    budgets.set(i,allocated+add);consumed+=add;
+    if(add>0&&remaining-consumed<=1e-6)break;
+   }
+   if(consumed<=1e-9)break;
+   remaining-=consumed;
+   active=active.filter(i=>rooms.get(i)-budgets.get(i)>commission);
+  }
+  return budgets;
+ };
+ let pending=items.map((_,i)=>i).filter(i=>items[i].capacityShares>0&&rooms.get(i)>=items[i].minNotional+commission);
+ let plans=[];
+ let guard=0;
+ while(pending.length&&guard++<Math.max(1,items.length)){
+  const budgets=waterfill(pending),nextPending=[],roundPlans=[];
+  for(const i of pending){
+   const it=items[i],budget=budgets.get(i);
+   const shares=Math.min(it.capacityShares,Math.floor((budget-commission)/it.price));
+   if(!Number.isSafeInteger(shares)||shares<=0){nextPending.push(i);continue;}
+   const notional=shares*it.price;
+   const net=stockExpectedNetReturn({prob:it.raw.prob,uncertainty:it.uncertainty,vol:it.raw.vol,horizon:it.horizon,spreadPct:it.spreadPct,commission,notional}).net;
+   if(notional<it.minNotional||!(net>margin)){nextPending.push(i);continue;}
+   roundPlans.push({...it,sym:it.raw.sym,shares,notional,budget:notional,spend:notional+commission,net});
+  }
+  if(!nextPending.length){plans=roundPlans;break;}
+  // Drop the lowest-ranked candidate that failed and redistribute its cash to stronger names.
+  const worst=nextPending[nextPending.length-1];
+  pending=pending.filter(i=>i!==worst);
+ }
+ const spy=plans.reduce((s,p)=>s+p.spend,0);
+ return {candidates:items,plans,investable,cash:Math.max(0,investable-spy)};
+}
+
 export function stockExitDecision(stock,previous,{estimated,tick,threshold=0,margin=.1,commission=100000}={}) {
  const signature=JSON.stringify([stock.sharesLong,stock.boughtPrice,stock.sharesShort,stock.boughtPriceShort]);
  const reverse=stock.sharesLong>0?stock.prob<.5:stock.sharesShort>0&&stock.prob>.5;

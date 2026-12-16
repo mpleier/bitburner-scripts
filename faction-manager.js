@@ -26,6 +26,8 @@ const easyAccessFactions = [
 ];
 const default_priority_augs = ["The Red Pill", "The Blade's Simulacrum", "Neuroreceptor Management Implant"]; // By default, take these augs when they are accessible
 const default_desired_augs = ["CashRoot Starter Kit"] // By default, mark these augs as "desired" regardless of their stats
+const GANG_INSTALL_ASCENSION_PENALTY = 0.95; // GangMember.getPostInstallPoints multiplies ascension points; ascension mult scales by sqrt(penalty)
+const GANG_INSTALL_INCOME_LOSS = 1 - Math.sqrt(GANG_INSTALL_ASCENSION_PENALTY);
 // If not in a gang, and we are nearing unlocking gangs (54K Karma) we will attempt to join any/all of these factions
 const potentialGangFactions = ["Slum Snakes", "Tetrads", "The Black Hand", "The Syndicate", "The Dark Army", "Speakers for the Dead"];
 const default_hidden_stats = ['bladeburner', 'hacknet']; // Hide from the summary table by default because they clearly all come from one faction.
@@ -257,7 +259,7 @@ export async function main(ns) {
         const futureDonationPlan=preserveOptionalNeuroFlux?purchaseFactionDonations:preNeuroFluxPlan.donations;
         const futureReadyAugs=augsAwaitingInstall.concat(futurePurchaseAugs.map(a=>a.name));
         const plannedDonations=Object.values(futureDonationPlan).reduce((t,r)=>t+r,0);
-        let resetEconomics={known:false,replacementCost:null,gangLossPerSecond:Math.max(0,gangInfo?.moneyGainRate||0)*5*.05};
+        let resetEconomics={known:false,replacementCost:null,gangLossPerSecond:Math.max(0,gangInfo?.moneyGainRate||0)*5*GANG_INSTALL_INCOME_LOSS};
         if(bitNode===9&&resetInfo.lastAugReset===resetInfo.lastNodeReset)try{
             resetEconomics=await getNsDataThroughFile(ns,`(() => {
                 const p=ns.getPlayer(),f=ns.formulas.hacknetServers;
@@ -273,7 +275,7 @@ export async function main(ns) {
                 if(!Number.isFinite(replacementCost)||replacementCost<0)throw new Error('Invalid rebuild cost');
                 return {known:true,replacementCost};
             })()`,'/Temp/augmentation-reset-economics.txt',[],false,1,0,true);
-            resetEconomics.gangLossPerSecond=Math.max(0,gangInfo?.moneyGainRate||0)*5*.05;
+            resetEconomics.gangLossPerSecond=Math.max(0,gangInfo?.moneyGainRate||0)*5*GANG_INSTALL_INCOME_LOSS;
         }catch{}
         else resetEconomics.known=true,resetEconomics.replacementCost=0;
         if(gangFaction){

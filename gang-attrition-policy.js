@@ -47,6 +47,7 @@ export function simulateGangAttrition({w,cumulative,members,participants=null,po
  const exposed=participants===null?members:members.filter(m=>participants.includes(m.name));
  const rivals=w.rivals.map(r=>({...r,power:r.power,rate:Math.max(.85/20,r.highRate*1.25)*rivalGrowthScale}));
  let power=w.power,territory=w.territory,minTerritory=territory,minPower=power,probability=0,at=0,fixed=w.power,ticks=0,deaths=0,ready=null,readyStart=null,readyGameSeconds=0;
+ const memberDeaths=Object.fromEntries(exposed.map(m=>[m.name,0]));
  const game=t=>t+Math.min(bonusSeconds,24*t),factor=w.threshold/(1-w.threshold);
  for(const point of cumulative){
   if(![point.at,point.power].every(Number.isFinite)||point.at<=at||point.power<fixed)return null;
@@ -76,7 +77,7 @@ export function simulateGangAttrition({w,cumulative,members,participants=null,po
      const lose=Math.min(territory,.0001*Math.max(1,1+Math.log(r.power/power)/Math.log(50)))*(1-p)*e;
      ownChange+=win-lose;changes.set(r,changes.get(r)-win+lose);losses.set(r,losses.get(r)+p*e);ownLosses+=(1-p)*e;
      // Expose the eligible warfare crew at every forecast clash, including the full tail.
-     deaths+=exposed.reduce((sum,m)=>sum+.35*(p*.005+(1-p)*.01)/Math.pow(m.def,.6),0)*e;
+     for(const m of exposed){const death=.35*(p*.005+(1-p)*.01)/Math.pow(m.def,.6)*e;memberDeaths[m.name]+=death;deaths+=death;}
     }
     power*=Math.pow(1/1.008,ownLosses);territory=Math.max(0,territory+ownChange);
     for(const r of active){r.power*=Math.pow(1/1.01,losses.get(r));r.territory=Math.max(0,r.territory+changes.get(r));}
@@ -87,7 +88,7 @@ export function simulateGangAttrition({w,cumulative,members,participants=null,po
   }
   at=point.at;fixed=point.power;
  }
- return {power,territory,minTerritory,minPower,deaths,participantCount:exposed.length,readySeconds:ready,ticks,clashChance:probability,rivals:rivals.map(r=>({name:r.name,power:r.power,territory:r.territory}))};
+ return {power,territory,minTerritory,minPower,deaths,memberDeaths,participantCount:exposed.length,readySeconds:ready,ticks,clashChance:probability,rivals:rivals.map(r=>({name:r.name,power:r.power,territory:r.territory}))};
 }
 export function planGangAttrition(input){
  const no=reason=>({engage:false,reason});const {w,cumulative,members}=input||{};
@@ -101,10 +102,20 @@ export function planGangAttrition(input){
  const scenarios=[.5,1,2].map(rivalGrowthScale=>{
   const wait=simulateGangAttrition({...input,rivalGrowthScale,attrition:false}),fight=simulateGangAttrition({...input,rivalGrowthScale,attrition:true});
   if(!wait||!fight)return {rivalGrowthScale,engage:false,reason:'Forecast incomplete'};
-  const extraDeaths=Math.max(0,fight.deaths-wait.deaths),casualtyCost=extraDeaths*21600;
+  const extraDeaths=Math.max(0,fight.deaths-wait.deaths);
+  const totalRespect=[input?.respect,input?.gangRespect,input?.gang?.respect,w?.respect].find(Number.isFinite)??0;
+  const respectRate=[input?.respectRate,input?.respectGainRate,input?.respectRatePerSecond,w?.respectRate,w?.respectGainRate].find(Number.isFinite);
+  const defaultRebuild=[input?.rebuildSeconds,input?.memberRebuildSeconds].find(Number.isFinite);
+  const rebuildFor=m=>{const per=[m?.rebuildSeconds,m?.rebuildTimeSeconds,input?.rebuildSecondsByMember?.[m?.name],input?.memberRebuildSecondsByMember?.[m?.name]].find(Number.isFinite);return per!==undefined?Math.max(0,per):defaultRebuild!==undefined?Math.max(0,defaultRebuild):0;};
+  const respectSeconds=lost=>{if(!(lost>0))return 0;if(respectRate===undefined)return 0;return respectRate>0?lost/respectRate:Infinity;};
+  let casualtyCost=0;
+  if(fight.memberDeaths&&wait.memberDeaths&&Array.isArray(members)){
+   const seen=new Set();
+   for(const m of members){if(!m||seen.has(m.name))continue;seen.add(m.name);const extra=Math.max(0,(fight.memberDeaths[m.name]||0)-(wait.memberDeaths[m.name]||0));if(extra<=0)continue;const lost=0.05*Math.max(0,totalRespect)+Math.max(0,Number(m.earnedRespect)||0);casualtyCost+=extra*(respectSeconds(lost)+rebuildFor(m));}
+  }else if(extraDeaths>0)casualtyCost=extraDeaths*(respectSeconds(0.05*Math.max(0,totalRespect))+(defaultRebuild!==undefined?Math.max(0,defaultRebuild):0));
   const before=wait.readySeconds??cumulative.at(-1).at,after=fight.readySeconds;
   const saved=after===null?0:before-after,required=Math.max(60,before*.2)+casualtyCost;
-  const engage=after!==null&&saved>=required&&fight.deaths<=.02&&extraDeaths<=.005&&fight.minTerritory>=w.territory-.001&&fight.territory>wait.territory&&fight.minPower>=w.power*.9&&fight.power>=wait.power*.85;
+  const engage=Number.isFinite(casualtyCost)&&after!==null&&saved>=required&&fight.deaths<=.02&&extraDeaths<=.005&&fight.minTerritory>=w.territory-.001&&fight.territory>wait.territory&&fight.minPower>=w.power*.9&&fight.power>=wait.power*.85;
   return {rivalGrowthScale,engage,wait,fight,extraDeaths,casualtyCostSeconds:casualtyCost,savedSeconds:saved};
  });
  const base=scenarios[1],engage=scenarios.every(s=>s.engage);

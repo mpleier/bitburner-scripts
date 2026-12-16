@@ -103,12 +103,12 @@ export function gangWarfareDuty(timing){
   occupiedMs,periodMs,model:'Batch-adjusted controller timing'};
 }
 
-/** Productive fractions retain training and pulse duty. */
+/** Productive fractions retain training and the live defense protection. */
 export function gangWarfareWorkFractions(members,warfare,locked=[]){
- const rows=Object.entries(members),lock=new Set(locked);
+ const rows=Object.entries(members),maxDefense=Math.max(0,...rows.map(([,m])=>m.def)),lock=new Set(locked);
  const duty=warfare?.active?warfare.duty:null;
- return Object.fromEntries(rows.map(([name])=>{
-  const eligible=duty&&!lock.has(name);
+ return Object.fromEntries(rows.map(([name,m])=>{
+  const eligible=duty&&!lock.has(name)&&gangWarfareMemberEligible(m,maxDefense,warfare.clashChance);
   return [name,{normal:eligible?1-duty.normalFraction:1,bonus:eligible?1-duty.bonusFraction:1}];
  }));
 }
@@ -944,6 +944,7 @@ export function forecastGangCrewTraining({members,gang,training,tasks,assignment
     const rows=secondTraining?[]:schedules[n]||[];if(!rows.some(r=>r.until===(phase+1)*source.window/3))rows.push({until:(phase+1)*source.window/3,task:phaseTasks[key]});if(!secondTraining)schedules[n]=rows;
     return phaseTasks[key];
    };
+   const maxDefense=Math.max(...crewNames.map(n=>crew[n].def));
    const pulse=selectGangTraineePulses(Object.fromEntries(locks.map(n=>{
     const taskName=fixedTasks[n]||trainingFor(n);
     return [n,warfare?.traineePulses===true&&!fixedTasks[n]&&!ascensions?.[n]&&!(at<(recoveryUntil[n]||0))&&!(preWanted&&n===wantedPrepMember&&at<wait)&&
@@ -951,7 +952,7 @@ export function forecastGangCrewTraining({members,gang,training,tasks,assignment
    })),crew,warfare);
    const powerLocks=locks.filter(n=>!pulse[n]);
    const fractions=Object.fromEntries(crewNames.map(n=>{
-    const eligible=!!duty&&!powerLocks.includes(n);
+    const eligible=!!duty&&!powerLocks.includes(n)&&gangWarfareMemberEligible(crew[n],maxDefense,warfare.clashChance);
     return [n,eligible?[1-duty.normalFraction,1-duty.bonusFraction]:[1,1]];
    }));
    const fractionFor=(n,bonus)=>fractions[n][bonus?1:0];

@@ -40,22 +40,22 @@ test('rival growth uses the game expected value with the real faction multiplier
  assert.ok(powerFor('Tetrads')>powerFor('Slum Snakes'));
 });
 
-test('power projection and warfare assignments count all warriors while defense still gates death exposure',async()=>{
+test('power projection counts every assigned warrior while defense gates pulse duty and assignment',async()=>{
  const stats=(name,value)=>({name,...Object.fromEntries(keys.map(k=>[k,value]))});
  const crew={A:stats('A',50),B:stats('B',1000)};
  close(gangWarfarePowerPerTick(crew,.5,1),.015*.5*((6*50+6*1000)/95));
  const fractions=gangWarfareWorkFractions(crew,{active:true,clashChance:1,duty:{normalFraction:.1,bonusFraction:.25}});
- assert.deepEqual(fractions.A,{normal:.9,bonus:.75});assert.deepEqual(fractions.B,{normal:.9,bonus:.75});
+ assert.deepEqual(fractions.A,{normal:1,bonus:1});assert.deepEqual(fractions.B,{normal:.9,bonus:.75});
  assert.equal(gangWarfareMemberEligible({def:50},1000,1),false);assert.equal(gangWarfareMemberEligible({def:200},1000,1),true);
  const members=Object.fromEntries(['A','B'].map(name=>{const m={name,task:'Work'};for(const k of keys)Object.assign(m,{[k+'_exp']:k==='def'&&name==='A'?0:1e6,[k+'_mult']:1,[k+'_asc_mult']:1});return [name,projectGangMember(m,null,0)];}));
  const training={name:'Train Combat',difficulty:100,strWeight:100,baseWanted:0},work={name:'Work',difficulty:0,strWeight:100,baseWanted:0},war={name:'Territory Warfare',difficulty:5,strWeight:20,defWeight:20,dexWeight:20,agiWeight:20,hackWeight:15,chaWeight:5,baseWanted:0};
  const forecast=forecastGangCrewTraining({members,gang:{respect:1000,wantedLevel:1,respectGainRate:0},training,tasks:{Work:work,'Train Combat':training,'Territory Warfare':war},warfare:{active:true,power:1e6,rivalPower:1,threshold:.75,territory:.5,clashChance:1,duty:gangWarfareDuty({detected:true,paddingMs:200,intervalMs:200,restoreMs:0})},horizonSeconds:100,maxSimulations:0,evaluate:(m,g,t)=>({task:t,value:t==='Work'?100:0,money:t==='Work'?100:0,respect:t==='Work'?10:0,wanted:0})});
- close(forecast.diagnostics.baselineWarfareMemberGameSeconds,20);
+ close(forecast.diagnostics.baselineWarfareMemberGameSeconds,10);
  const source=readFileSync(new URL('../gangs.js',import.meta.url),'utf8').replace(/\r/g,''),start=source.indexOf('async function updateMemberActivities('),end=source.indexOf('\n/** @param {NS} ns',start);
  let orders=[];const getNsDataThroughFile=async(ns,code,path,args)=>{orders=JSON.parse(args[0]);return {deferred:false,failed:[],assigned:orders.length};};
  const build=Function('gangWarfareMemberEligible','getNsDataThroughFile',`let pendingPowerPulse=null;const assignedTasks={Low:'Work',High:'Work'},memberNeedsTraining=()=>false,memberProtectedTask=()=>null,applyGangWorkOrders=()=>{},gangMutationAllowed=()=>true,log=()=>{};${source.slice(start,end)};return updateMemberActivities;`);
  await build(gangWarfareMemberEligible,getNsDataThroughFile)({}, {Low:{name:'Low',def:50,task:'Work'},High:{name:'High',def:200,task:'Work'}},'Territory Warfare',{territoryWarfareEngaged:true,territoryClashChance:1});
- assert.deepEqual(orders.map(o=>o.name),['Low','High']);
+ assert.deepEqual(orders.map(o=>o.name),['High']);
 });
 
 test('gang skill projections use the native 534.6 experience offset',()=>{

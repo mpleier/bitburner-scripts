@@ -65,10 +65,10 @@ test('recovery training is not interrupted or charged for warfare time',()=>{
  close(r.diagnostics.baselineExperience.str,5/1500*100*Math.pow(100,.9)*100);
  close(r.forecasts.A.baseline,0);
 });
-test('all unlocked members share warfare pulse duty regardless of defense',()=>{
+test('defense protection leaves vulnerable members producing during warfare pulses',()=>{
  const input=fixture();input.warfare.clashChance=1;input.members.A.def_exp=0;input.members.A=projectGangMember(input.members.A,null,0);
  const r=forecastGangCrewTraining(input);
- close(r.forecasts.A.baseline,18000);close(r.diagnostics.baselineWarfareMemberGameSeconds,20);
+ close(r.forecasts.A.baseline,19000);close(r.diagnostics.baselineWarfareMemberGameSeconds,10);
 });
 test('wanted-reduction headcount follows the displaced work fraction',()=>{
  const input=fixture();input.members={A:input.members.A};input.gang={respect:1e5,wantedLevel:100,respectGainRate:0};input.tasks.Work.baseWanted=-1;

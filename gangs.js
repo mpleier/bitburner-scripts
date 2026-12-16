@@ -531,6 +531,7 @@ async function onTerritoryTick(ns, myGangInfo, tick={observed:false,at:Date.now(
 async function updateMemberActivities(ns, dictMemberInfo = null, forceTask = null, myGangInfo = null) {
     const dictMembers = dictMemberInfo || (await getGangInfoDict(ns, myGangMembers, 'getMemberInformation'));
     const workOrders = [],expectedMembers=[];
+    const maxMemberDefense = Math.max(...Object.values(dictMembers).map(m => m.def));
     let attritionParticipants=null;
     if(forceTask==='Territory Warfare'&&!myGangInfo?.territoryWarfareEngaged&&myGangInfo?.territoryClashChance>0)try{
         const lease=JSON.parse(ns.read('tasks/gang-attrition.json'));
@@ -539,6 +540,8 @@ async function updateMemberActivities(ns, dictMemberInfo = null, forceTask = nul
 
     for (const member of Object.values(dictMembers)) { // Set the desired activity of each member
         let task = forceTask ? forceTask : assignedTasks[member.name];
+        if (forceTask == "Territory Warfare" && !gangWarfareMemberEligible(member,maxMemberDefense,myGangInfo.territoryWarfareEngaged?1:myGangInfo.territoryClashChance))
+            task = assignedTasks[member.name]; // Hack: Spare low-defense members from engaging in in warfare since they have a higher chance of dying
         if(forceTask==='Territory Warfare'&&attritionParticipants&&!attritionParticipants.has(member.name))task=assignedTasks[member.name];
         const protectedTask=memberProtectedTask(member.name);if(protectedTask&&!(forceTask==='Territory Warfare'&&myGangInfo?.pulseTraining?.[member.name]===true))task=protectedTask;
         task ||= 'Train '+(isHackGang?'Hacking':'Combat');

@@ -41,9 +41,11 @@ test('stock manipulation server map matches game server hostnames and stock symb
     aerocorp: 'AERO', 'global-pharm': 'GPH', omnia: 'OMN', defcomm: 'DCOMM', solaris: 'SLRS', icarus: 'ICRS',
     'univ-energy': 'UNV', 'nova-med': 'NVMD', 'titan-labs': 'TITN', microdyne: 'MDYN', stormtech: 'STM',
     helios: 'HLS', vitalife: 'VITA', fulcrumtech: 'FLCM', '4sigma': 'FSIG', 'kuai-gong': 'KGI', omnitek: 'OMTK',
-    blade: 'BLD', clarkinc: 'CLRK', ecorp: 'ECP', megacorp: 'MGCP', fulcrumassets: 'FLCM',
+    blade: 'BLD', clarkinc: 'CLRK', ecorp: 'ECP', megacorp: 'MGCP',
   });
+  assert.equal(map.fulcrumassets, undefined);
   assert.equal(map.comptek, undefined);
   assert.equal(map.computek, 'CTK');
   assert.equal(map.joesguns, 'JGN');
+  assert.equal(map['watchdog-security'], undefined);
 });

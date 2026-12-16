@@ -2277,16 +2277,20 @@ export async function main(ns) {
 
             let growThreadsNeeded, weakenThreadsNeeded; // Used in advanced mode
             if (advancedMode) { // Need to keep server money above zero, and security at minimum to farm xp from hack();
-                const effectiveHackThreads = Math.ceil(1 / server.percentageStolenPerHackThread()); // Only this many hack threads "count" for stealing/hardening. The rest get a 'free ride'
-                if (!loopRunning && threads <= effectiveHackThreads) {
-                    // We don't have enough ram for advanced XP grind (no hack threads would get a 'free ride'). Revert to simple weak/grow farming mode.
-                    // Make the fallback visible with the arithmetic: this costs ~3.2x XP per thread versus hack().
-                    if(!xpBasicModeLogged.has(server.name)){xpBasicModeLogged.add(server.name);log(ns,`INFO: Basic XP farm on ${server.name}: ${threads} threads cannot exceed the ${effectiveHackThreads} threads needed to steal its money, so hack() would drain it to zero and pay 25% XP. Farming grow()/weaken() instead (1 exp per 3.2/4.0 op-times); more farm RAM re-enables hack-based XP.`);}
+                const percentPerThread = server.percentageStolenPerHackThread();
+                // Fallback is only when hack cannot earn full XP (percent 0) or no hack thread fits alongside recovery.
+                if (!loopRunning && !(percentPerThread > 0)) {
+                    if(!xpBasicModeLogged.has(server.name)){xpBasicModeLogged.add(server.name);log(ns,`INFO: Basic XP farm on ${server.name}: hack() cannot steal money here (percent per thread ${percentPerThread}), so it would pay 25% XP; farming grow()/weaken() instead.`);}
                     farmXpReentryLock[server.name] = false;
                     return await scheduleHackExpCycle(ns, server, percentOfFreeRamToConsume, verbose, false, allocatedServer, singleServer);
                 }
+                const effectiveHackThreads = Math.ceil(1 / percentPerThread); // Only this many hack threads "count" for stealing/hardening. The rest get a 'free ride'
+                // Game XP is the same per thread for hack/grow/weaken (calculateHackingExpGain), with times T, 3.2T, 4T
+                // and worker RAM 1.85/1.9/1.9 GB: XP/GB-s is X/(1.85T) vs X/(6.08T) vs X/(7.6T). Hack is ~3.29x grow
+                // per GB-s, so do not fall back just because hack threads do not exceed effectiveHackThreads; fall back only if
+                // recovery threads leave fewer than one hack thread.
                 growThreadsNeeded = Math.ceil(effectiveHackThreads * recoveryThreadPadding); // To hack for money, server must have at least 1$ per thread that "counts" for the steal (threads required to steal 100%)
-                const securityHardeningToCombat = Math.max(effectiveHackThreads * hackThreadHardening + growThreadsNeeded * growthThreadHardening, // Security that will be incurred hack() + grow() threads
+                const securityHardeningToCombat = Math.max(Math.min(threads, effectiveHackThreads) * hackThreadHardening + growThreadsNeeded * growthThreadHardening, // Security that will be incurred hack() + grow() threads
                     server.getSecurity() - server.getMinSecurity()); // If the current security level is higher than this, add enough weaken threads to correct it
                 weakenThreadsNeeded = Math.ceil(securityHardeningToCombat / actualWeakenPotency() * recoveryThreadPadding);
                 const priorThreads = threads;
@@ -2301,8 +2305,8 @@ export async function main(ns) {
                     if (missingThreads > 0) // Note, we have to free up a slightly different number of hack threads, because the RAM cost is different
                         threads = Math.max(0, threads - Math.ceil(missingThreads * recoveryTool.cost / expTool.cost));
                 }
-                // If after making room for recovery threads, we would be scheduling fewer hack threads than effective threads, there's no point in farming in this mode
-                if (threads <= effectiveHackThreads) {
+                // If after making room for recovery threads no hack thread fits, use basic grow/weaken farming instead.
+                if (threads < 1) {
                     // Announce this once per target: the shortfall is a property of the server and the RAM it was
                     // allocated, so repeating it every cycle only buries other messages.
                     const advancedKey = server.name + ':advanced';
@@ -2310,7 +2314,7 @@ export async function main(ns) {
                         xpBasicModeLogged.add(advancedKey);
                         log(ns, `INFO: Cannot farm XP from ${server.name} on ${getStrAllocatedServer()} in advanced mode: Hack threads=${threads} after releasing ` +
                             `${priorThreads - threads} for ${growThreadsNeeded} grow threads and ${weakenThreadsNeeded} weaken threads required to counter ` +
-                            `${effectiveHackThreads} effective hack threads. Reverting to basic XP farming mode.`);
+                            `${Math.min(priorThreads, effectiveHackThreads)} effective hack threads. Reverting to basic XP farming mode.`);
                     }
                     farmXpReentryLock[server.name] = false;
                     return await scheduleHackExpCycle(ns, server, percentOfFreeRamToConsume, verbose, false, allocatedServer, singleServer);
@@ -2400,7 +2404,7 @@ export async function main(ns) {
     const serverStockSymbols = Object.fromEntries([
         ["foodnstuff", "FNS"], ["sigma-cosmetics", "SGC"], ["omega-net", "OMGA"], ["computek", "CTK"], ["netlink", "NTLK"], ["syscore", "SYSC"], ["catalyst", "CTYS"], ["lexo-corp", "LXO"], ["alpha-ent", "APHE"], ["rho-construction", "RHOC"], ["joesguns", "JGN"],
         ["aerocorp", "AERO"], ["global-pharm", "GPH"], ["omnia", "OMN"], ["defcomm", "DCOMM"], ["solaris", "SLRS"], ["icarus", "ICRS"], ["univ-energy", "UNV"], ["nova-med", "NVMD"], ["titan-labs", "TITN"], ["microdyne", "MDYN"], ["stormtech", "STM"],
-        ["helios", "HLS"], ["vitalife", "VITA"], ["fulcrumtech", "FLCM"], ["4sigma", "FSIG"], ["kuai-gong", "KGI"], ["omnitek", "OMTK"], ["blade", "BLD"], ["clarkinc", "CLRK"], ["ecorp", "ECP"], ["megacorp", "MGCP"], ["fulcrumassets", "FLCM"]
+        ["helios", "HLS"], ["vitalife", "VITA"], ["fulcrumtech", "FLCM"], ["4sigma", "FSIG"], ["kuai-gong", "KGI"], ["omnitek", "OMTK"], ["blade", "BLD"], ["clarkinc", "CLRK"], ["ecorp", "ECP"], ["megacorp", "MGCP"]
     ]);
     let serversWithOwnedStock = []; // Dict of server names, with a value of "true" if we should turn on stock-manipulation when growing this server
     let shouldManipulateGrow = []; // Dict of server names, with a value of "true" if we should turn on stock-manipulation when growing this server

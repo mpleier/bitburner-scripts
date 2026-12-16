@@ -14,10 +14,11 @@ test('the advanced-mode farm shortfall is announced once per target, not every c
 });
 
 test('both advanced-mode admission checks still revert to basic farming', () => {
-  const preCheck = daemon.indexOf('if (!loopRunning && threads <= effectiveHackThreads)');
-  const postCheck = daemon.indexOf('if (threads <= effectiveHackThreads) {');
-  assert.ok(preCheck > 0, 'pre-allocation admission check must exist');
-  assert.ok(postCheck > preCheck, 'post-reduction check must run after the admission check');
+  const preCheck = daemon.indexOf('if (!loopRunning && !(percentPerThread > 0))');
+  const postCheck = daemon.indexOf('if (threads < 1) {');
+  assert.ok(preCheck > 0, 'zero-steal admission check must exist');
+  assert.ok(postCheck > preCheck, 'no-hack-thread recovery check must run after reducing hack threads');
   const reverts = (daemon.match(/scheduleHackExpCycle\(ns, server, percentOfFreeRamToConsume, verbose, false, allocatedServer, singleServer\)/g) || []).length;
   assert.ok(reverts >= 2, 'both checks must fall back to basic mode');
+  assert.doesNotMatch(daemon, /threads <= effectiveHackThreads/, 'hack mode must not fall back while hack threads fit');
 });

@@ -1,4 +1,5 @@
 import {combatXpValue} from './combat-growth-policy.js';
+import {sleeveShockRecoveryWorthwhile} from './sleeve-shock-recovery-policy.js';
 import { sleeveCrimeChance } from './sleeve-policy.js';
 
 /** Native failed crimes still award one quarter XP; shock and sync apply to transferred XP. */
@@ -357,4 +358,4 @@ export function allocateSleeveAugBudget(quotes,budget) {
  const selected=selectSleeveAugBundles(groups,budget);
  return {...selected,metric};
 }
-export {sleeveShockRecoveryWorthwhile} from './sleeve-shock-recovery-policy.js';
+export {sleeveShockRecoveryWorthwhile};

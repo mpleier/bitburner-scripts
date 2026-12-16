@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {auditImports,apiReferences,auditApis,auditDynamicRam,estimateRam} from '../scripts/audit-core.js';
+import {auditImports,apiReferences,auditApis,auditDynamicRam,auditModuleSyntax,estimateRam} from '../scripts/audit-core.js';
 import {schedulingMinima,checkNativeRamBudgets} from '../scripts/ram-budget-core.js';
 import {ramBudgetGroups} from '../scripts/ram-budget-groups.js';
 import {launchCooldown,recordLaunch,launchCooldownKey,singleInstanceScripts,benignExitNote,recordedArgs} from '../launch-cooldown-policy.js';
@@ -140,4 +140,18 @@ test('duplicate install entries are downloaded once',async()=>{
 test('import audit handles namespace reexports without inventing named exports',()=>{
  const files=new Map([['a.js',"export * as tools from './b.js';"],['b.js','export const helper=1;'],['main.js',"import {tools} from './a.js';"]]);assert.equal(auditImports(files).problems.length,0);
  files.set('main.js',"import {helper} from './a.js';");assert.equal(auditImports(files).problems.length,1);
+});
+
+test('module syntax audit flags game-unsupported named re-exports and local dynamic imports',()=>{
+ const files=new Map([
+  ['export.js',"export {x} from './target.js';"],
+  ['dynamic.js',"const m=await import('./target.js');"],
+  ['ok.js',"import {x, y} from './target.js'; export {x}; export * from './target.js'; export * as ns from './target.js';"],
+  ['target.js','export const x=1;export const y=2;'],
+  ['remote.js',"const m=await import('https://example.test/mod.js'); export {x} from 'https://example.test/mod.js';"],
+ ]);
+ const result=auditModuleSyntax(files);
+ assert.deepEqual(result.problems.map(p=>p.file).sort(),['dynamic.js','export.js']);
+ assert.ok(result.problems.every(p=>p.kind==='unsupported-module-syntax'&&p.detail));
+ assert.deepEqual(auditModuleSyntax(new Map([['ok.js',files.get('ok.js')],['target.js',files.get('target.js')]])).problems,[]);
 });

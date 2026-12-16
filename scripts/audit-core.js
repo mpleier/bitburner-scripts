@@ -118,3 +118,19 @@ export function auditDynamicRam(files,surface){
  }
  return {problems,coverage};
 }
+/** Game module rewriting handles ImportDeclaration, ExportNamedDeclaration source strings and ExportAllDeclaration (NetscriptJSEvaluator.ts). Named re-exports are pushed unresolved by RamCalculations.ts; dynamic import() is never rewritten. */
+export function auditModuleSyntax(files){
+ const problems=[],scheme=/^[a-zA-Z][\w+.-]*:/;
+ for(const [file,text]of files){
+  const source=parseScript(file,text);
+  const visit=node=>{
+   if(ts.isExportDeclaration(node)&&node.moduleSpecifier&&ts.isStringLiteralLike(node.moduleSpecifier)&&node.exportClause&&ts.isNamedExports(node.exportClause)&&!scheme.test(node.moduleSpecifier.text))
+    problems.push({file,kind:'unsupported-module-syntax',detail:"named re-export from '"+node.moduleSpecifier.text+"' is not resolved by the game dependency parser"});
+   if(ts.isCallExpression(node)&&node.expression.kind===ts.SyntaxKind.ImportKeyword&&node.arguments[0]&&ts.isStringLiteralLike(node.arguments[0])&&!scheme.test(node.arguments[0].text))
+    problems.push({file,kind:'unsupported-module-syntax',detail:"dynamic import('"+node.arguments[0].text+"') is not rewritten by the game compiler"});
+   ts.forEachChild(node,visit);
+  };
+  visit(source);
+ }
+ return {problems};
+}

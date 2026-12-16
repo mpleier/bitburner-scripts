@@ -1,4 +1,4 @@
-import {sleeveShockRecoveryWorthwhile} from './sleeve-development-policy.js';
+import {sleeveShockRecoveryWorthwhile} from './sleeve-shock-recovery-policy.js';
 export function sleeveCrimeChance(sleeve, stats, nodeMultiplier = 1) {
   if (!(stats?.difficulty > 0)) return 0;
   const skills = ['hacking','strength','defense','dexterity','agility','charisma'];

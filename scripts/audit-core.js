@@ -27,7 +27,24 @@ function resolveGameImport(file,spec){
  const path=posix.normalize(spec.startsWith('.')?posix.join(posix.dirname(file),spec):spec.replace(/^\//,''));
  return path==='..'||path.startsWith('../')||path.includes(':')?null:path;
 }
-export function auditImports(files){
+export function importCycles(modules){
+ const cycles=[],seen=new Set(),state=new Map(),stack=[];
+ const visit=file=>{
+  state.set(file,1);stack.push(file);
+  const m=modules.get(file);
+  for(const edge of m?[...m.imports,...m.reexports]:[]){
+   const target=resolveGameImport(file,edge.path);if(!target||!modules.has(target))continue;
+   const s=state.get(target)||0;
+   if(s===1){
+    const nodes=stack.slice(stack.indexOf(target)),start=[...nodes].sort()[0],at=nodes.indexOf(start),rotated=[...nodes.slice(at),...nodes.slice(0,at)],key=rotated.join('\0');
+    if(!seen.has(key)){seen.add(key);cycles.push([...rotated,rotated[0]]);}
+   }else if(!s)visit(target);
+  }
+  stack.pop();state.set(file,2);
+ };
+ for(const file of modules.keys())if(!state.get(file))visit(file);
+ return cycles.sort((a,b)=>a.join('\0').localeCompare(b.join('\0')));
+}export function auditImports(files){
  const modules=new Map([...files].map(([file,text])=>[file,moduleInfo(file,text)])),problems=[];
  const exported=(file,seen=new Set())=>{
   if(seen.has(file))return new Set();seen.add(file);const m=modules.get(file);if(!m)return new Set();const result=new Set(m.exports);
@@ -39,6 +56,7 @@ export function auditImports(files){
   if(!target||!modules.has(target)){problems.push({file,kind:'missing-module',detail:edge.path});continue;}
   const available=exported(target);for(const name of edge.names)if(!available.has(name))problems.push({file,kind:'missing-export',detail:target+' does not export '+name});
  }
+ for(const cycle of importCycles(modules))problems.push({file:cycle[0],kind:'import-cycle',detail:cycle.join(' -> ')});
  return {modules,problems};
 }
 /** Literal generated workers are parsed too. Indirect/computed calls remain explicitly unverified. */

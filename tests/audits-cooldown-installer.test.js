@@ -18,7 +18,13 @@ test('import audit catches missing files and missing named/default exports',()=>
 });
 test('import audit supports aliases, reexports, export-star, defaults and cycles',()=>{
  const files=new Map([['main.js',"import def,{publicName as local, other} from './a.js';"],['a.js',"export {x as publicName} from './b.js'; export * from './c.js'; export default 1;"],['b.js','export const x=1;'],['c.js',"export * from './a.js'; export function other(){}"]]);
- assert.deepEqual(auditImports(files).problems,[]);
+ const result=auditImports(files);assert.equal(result.problems.length,1);assert.equal(result.problems[0].kind,'import-cycle');assert.ok(result.problems[0].detail.includes('a.js')&&result.problems[0].detail.includes('c.js'));
+});
+test('import audit fails synthetic two-file cycles and passes acyclic graphs',()=>{
+ const cyclic=new Map([['a.js',"import {b} from './b.js'; export const a=1;"],['b.js',"import {a} from './a.js'; export const b=1;"]]);
+ const result=auditImports(cyclic);assert.equal(result.problems.length,1);assert.equal(result.problems[0].kind,'import-cycle');assert.ok(result.problems[0].detail.includes('a.js')&&result.problems[0].detail.includes('b.js'));
+ const acyclic=new Map([['a.js',"import {b} from './b.js'; export const a=b;"],['b.js','export const b=1;']]);
+ assert.deepEqual(auditImports(acyclic).problems,[]);
 });
 test('import audit rejects path escapes and node dependencies in game files',()=>{
  const result=auditImports(new Map([['main.js',"import '../../outside.js'; import 'node:fs';"]]));assert.equal(result.problems.length,2);

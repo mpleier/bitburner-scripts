@@ -1,5 +1,6 @@
 import {summarizeHgwBatches} from './hgw-batch-policy.js';
 import {combatAugmentationValue} from './combat-growth-policy.js';
+import {augmentationHackingTimeSaved} from './augmentation-hacking-policy.js';
 
 /** Lateness at launch, measured by the workers, is the only evidence a start lead time can remove. */
 function measuredStartLag(telemetry,now) {
@@ -160,7 +161,9 @@ export function augmentationSavingsTarget(snapshot,reset,money,route,now=Date.no
  const ranked=candidates.map(t=>{
   let logGain=0;for(const [key,weight]of Object.entries(channels)){const v=t.stats?.[key]??1;if(!Number.isFinite(v)||v<=0)return null;logGain+=weight*Math.log(v);}
   const local=route==='bladeburner'?combatAugmentationValue(t.stats,economics?.combat):null;
-  const gain=Math.max(0,Math.min(2,Math.expm1(Math.min(2,local??logGain))*.5));
+  const hackingSaved=route!=='bladeburner'?augmentationHackingTimeSaved(t.stats,snapshot.hackingRequirement||snapshot.hackingContext):null;
+  const hackingGain=hackingSaved&&hackingSaved.beforeMs>0?Math.min(1,Math.max(0,hackingSaved.timeSavedMs/hackingSaved.beforeMs)):0;
+  const gain=Math.max(0,Math.min(2,Math.expm1(Math.min(2,local??logGain))*.5),hackingGain);
   const waitMs=measured?Math.max(0,t.directCost-money)/economics.cashRate*1000:null;
   const delayMs=measured?waitMs+economics.recoveryMs+economics.rebuildMs:null;
   const milestone=milestones.includes(t.name);

@@ -25,6 +25,7 @@ import {registerAutomation,automationHeartbeat,maintenanceRequested,scriptSignat
 import {campaignReady,challengeProfile,achievementNode,achievementActionAllowed} from './achievement-policy.js';
 import {achievementWorkerSources} from './achievement-worker-sources.js';
 import { autopilotSourceFiles, installedAugmentationsFromReset, daemonArgumentsChanged, autopilotOptionsError, autopilotStockReserve, priorityAugmentationReady, freshFactionManagerOutput } from './autopilot-policy.js';
+import { stockInstallLossMs } from './stock-policy.js';
 import { spendingPlan,adaptiveBudgetSignals,claimSpending,bootstrapRamTarget } from './spending-policy.js';
 import { prepareResetBackup } from './reset-backup.js';
 import { maximumSleeves,sleeveCrimeChance } from './sleeve-policy.js';
@@ -677,7 +678,12 @@ export async function main(ns) {
             s.worth+=Math.max(0,stocksValue||0);
             try{const facman=getFactionManagerOutput(ns),planned=facman?.speedSnapshot?.ready;if(Array.isArray(planned))s.plannedAugmentations=planned.map(a=>({name:a.name,stats:a.stats||{}}));}catch{}
             if(s.bb)s.bb.disabled=options['disable-bladeburner']||isScriptPaused(ns,'bladeburner.js')||!achievementActionAllowed(ns,'bladeburner');
-            routeObservation=sampleRouteProgress(routeObservation,s);
+            if(!speedObservation)try{speedObservation=JSON.parse(ns.read('tasks/speed-observation.json'));}catch{}
+            const stabilizedCash=speedObservation&&speedObservation.augReset===s.augReset&&speedObservation.nodeReset===s.nodeReset&&
+                Number.isFinite(speedObservation.at)&&speedObservation.at<=s.at&&s.at-speedObservation.at<=5*60*1000&&
+                Number.isFinite(speedObservation.cashRate)&&speedObservation.cashRate>0?
+                {cashRate:speedObservation.cashRate,at:speedObservation.at,augReset:speedObservation.augReset,nodeReset:speedObservation.nodeReset}:{};
+            routeObservation=sampleRouteProgress(routeObservation,s,stabilizedCash);
             const routes={hacking:estimateDaemonRoute(s,routeObservation),bladeburner:estimateBladeburnerRoute(s.bb)};
             const old=routePlan?.selected;
             const availability=nodeRouteAvailability(resetInfo,unlockedSFs,options,{paused:isScriptPaused(ns,'bladeburner.js'),allowed:achievementActionAllowed(ns,'bladeburner')});
@@ -1901,7 +1907,10 @@ export async function main(ns) {
                 !!unlockedSFs[4]&&!isScriptPaused(ns,'crime.js')&&achievementActionAllowed(ns,'crime'),
             homeRam,casinoRam:ns.getScriptRam(getFilePath('casino.js'),'home'),status:casinoStatus,incomePerSecond:speedObservation?.cashRate||0});
         const augmentationRoute=augmentationRouteForecast(routePlan,resetInfo);
-        const speed=progressionSpeed({snapshot:facman.speedSnapshot,previous:speedObservation,casinoFunding,augReset:resetInfo.lastAugReset,elapsed:getTimeInAug(),node:resetInfo.currentNode,incomeRecovery,firstBn9:inFirstBn9Aug,hackingRecovery,combatRecovery,nodeReset:resetInfo.lastNodeReset,combatTarget:routePlan?.development?.nextBlackOp?.name??null,routeRemainingMs:augmentationRoute.remainingMs,routeLowerMs:augmentationRoute.lowerMs,combat:routePlan?.selected?routePlan.selected==='bladeburner':[6,7].includes(resetInfo.currentNode),baseDelay:options['install-countdown'],homeRam,hackingGoal:routeContinuousXp(options,routePlan)||(prioritizeHackForDaedalus&&routePlan?.selected!=='bladeburner')||prioritizeHackForWd});
+        let stockStatus=null;try{stockStatus=JSON.parse(ns.read('tasks/stock-status.json'));}catch{}
+        const stockLoss=stockInstallLossMs({stock:stockStatus,observation:speedObservation,reset:resetInfo,now:Date.now()});
+        const stockLossMs=stockLoss.stockLossMs;
+        const speed=progressionSpeed({snapshot:facman.speedSnapshot,previous:speedObservation,casinoFunding,augReset:resetInfo.lastAugReset,elapsed:getTimeInAug(),node:resetInfo.currentNode,incomeRecovery,firstBn9:inFirstBn9Aug,hackingRecovery,combatRecovery,nodeReset:resetInfo.lastNodeReset,combatTarget:routePlan?.development?.nextBlackOp?.name??null,routeRemainingMs:augmentationRoute.remainingMs,routeLowerMs:augmentationRoute.lowerMs,combat:routePlan?.selected?routePlan.selected==='bladeburner':[6,7].includes(resetInfo.currentNode),baseDelay:options['install-countdown'],homeRam,hackingGoal:routeContinuousXp(options,routePlan)||(prioritizeHackForDaedalus&&routePlan?.selected!=='bladeburner')||prioritizeHackForWd,stockLossMs,route:routePlan,installCost:(Number(facman.total_rep_cost)||0)+(Number(facman.total_aug_cost)||0),stockPositionsValue:stockLoss.positionsValue});
         speedObservation=speed.observation;
         if(speedObservation&&speedObservation.at!==previousSnapshotAt)await ns.write('tasks/speed-observation.json',JSON.stringify(speedObservation),'w');
         await ns.write('tasks/progression-speed.json',JSON.stringify({at:Date.now(),augReset:resetInfo.lastAugReset,...speed,observation:undefined}),'w');
@@ -2196,6 +2205,10 @@ export async function main(ns) {
         // Don't install if we're currently grafting an augmentation
         if (await checkIfGrafting(ns))
             return true;
+        if (speed?.installBlocked) {
+            setStatus(ns, `Not installing: ${speed.installGuard?.reason || 'the Daedalus/Red Pill route is too close for the reset to repay.'}`);
+            return true;
+        }
         // The gang-qualification hold is informational only: an install must never wait on a gang host
         // invitation, however long the qualifier keeps chasing it (it stalled installs for 27 h once).
         if ((unlockedSFs[6]||unlockedSFs[7]) && await getNsDataThroughFile(ns,
@@ -2223,6 +2236,10 @@ export async function main(ns) {
             }
         }
         if (resetInfo.currentNode == 8) { // Many special rules for this special Bitnode
+            if (speed?.installBlocked) {
+                setStatus(ns, `Not installing: ${speed.installGuard?.reason || 'the Daedalus/Red Pill route is too close for the reset to repay.'}`);
+                return true;
+            }
             const hackingInstallOverride=speed?.hackingInstallOverride===true&&speed?.hackingInstall?.override===true&&
                 Number.isFinite(speed?.hackingInstall?.timeSavedMs)&&Number.isFinite(speed?.hackingInstall?.installCostMs)&&
                 speed.hackingInstall.timeSavedMs>speed.hackingInstall.installCostMs;

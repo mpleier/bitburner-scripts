@@ -1,3 +1,7 @@
+/** Native stock constants used by install-loss estimates when the controller does not publish its own. */
+export const STOCK_PRE4S_MIN_TICK_HISTORY=21;
+export const STOCK_DEFAULT_TICK_MS=6000;
+export const STOCK_DEFAULT_COMMISSION=100000;
 export function stockReserve(override,text){return Math.max(0,Number(override===null||override===undefined||override==='__default__'?text:override)||0);}
 export function stockOptionsError(o){
  for(const key of ['fracB','fracH','diversification','buy-4s-budget'])if(!Number.isFinite(o[key])||o[key]<0||o[key]>1)return key+' must be between 0 and 1';
@@ -155,6 +159,62 @@ export function stockConstants(raw) {
   minTickMs:positive(c.msPerStockUpdateMin,4000),
   cycleLength:positive(c.TicksPerCycle,75)
  };
+}
+
+/** Dollar cost of liquidating open positions: commission, bid/ask spread and unrealized shortfall. */
+export function stockLiquidationLoss(stocks,{commission=STOCK_DEFAULT_COMMISSION}={}){
+ let commissionCost=0,spread=0,belowValue=0;
+ for(const stk of Array.isArray(stocks)?stocks:[]){
+  if(!stk)continue;
+  const long=Number.isFinite(stk.sharesLong)?Math.max(0,stk.sharesLong):0;
+  const short=Number.isFinite(stk.sharesShort)?Math.max(0,stk.sharesShort):0;
+  const ask=Number.isFinite(stk.ask_price)?stk.ask_price:null,bid=Number.isFinite(stk.bid_price)?stk.bid_price:null;
+  if(long>0){
+   commissionCost+=commission;
+   if(ask!==null&&bid!==null)spread+=Math.max(0,ask-bid)*long;
+   const basis=Number.isFinite(stk.boughtPrice)?long*stk.boughtPrice:0;
+   const value=bid!==null?long*bid:0;
+   belowValue+=Math.max(0,basis-value);
+  }
+  if(short>0){
+   commissionCost+=commission;
+   if(ask!==null&&bid!==null)spread+=Math.max(0,ask-bid)*short;
+   const basis=Number.isFinite(stk.boughtPriceShort)?short*stk.boughtPriceShort:0;
+   const value=ask!==null&&Number.isFinite(stk.boughtPriceShort)?short*(2*stk.boughtPriceShort-ask):0;
+   belowValue+=Math.max(0,basis-value);
+  }
+ }
+ const total=commissionCost+spread+belowValue;
+ return {commission:commissionCost,spread,belowValue,total};
+}
+
+/** Time to re-earn what an install costs in stock liquidation plus the pre-4S history rebuild. */
+export function stockInstallLossMs({stock,observation=null,reset=null,now=Date.now(),commission=STOCK_DEFAULT_COMMISSION,
+ tickMs=STOCK_DEFAULT_TICK_MS,minTickHistory=STOCK_PRE4S_MIN_TICK_HISTORY}={}){
+ const empty={stockLossMs:0,lossValue:0,positionsValue:0,liquidationLoss:{commission:0,spread:0,belowValue:0,total:0},historyRebuildMs:0,stockRate:0};
+ if(!stock||typeof stock!=='object'||!Number.isFinite(stock.at)||stock.at>now||now-stock.at>5*60*1000)return empty;
+ if(reset&&(Number.isFinite(reset.lastAugReset)&&Number.isFinite(stock.augReset)&&stock.augReset!==reset.lastAugReset||
+  Number.isFinite(reset.lastNodeReset)&&Number.isFinite(stock.nodeReset)&&stock.nodeReset!==reset.lastNodeReset))return empty;
+ const positions=Array.isArray(stock.positions)?stock.positions:[];
+ const legs=Number.isFinite(stock.openLegs)?Math.max(0,stock.openLegs):positions.reduce((sum,position)=>{
+  if(!position||typeof position!=='object')return sum;
+  return sum+(Number.isFinite(position.long)&&position.long>0?1:0)+(Number.isFinite(position.short)&&position.short>0?1:0);
+ },0);
+ const liquidationLoss=stock.liquidationLoss&&typeof stock.liquidationLoss==='object'&&Number.isFinite(stock.liquidationLoss.total)?
+  {commission:Number.isFinite(stock.liquidationLoss.commission)?stock.liquidationLoss.commission:0,
+   spread:Number.isFinite(stock.liquidationLoss.spread)?stock.liquidationLoss.spread:0,
+   belowValue:Number.isFinite(stock.liquidationLoss.belowValue)?stock.liquidationLoss.belowValue:0,
+   total:stock.liquidationLoss.total}:stockLiquidationLoss(positions,{commission});
+ const positionsValue=Number.isFinite(stock.holdings)&&stock.holdings>0?stock.holdings:0;
+ if(legs>0&&liquidationLoss.commission===0)liquidationLoss.commission=legs*commission;
+ if(legs>0&&liquidationLoss.total===0)liquidationLoss.total=liquidationLoss.commission+liquidationLoss.spread+liquidationLoss.belowValue;
+ const lossValue=liquidationLoss.total+positionsValue;
+ const stockRate=Number.isFinite(observation?.cashObservation?.stockRate)?Math.max(0,observation.cashObservation.stockRate):0;
+ const moneyMs=lossValue<=0?0:stockRate>0?lossValue/stockRate*1000:Infinity;
+ const pre4s=stock.pre4s===true||stock.pre4s!==false&&stock.mode!=='4S forecasts';
+ const historyRebuildMs=pre4s?Math.max(0,minTickHistory)*tickMs:0;
+ const stockLossMs=Number.isFinite(moneyMs)?moneyMs+historyRebuildMs:Infinity;
+ return {stockLossMs,lossValue,positionsValue,liquidationLoss,historyRebuildMs,stockRate};
 }
 
 /** Exponentially decayed up-count over newest-first price history. */

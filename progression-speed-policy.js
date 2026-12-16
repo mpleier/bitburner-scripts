@@ -4,9 +4,10 @@ import {observeFactionRecovery,factionRecoveryDelays} from './faction-recovery-p
 import {augmentationReputationForecast} from './augmentation-reputation-policy.js';
 import {incomeRecoveryQuote} from './income-recovery-policy.js';
 import {hackingRecoveryQuote} from './hacking-recovery-policy.js';
-import {augmentationHackingTimeSaved,basketHackingTimeSaved,normalizeHackingRequirement,hackingInstallValuation} from './augmentation-hacking-policy.js';
+import {augmentationHackingTimeSaved,basketHackingTimeSaved,normalizeHackingRequirement,hackingExperienceForLevel,hackingInstallValuation} from './augmentation-hacking-policy.js';
 /** Conservative estimates for progression; no native actions or promised finish times. */
 const minute=60000;
+const hour=60*minute;
 /** Extend only with a conservative route bound; retain a margin before expected completion. */
 export function augmentationPaybackHorizon(remainingMs=null,lowerMs=null) {
  const known=Number.isFinite(remainingMs)&&remainingMs>=0;
@@ -25,7 +26,98 @@ export function augmentationRouteForecast(plan,reset,now=Date.now()) {
  return {remainingMs:route.etaMs,lowerMs:Number.isFinite(route.lowerMs)&&route.lowerMs>=0&&route.lowerMs<=route.etaMs?route.lowerMs:null};
 }
 
-export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elapsed=0,node=1,firstBn9=false,combat=false,baseDelay=5*minute,homeRam=0,hackingGoal=false,combatRecovery=null,hackingRecovery=null,incomeRecovery=null,nodeReset=null,combatTarget=null,routeRemainingMs=null,routeLowerMs=null,casinoFunding=null,hackingRequirement=null,stockLossMs=0}){
+/** Guard optional installs against an imminent Daedalus/Red Pill stage. The post-install route is
+ * recomputed with the basket's hacking multiplier, its cash cost and the stock positions lost at reset. */
+export function augmentationInstallRouteGuard({route=null,snapshot={},hackingContext=null,hackingInstall=null,cashRate=0,recoveryMs=0,stockLossMs=0,installCost=0,stockPositionsValue=0}={}){
+ const plan=route&&typeof route==='object'?route:null;
+ if(plan?.selected&&plan.selected!=='hacking'&&plan?.redPill?.active!==true)
+  return {blocked:false,known:false,bindingStage:null,hackingBinding:true,routeEtaMs:null,thresholdMs:null,postRouteEtaMs:null,reason:'Selected route does not use the Red Pill hacking path'};
+ const pick=(obj,keys)=>{for(const key of keys){const value=obj?.[key];if(Number.isFinite(value))return value;}return null;};
+ let entryEtaMs=null,cashEtaMs=null,repEtaMs=null,cashTarget=null,bindingHint=null,routeEtaHint=null;
+ const consume=obj=>{
+  if(!obj||typeof obj!=='object')return;
+  entryEtaMs??=pick(obj,['entryEtaMs','hackingEtaMs','daedalusEntryEtaMs','entryMs','wdEtaMs']);
+  cashEtaMs??=pick(obj,['cashEtaMs','wealthEtaMs','daedalusCashEtaMs','cashMs']);
+  repEtaMs??=pick(obj,['repEtaMs','reputationEtaMs','repMs']);
+  cashTarget??=pick(obj,['cashTarget','targetCash','daedalusCashTarget','wealthRequirement','daedalusWealthRequirement']);
+  routeEtaHint??=pick(obj,['routeEtaMs','etaMs']);
+  if(typeof obj.binding==='string')bindingHint=bindingHint??obj.binding;
+  if(typeof obj.bindingStage==='string')bindingHint=bindingHint??obj.bindingStage;
+ };
+ for(const candidate of [plan,plan?.redPill,plan?.plan,snapshot?.route,snapshot?.routePlan,snapshot?.installRoute,snapshot?.redPill])consume(candidate);
+ const stages=plan?.routes?.hacking?.stages||snapshot?.route?.routes?.hacking?.stages||snapshot?.routes?.hacking?.stages||[];
+ if(Array.isArray(stages))for(const stage of stages){
+  if(!stage||typeof stage!=='object')continue;
+  const name=String(stage.name||'').toLowerCase();
+  if(name.includes('wealth')){
+   if(cashEtaMs===null&&Number.isFinite(stage.etaMs))cashEtaMs=stage.etaMs;
+   if(cashTarget===null&&Number.isFinite(stage.gapCash)&&Number.isFinite(snapshot?.worth))cashTarget=snapshot.worth+Math.max(0,stage.gapCash);
+  }
+  if(name.includes('entry')&&entryEtaMs===null&&Number.isFinite(stage.etaMs))entryEtaMs=stage.etaMs;
+  if(name.includes('red pill')&&name.includes('buy')){
+   if(cashEtaMs===null&&Number.isFinite(stage.cashMs))cashEtaMs=stage.cashMs;
+   if(repEtaMs===null&&Number.isFinite(stage.repMs))repEtaMs=stage.repMs;
+  }
+ }
+ consume(snapshot);
+ if(entryEtaMs===null&&hackingContext&&Number.isFinite(hackingContext.xpPerSecond)&&hackingContext.xpPerSecond>0){
+  const target=Number(hackingContext.targetLevel),mult=Number(hackingContext.multiplier);
+  if(Number.isSafeInteger(target)&&target>=1&&Number.isFinite(mult)&&mult>0){
+   const required=hackingExperienceForLevel(target,mult);
+   let currentExp=Number.isFinite(snapshot?.exp)?snapshot.exp:null;
+   if(currentExp===null&&Number.isFinite(snapshot?.hacking))currentExp=hackingExperienceForLevel(Math.max(1,Math.floor(snapshot.hacking)),mult);
+   if(required!==null&&currentExp!==null)entryEtaMs=Math.max(0,required-currentExp)/hackingContext.xpPerSecond*1000;
+  }
+ }
+ if(entryEtaMs===null&&hackingInstall&&Number.isFinite(hackingInstall.beforeMs))entryEtaMs=hackingInstall.beforeMs;
+ if(entryEtaMs===null&&hackingContext&&Number.isFinite(hackingContext.baselineEtaMs))entryEtaMs=hackingContext.baselineEtaMs;
+ const targetLevel=Number(hackingContext?.targetLevel);
+ if(cashTarget===null&&(targetLevel===2500||snapshot?.daedalus===false&&snapshot?.hasRedPill!==true||snapshot?.requireDaedalusWealth===true))cashTarget=1e11;
+ const worth=snapshot?.worth;
+ if(cashEtaMs===null&&cashTarget!==null&&Number.isFinite(worth)&&Number.isFinite(cashRate)){
+  const gap=Math.max(0,cashTarget-worth);
+  cashEtaMs=gap===0?0:cashRate>0?gap/cashRate*1000:null;
+ }
+ const knownStages=[];
+ if(entryEtaMs!==null&&Number.isFinite(entryEtaMs))knownStages.push({name:'hacking',etaMs:entryEtaMs});
+ if(cashEtaMs!==null&&Number.isFinite(cashEtaMs))knownStages.push({name:'cash',etaMs:cashEtaMs});
+ if(repEtaMs!==null&&Number.isFinite(repEtaMs))knownStages.push({name:'reputation',etaMs:repEtaMs});
+ let routeEtaMs=null,bindingStage=null;
+ if(knownStages.length){
+  routeEtaMs=Math.max(...knownStages.map(stage=>stage.etaMs));
+  if(bindingHint&&knownStages.some(stage=>stage.name===bindingHint))bindingStage=bindingHint;
+  else bindingStage=knownStages.reduce((best,stage)=>stage.etaMs>best.etaMs||stage.etaMs===best.etaMs&&stage.name!=='hacking'&&best.name==='hacking'?stage:best).name;
+ }else if(routeEtaHint!==null&&Number.isFinite(routeEtaHint))routeEtaMs=routeEtaHint;
+ const known=routeEtaMs!==null&&Number.isFinite(routeEtaMs)&&routeEtaMs>=0;
+ const hackingBinding=!known||bindingStage===null||bindingStage==='hacking';
+ const recovery=Number.isFinite(recoveryMs)&&recoveryMs>=0?recoveryMs:0;
+ const loss=stockLossMs===Infinity?Infinity:Number.isFinite(stockLossMs)&&stockLossMs>=0?stockLossMs:0;
+ const thresholdMs=Math.max(2*hour,recovery+loss);
+ if(!known)return {blocked:false,known:false,bindingStage,hackingBinding,routeEtaMs:null,thresholdMs,postRouteEtaMs:null,reason:'Daedalus/Red Pill route ETA is not available'};
+ if(!(routeEtaMs<thresholdMs))
+  return {blocked:false,known:true,bindingStage,hackingBinding,routeEtaMs,thresholdMs,postRouteEtaMs:routeEtaMs,reason:'Daedalus/Red Pill route ETA is not below the install threshold'};
+ const cost=Number.isFinite(installCost)&&installCost>0?installCost:0;
+ const lost=Number.isFinite(stockPositionsValue)&&stockPositionsValue>0?stockPositionsValue:0;
+ const postEntryEtaMs=hackingInstall&&Number.isFinite(hackingInstall.afterMs)?hackingInstall.afterMs:entryEtaMs;
+ let postCashEtaMs=cashEtaMs;
+ if(Number.isFinite(cashTarget)&&Number.isFinite(worth)&&Number.isFinite(cashRate)){
+  const gap=Math.max(0,cashTarget-(worth-cost-lost));
+  postCashEtaMs=gap===0?0:cashRate>0?gap/cashRate*1000:Infinity;
+ }else if(cashEtaMs!==null&&Number.isFinite(cashEtaMs)&&Number.isFinite(cashRate)&&cashRate>0)
+  postCashEtaMs=cashEtaMs+(cost+lost)/cashRate*1000;
+ else if(cashEtaMs!==null&&(cost>0||lost>0))postCashEtaMs=Infinity;
+ const postStages=[];
+ if(postEntryEtaMs!==null&&Number.isFinite(postEntryEtaMs))postStages.push(postEntryEtaMs);
+ if(postCashEtaMs!==null&&Number.isFinite(postCashEtaMs))postStages.push(postCashEtaMs);
+ if(repEtaMs!==null&&Number.isFinite(repEtaMs))postStages.push(repEtaMs);
+ const postRouteEtaMs=postStages.length?Math.max(...postStages):null;
+ const materialImprovement=Math.max(1000,routeEtaMs*.001);
+ if(postRouteEtaMs!==null&&Number.isFinite(postRouteEtaMs)&&postRouteEtaMs<routeEtaMs-materialImprovement)
+  return {blocked:false,known:true,bindingStage,hackingBinding,routeEtaMs,thresholdMs,postRouteEtaMs,postEntryEtaMs:Number.isFinite(postEntryEtaMs)?postEntryEtaMs:null,postCashEtaMs:Number.isFinite(postCashEtaMs)?postCashEtaMs:null,reason:'Post-install route ETA is shorter to the binding stage'};
+ return {blocked:true,known:true,bindingStage,hackingBinding,routeEtaMs,thresholdMs,postRouteEtaMs:Number.isFinite(postRouteEtaMs)?postRouteEtaMs:null,postEntryEtaMs:Number.isFinite(postEntryEtaMs)?postEntryEtaMs:null,postCashEtaMs:Number.isFinite(postCashEtaMs)?postCashEtaMs:null,reason:'Daedalus/Red Pill route ETA is below the install threshold and the install does not shorten it'};
+}
+
+export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elapsed=0,node=1,firstBn9=false,combat=false,baseDelay=5*minute,homeRam=0,hackingGoal=false,combatRecovery=null,hackingRecovery=null,incomeRecovery=null,nodeReset=null,combatTarget=null,routeRemainingMs=null,routeLowerMs=null,casinoFunding=null,hackingRequirement=null,stockLossMs=0,route=null,routePlan=null,installRoute=null,installCost=0,stockPositionsValue=0}){
  const fallback={earlyInstall:false,delayMs:baseDelay,bottleneck:homeRam<64?'ram':hackingGoal?'hacking':'balanced',reason:'Waiting for fresh augmentation evidence'};
  if(!snapshot||snapshot.augReset!==augReset||!Number.isFinite(snapshot.at)||snapshot.at>now||now-snapshot.at>5*minute)return {...fallback,observation:previous};
  if(!Number.isFinite(snapshot.worth)||snapshot.worth<0)return {...fallback,observation:previous};
@@ -50,7 +142,7 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
  const reputationWorkRates=f!==gang&&typeof f==='string'&&f===baseline?.workFaction&&f===previous?.workFaction&&snapshot.workType===baseline?.workType&&snapshot.workType===previous?.workType&&repRates[f]>0&&previous.repRates?.[f]>0?{[f]:Math.min(repRates[f],previous.repRates[f])}:{};
  const factionRecovery=observeFactionRecovery(previous?.factionRecovery,{snapshot,reset:{lastNodeReset:nodeReset,lastAugReset:augReset},rates:reputationWorkRates,now});
  const recoveryDelays=factionRecoveryDelays(factionRecovery,{snapshot,rates:reputationWorkRates,now});
- const observation={factionRecovery,reputationWorkRates,augReset,...current,fingerprint,lastGrowthAt,cashRate,cashRateDuringFactionWork:factionCashRate,repRates,cashObservation:cashEstimate.state,cashRateBasis:cashEstimate.reason,
+ const observation={factionRecovery,reputationWorkRates,augReset,...current,fingerprint,lastGrowthAt,cashRate,cashRateDuringFactionWork:factionCashRate,stockRate:cashEstimate.stockRate??0,repRates,cashObservation:cashEstimate.state,cashRateBasis:cashEstimate.reason,
   rateBaseline:measured||!baseline?current:{at:baseline.at,worth:baseline.worth,reputation:baseline.reputation,income:baseline.income,stock:baseline.stock,workFaction:baseline.workFaction,workType:baseline.workType,gangFaction:baseline.gangFaction},
   rateMeasuredAt:measured?snapshot.at:baseline?previous.rateMeasuredAt??null:null};
  const seconds=(gap,rate)=>gap<=0?0:rate>0?gap/rate:Infinity;
@@ -160,7 +252,10 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
  const paybackMs=gain>0?warmup+warmup/gain+rebuildMs:Infinity,plateau=now-lastGrowthAt>=10*minute;
  const paybackLimitMs=augmentationPaybackHorizon(routeRemainingMs,routeLowerMs);
   const hackingInstall=hackingContext?hackingInstallValuation({ready,context:hackingContext,recoveryMs:warmup,rebuildMs:Number.isFinite(rebuildMs)?rebuildMs:(rebuildMs===Infinity?Infinity:0),stockLossMs}):null;
- const hackingInstallOverride=!recoveryBlocked&&hackingInstall?.override===true&&ready.some(a=>a.name!=='NeuroFlux Governor');
+ const installGuard=augmentationInstallRouteGuard({route:route??routePlan??installRoute,snapshot,hackingContext,hackingInstall,cashRate,recoveryMs:warmup,stockLossMs,
+  installCost:Number.isFinite(installCost)&&installCost>0?installCost:Number.isFinite(snapshot.installCost)?snapshot.installCost:0,stockPositionsValue});
+ const hackingMet=Number.isFinite(snapshot.hacking)&&hackingContext&&snapshot.hacking>=hackingContext.targetLevel;
+ const hackingInstallOverride=!recoveryBlocked&&!installGuard.blocked&&installGuard.hackingBinding&&!hackingMet&&hackingInstall?.override===true&&ready.some(a=>a.name!=='NeuroFlux Governor');
  let waitCandidate=null;const waitOptions=[];
  for(const candidate of waitBasketValid?waitCandidates:[]){
   let extra=0;for(const [key,weight]of Object.entries(channels)){const value=Number(candidate.stats[key]??1);if(value>0&&Number.isFinite(value))extra+=weight*Math.log(value);}
@@ -178,12 +273,12 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
    waitCandidate={...comparison,name:candidate.name,at:snapshot.at,etaMs:candidate.eta,funding:candidate.funding,cashTarget:candidate.cashTarget,gangBundle:candidate.gangBundle};
  }
 
- const resetPaysBack=(economicsKnown&&Number.isFinite(paybackMs)&&paybackMs<=paybackLimitMs)||hackingInstallOverride;
+ const resetPaysBack=!installGuard.blocked&&((economicsKnown&&Number.isFinite(paybackMs)&&paybackMs<=paybackLimitMs)||hackingInstallOverride);
  const protectFirstBn9=firstBn9&&!resetPaysBack;
- const earlyInstall=hackingInstallOverride||(![8].includes(node)&&!protectFirstBn9&&elapsed>=30*minute&&ready.some(a=>a.name!=='NeuroFlux Governor')&&gain>=.2&&paybackMs<=Math.min(paybackLimitMs,Math.max(60*minute,elapsed))&&plateau);
+ const earlyInstall=!installGuard.blocked&&(hackingInstallOverride||(![8].includes(node)&&!protectFirstBn9&&elapsed>=30*minute&&ready.some(a=>a.name!=='NeuroFlux Governor')&&gain>=.2&&paybackMs<=Math.min(paybackLimitMs,Math.max(60*minute,elapsed))&&plateau));
  const imminent=!!waitCandidate;
- const delayMs=protectFirstBn9||gain===0?baseDelay:(node===8&&!hackingInstallOverride?baseDelay:Math.min(baseDelay,30000));
- return {comparisonChannels:channels,earlyInstall,delayMs,bottleneck,gain,soaBenefit,factionRecovery,reputationForecast,reputationPlanningContext,resetPaysBack,paybackLimitMs,hackingRequirement:hackingContext,hackingInstall,hackingTimeSavedMs:hackingInstall?.timeSavedMs??null,hackingInstallOverride,waitCandidate,waitOptions:waitOptions.sort((a,b)=>b.waitWork-a.waitWork||a.etaMs-b.etaMs).slice(0,16),countMilestone,countProgress,recoveryBlocked,recoveryMs:warmup,recoveryBasis,recoveryComponents:{capabilityMs:capabilityWarmup,incomeMs:incomeQuote.durationMs,incomeBasis:incomeQuote.basis},resetEconomics:{known:economicsKnown,recoveryCost,remainingRecoveryCost,casinoCredit,casinoDelayMs:casino?.durationMs||0,casinoFunding:casinoFunding||null,rebuildMs:Number.isFinite(rebuildMs)?rebuildMs:null},paybackMs:Number.isFinite(paybackMs)?paybackMs:null,next:next&&{...next,eta:Number.isFinite(next.eta)?next.eta:null},reason:earlyInstall?'Useful augmentation gains outweigh estimated restart recovery':protectFirstBn9?(!economicsKnown?'Preserving first BN9 Hacknet infrastructure; rebuild cost is unknown':gain<.2?'Preserving first BN9 Hacknet infrastructure; available augmentations offer little route improvement':'Preserving first BN9 Hacknet infrastructure; estimated reset payback exceeds the planning horizon'):imminent?'Another augmentation is close; allow a bounded wait':'No measured near-term augmentation improvement',observation};
+ const delayMs=installGuard.blocked||protectFirstBn9||gain===0?baseDelay:(node===8&&!hackingInstallOverride?baseDelay:Math.min(baseDelay,30000));
+ return {comparisonChannels:channels,earlyInstall,delayMs,bottleneck,gain,soaBenefit,factionRecovery,reputationForecast,reputationPlanningContext,resetPaysBack,paybackLimitMs,hackingRequirement:hackingContext,hackingInstall,hackingTimeSavedMs:hackingInstall?.timeSavedMs??null,hackingInstallOverride,installGuard,installBlocked:installGuard.blocked,waitCandidate,waitOptions:waitOptions.sort((a,b)=>b.waitWork-a.waitWork||a.etaMs-b.etaMs).slice(0,16),countMilestone,countProgress,recoveryBlocked,recoveryMs:warmup,recoveryBasis,recoveryComponents:{capabilityMs:capabilityWarmup,incomeMs:incomeQuote.durationMs,incomeBasis:incomeQuote.basis},resetEconomics:{known:economicsKnown,recoveryCost,remainingRecoveryCost,casinoCredit,casinoDelayMs:casino?.durationMs||0,casinoFunding:casinoFunding||null,rebuildMs:Number.isFinite(rebuildMs)?rebuildMs:null},paybackMs:Number.isFinite(paybackMs)?paybackMs:null,next:next&&{...next,eta:Number.isFinite(next.eta)?next.eta:null},reason:installGuard.blocked?installGuard.reason:earlyInstall?'Useful augmentation gains outweigh estimated restart recovery':protectFirstBn9?(!economicsKnown?'Preserving first BN9 Hacknet infrastructure; rebuild cost is unknown':gain<.2?'Preserving first BN9 Hacknet infrastructure; available augmentations offer little route improvement':'Preserving first BN9 Hacknet infrastructure; estimated reset payback exceeds the planning horizon'):imminent?'Another augmentation is close; allow a bounded wait':'No measured near-term augmentation improvement',observation};
 }
 
 /** Observe actual recovery of the same previously safe BlackOp after an install. */
@@ -222,6 +317,7 @@ export function observeCombatRecovery(saved,{reset,route,now=Date.now()}={}) {
 export function augmentationResetDecision({requested=false,adaptive=true,speed,priority=false,favor=false,countUnlock=false,campaign=false,bn8Quick=false,gangAggressive=false,equipmentLoop=false,remainingMs=null,lowerMs=null,waitWindow=null,now=Date.now(),augReset=null,nodeReset=null}={}) {
  if(!requested)return {allowed:false,reason:'Augmentation threshold not reached'};
  if(!adaptive)return {allowed:true,reason:'Adaptive reset economics explicitly disabled'};
+ if(speed?.installBlocked)return {allowed:false,reason:speed.installGuard?.reason||'Install blocked until the Daedalus/Red Pill route improves after reset'};
  if(priority||favor||countUnlock||campaign||bn8Quick)return {allowed:true,reason:'Verified augmentation progression milestone'};
  if(equipmentLoop)return {allowed:true,reason:'Deliberate gang-equipment casino loop'};
  const paybackLimitMs=augmentationPaybackHorizon(remainingMs,lowerMs);
@@ -444,11 +540,14 @@ export function estimateMixedAugmentationWait({requirements,cost,worth,cashRate,
 
 
 /** Recurring source counters plus comparable realized stock profit; stock valuations and
- * non-repeatable reward categories are excluded. A short, bounded lower-median history limits spikes. */
+ * non-repeatable reward categories are excluded. Non-stock sources retain the bounded lower
+ * median. Stock profit is time-weighted over a rolling window of comparable controller samples,
+ * so lumpy realized closes and a controller restart cannot collapse it to zero. */
 export function stabilizeAugmentationIncome({snapshot,baseline,previous,augReset,measured=false}) {
  const sourced=Object.hasOwn(snapshot,'income'),mode=sourced?'sources-v1':'legacy-worth-v1',now=snapshot.at;
- const empty={schemaVersion:1,augReset,mode,at:now,samples:[]};
+ const empty={schemaVersion:1,augReset,mode,at:now,samples:[],stockSamples:[],stockRate:0};
  const keys=['hacking','hacknet','gang','sleeves','work','crime','corporation','bladeburner'];
+ const stockWindowMs=5*minute;
  const stockRecord=source=>{
   const stock=source?.income?.stock??source?.stock??source?.stockStatus;
   if(!stock||!Number.isFinite(stock.at)||!Number.isFinite(stock.realizedProfit))return null;
@@ -461,6 +560,8 @@ export function stabilizeAugmentationIncome({snapshot,baseline,previous,augReset
   (current.pid===undefined||base.pid===undefined||current.pid===base.pid)&&
   (current.nodeReset===undefined||base.nodeReset===undefined||current.nodeReset===base.nodeReset)&&
   (current.augReset===undefined||base.augReset===undefined||current.augReset===base.augReset);
+ const stockObservation=stock=>({at:stock.at,pid:stock.pid,nodeReset:stock.nodeReset,augReset:stock.augReset,
+  realizedProfit:stock.realizedProfit,corpus:Number.isFinite(stock.corpus)?stock.corpus:Number.isFinite(stock.holdings)?stock.holdings:undefined});
  const validIncome=(income,at)=>income&&Number.isFinite(income.at)&&income.at<=at&&at-income.at<=30000&&
   income.sources&&keys.every(key=>Number.isFinite(income.sources[key]));
  const validPrevious=previous?.cashObservation?.schemaVersion===1&&previous.cashObservation.augReset===augReset&&
@@ -469,36 +570,78 @@ export function stabilizeAugmentationIncome({snapshot,baseline,previous,augReset
  const saved=validPrevious?previous.cashObservation:empty;
  let samples=Array.isArray(saved.samples)?saved.samples.filter(sample=>Number.isFinite(sample.at)&&sample.at<=now&&
   now-sample.at<=5*minute&&Number.isFinite(sample.rate)&&sample.rate>=0).slice(-5):[];
+ let stockSeries=Array.isArray(saved.stockSamples)?saved.stockSamples.filter(sample=>sample&&Number.isFinite(sample.at)&&
+  sample.at<=now+30000&&Number.isFinite(sample.realizedProfit)&&Number.isFinite(sample.countedProfit)&&
+  now-sample.at<=stockWindowMs).slice(-160):[];
+ stockSeries=stockSeries.filter((sample,index,all)=>!index||sample.at>=all[index-1].at);
+ const currentStock=stockRecord(snapshot),baseStock=baseline?stockRecord(baseline):null;
+ if(currentStock){
+  const observation=stockObservation(currentStock);
+  if(!stockSeries.length&&baseStock&&comparableStock(currentStock,baseStock)&&baseStock.at<=currentStock.at&&
+   currentStock.at-baseStock.at<=stockWindowMs)
+   stockSeries=[{...stockObservation(baseStock),countedProfit:baseStock.realizedProfit}];
+  if(stockSeries.length){
+   const last=stockSeries.at(-1);
+   if(!comparableStock(last,observation)||observation.at<last.at)stockSeries=[];
+   else if(observation.at===last.at&&observation.realizedProfit!==last.realizedProfit){
+    stockSeries=[...stockSeries.slice(0,-1),{...observation,countedProfit:last.countedProfit}];
+   }
+  }
+  if(!stockSeries.length)stockSeries=[{...observation,countedProfit:observation.realizedProfit}];
+  else if(stockSeries.at(-1).at<observation.at){
+   const last=stockSeries.at(-1),dt=(observation.at-last.at)/1000,delta=observation.realizedProfit-last.realizedProfit;
+   const priorWindow=stockSeries.filter(sample=>observation.at-sample.at<=stockWindowMs);
+   let priorRate=0;
+   if(priorWindow.length>=2){
+    const first=priorWindow[0],latest=priorWindow.at(-1),span=(latest.at-first.at)/1000;
+    if(span>0)priorRate=Math.max(0,(latest.countedProfit-first.countedProfit)/span);
+   }else if(stockSeries.length>=2){
+    const first=stockSeries.at(-2),latest=stockSeries.at(-1),span=(latest.at-first.at)/1000;
+    if(span>0)priorRate=Math.max(0,(latest.countedProfit-first.countedProfit)/span);
+   }
+   const corpus=Number.isFinite(observation.corpus)?observation.corpus:Number.isFinite(last.corpus)?last.corpus:null;
+   const spikeCap=corpus!==null&&corpus>0?corpus*.02:null;
+   const spike=priorRate>0&&delta>0&&dt>0&&delta/dt>priorRate*5&&spikeCap!==null&&delta>spikeCap;
+   const countedProfit=last.countedProfit+(spike?priorRate*dt:delta);
+   stockSeries=[...stockSeries,{...observation,countedProfit}].filter(sample=>observation.at-sample.at<=stockWindowMs).slice(-160);
+  }
+ }
+ let stockRate=0;
+ if(sourced&&currentStock&&stockSeries.length>=2){
+  const first=stockSeries[0],last=stockSeries.at(-1),span=(last.at-first.at)/1000;
+  if(span>0)stockRate=Math.max(0,(last.countedProfit-first.countedProfit)/span);
+ }
  if(sourced&&!validIncome(snapshot.income,now))
-  return {rate:0,factionRate:0,state:empty,reason:'Recurring income counters unavailable'};
- const estimate=field=>{
-  const valid=samples.filter(sample=>Number.isFinite(sample[field])&&sample[field]>=0);
-  if(!valid.length||sourced&&valid.length<2||!Number.isFinite(samples.at(-1)?.[field]))return 0;
-  const rates=valid.map(sample=>sample[field]).sort((a,b)=>a-b);
-  return Math.min(samples.at(-1)[field],rates[Math.floor((rates.length-1)/2)]);
+  return {rate:0,factionRate:0,stockRate:0,state:empty,reason:'Recurring income counters unavailable'};
+ const estimate=(field,fallbackField=field)=>{
+  const read=sample=>sample&&Number.isFinite(sample[field])?sample[field]:sample?.[fallbackField];
+  const valid=samples.map(read).filter(value=>Number.isFinite(value)&&value>=0);
+  const last=read(samples.at(-1));
+  if(!valid.length||sourced&&valid.length<2||!Number.isFinite(last))return 0;
+  const rates=valid.sort((a,b)=>a-b);
+  return Math.min(last,rates[Math.floor((rates.length-1)/2)]);
  };
  const result=reason=>{
-  const rate=estimate('rate'),factionRate=sourced?Math.min(rate,estimate('factionRate')):rate;
-  return {rate,factionRate,state:{...empty,samples},reason};
+  const baseRate=estimate('baseRate','rate'),baseFactionRate=estimate('baseFactionRate','factionRate');
+  const rate=baseRate+(sourced?stockRate:0);
+  const factionRate=sourced?Math.min(rate,baseFactionRate+stockRate):rate;
+  return {rate,factionRate,stockRate,state:{...empty,samples,stockSamples:stockSeries,stockRate},reason};
  };
  if(!baseline||!measured)return result(samples.length?'Retaining recent income evidence':'Waiting for income evidence');
  let duration=(now-baseline.at)/1000,raw,factionRaw;
  if(sourced){
   if(!validIncome(baseline.income,baseline.at))
-   return {rate:0,factionRate:0,state:empty,reason:'Waiting for comparable recurring income counters'};
+   return {rate:0,factionRate:0,stockRate:0,state:empty,reason:'Waiting for comparable recurring income counters'};
   duration=(snapshot.income.at-baseline.income.at)/1000;
-  if(!(duration>=20&&duration<=300))return {rate:0,factionRate:0,state:empty,reason:'Income counter interval is not comparable'};
+  if(!(duration>=20&&duration<=300))return {rate:0,factionRate:0,stockRate:0,state:empty,reason:'Income counter interval is not comparable'};
   const rateFor=channels=>channels.reduce((sum,key)=>sum+Math.max(0,snapshot.income.sources[key]-baseline.income.sources[key]),0)/duration;
   raw=rateFor(keys);
   factionRaw=rateFor(keys.filter(key=>key!=='work'&&key!=='crime'));
-  const currentStock=stockRecord(snapshot),baseStock=stockRecord(baseline);
-  if(comparableStock(currentStock,baseStock)){
-   const stockRate=Math.max(0,(currentStock.realizedProfit-baseStock.realizedProfit)/duration);
-   if(Number.isFinite(stockRate)){raw+=stockRate;factionRaw+=stockRate;}
-  }
  }else raw=factionRaw=Math.max(0,(snapshot.worth-baseline.worth)/duration);
- if(!Number.isFinite(raw)||raw<0||!Number.isFinite(factionRaw)||factionRaw<0)return {rate:0,factionRate:0,state:empty,reason:'Invalid income evidence'};
- if(!samples.length||samples.at(-1).at<now)samples=[...samples,{at:now,rate:raw,factionRate:factionRaw}].slice(-5);
+ if(!Number.isFinite(raw)||raw<0||!Number.isFinite(factionRaw)||factionRaw<0)return {rate:0,factionRate:0,stockRate:0,state:empty,reason:'Invalid income evidence'};
+ const stockComponent=Number.isFinite(stockRate)&&stockRate>0?stockRate:0;
+ if(!samples.length||samples.at(-1).at<now)samples=[...samples,{at:now,rate:raw+stockComponent,factionRate:factionRaw+stockComponent,
+  baseRate:raw,baseFactionRate:factionRaw}].slice(-5);
  return result(sourced?(samples.length<2?'Waiting for confirmed recurring income':'Stable recurring income'):'Smoothed legacy net-worth fallback');
 }
 

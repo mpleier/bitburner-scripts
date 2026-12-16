@@ -16,17 +16,31 @@ const unknown = reason => ({etaMs:null,lowerMs:null,upperMs:null,reason,actionab
 export {routeRequiredExperience};
 
 /** Keep income and dedicated XP observations separate. Reset all evidence after an install. */
-export function sampleRouteProgress(previous, sample) {
+export function sampleRouteProgress(previous, sample, options={}) {
+    const opt=typeof options==='number'?{cashRate:options}:options||{};
     let samples=Array.isArray(previous?.samples)?previous.samples:[],xpModes=previous?.xpModes&&typeof previous.xpModes==='object'&&!Array.isArray(previous.xpModes)?previous.xpModes:{};
     if(!samples.every((s,i)=>s&&finite(s.at)&&finite(s.exp)&&positive(s.hackMult)&&(!i||s.at>=samples[i-1].at&&s.augReset===samples[i-1].augReset&&s.nodeReset===samples[i-1].nodeReset))){samples=[];xpModes={};}
     const last = samples.at(-1);
     if (!sample || !finite(sample.at) || !finite(sample.exp) || !positive(sample.hackMult))
-        return {samples:[],xpModes:{},sampling:true};
-    if (last && (last.augReset !== sample.augReset || last.nodeReset !== sample.nodeReset ||
+        return {samples:[],xpModes:{},worthSamples:[],cashRate:0,cashRateBasis:'unavailable',sampling:true};
+    const resetChanged=last&&(last.augReset !== sample.augReset || last.nodeReset !== sample.nodeReset);
+    if (last && (resetChanged ||
         last.skillModel!==sample.skillModel||last.xpMultiplier!==sample.xpMultiplier||
         Math.abs(last.hackingMultiplier/sample.hackingMultiplier-1)>.01 || Math.abs(last.hackMult/sample.hackMult-1)>.01 || sample.exp < last.exp || sample.at < last.at || sample.at-last.at > 45000)) {
         samples=[]; xpModes={};
     }
+    let worthSamples=[];
+    for(const entry of Array.isArray(previous?.worthSamples)?previous.worthSamples:[]){
+        if(!entry||!finite(entry.at)||!finite(entry.worth)||entry.augReset!==sample.augReset||entry.nodeReset!==sample.nodeReset||entry.at>sample.at)continue;
+        if(worthSamples.length&&entry.at<worthSamples.at(-1).at)continue;
+        worthSamples.push(entry);
+    }
+    if(finite(sample.worth)){
+        if(worthSamples.at(-1)?.at===sample.at){
+            if(worthSamples.at(-1).worth!==sample.worth)worthSamples=[...worthSamples.slice(0,-1),{at:sample.at,worth:sample.worth,augReset:sample.augReset,nodeReset:sample.nodeReset}];
+        }else worthSamples=[...worthSamples,{at:sample.at,worth:sample.worth,augReset:sample.augReset,nodeReset:sample.nodeReset}];
+    }
+    worthSamples=worthSamples.filter(s=>sample.at-s.at<=5*minute).slice(-160);
     const capacity=xpCapacityKey(sample);
     if(capacity===null||last&&xpCapacityKey(last)!==capacity)xpModes={};
     if (samples.at(-1)?.at !== sample.at) samples = [...samples,sample];
@@ -45,9 +59,29 @@ export function sampleRouteProgress(previous, sample) {
         capacity!==null&&(entry.capacityKey??'legacy')===capacity;
     xpModes=Object.fromEntries(Object.entries(xpModes).filter(([,v])=>fresh(v)));
     const firstSample=samples[0], elapsed=(sample.at-firstSample.at)/1000;
-    const cashRate=elapsed>=60?Math.max(0,(sample.worth-firstSample.worth)/elapsed):0;
+    const worthSpan=worthSamples.length?sample.at-worthSamples[0].at:0;
+    let slope=0;
+    if(worthSamples.length>=2&&worthSpan>=60){
+        const meanAt=worthSamples.reduce((sum,s)=>sum+s.at,0)/worthSamples.length;
+        const meanWorth=worthSamples.reduce((sum,s)=>sum+s.worth,0)/worthSamples.length;
+        let numerator=0,denominator=0;
+        for(const s of worthSamples){
+            const dt=(s.at-meanAt)/1000;
+            numerator+=dt*(s.worth-meanWorth);denominator+=dt*dt;
+        }
+        slope=denominator>0?Math.max(0,numerator/denominator):0;
+    }
+    const explicit=opt.cashRate??opt.stabilizedCashRate??opt.stabilizedIncome?.rate??opt.income?.cashRate??opt.stabilized?.cashRate??
+        sample.cashRate??sample.stabilizedCashRate??sample.stabilizedIncome?.rate??sample.incomeCashRate??sample.income?.cashRate;
+    const explicitAt=opt.at??sample.stabilizedCashRateAt;
+    const explicitReset=opt.augReset===undefined||opt.augReset===sample.augReset;
+    const explicitNodeReset=opt.nodeReset===undefined||opt.nodeReset===sample.nodeReset;
+    const explicitFresh=explicitAt===undefined||(Number.isFinite(explicitAt)&&explicitAt<=sample.at+5000&&sample.at-explicitAt<=5*minute);
+    const hasExplicit=Number.isFinite(explicit)&&explicit>=0&&explicitReset&&explicitNodeReset&&explicitFresh;
+    const cashRate=hasExplicit?explicit:slope;
+    const cashRateBasis=hasExplicit?'stabilized-income':slope>0?'worth-slope':'unavailable';
     const repRate=elapsed>=60 && finite(sample.rep) && finite(firstSample.rep)?Math.max(0,(sample.rep-firstSample.rep)/elapsed):0;
-    return {samples,xpModes,cashRate,repRate,xpCapacityState:capacity===null?'waiting':'ready',sampling:elapsed<60||sample.xpMode==='xp'&&(capacity===null||seconds<60)};
+    return {samples,xpModes,worthSamples,cashRate,cashRateBasis,repRate,xpCapacityState:capacity===null?'waiting':'ready',sampling:elapsed<60||sample.xpMode==='xp'&&(capacity===null||seconds<60)};
 }
 
 export function estimateDaemonRoute(snapshot, observation={}) {

@@ -12,9 +12,9 @@ const w={active:true,power:10000,territory:.3,threshold:.75,clashChance:1,powerP
 test('exposed optional pulse pays for lost training and bounds expected deaths independently',()=>{
  const m=strong(),r=assessGangTraineePulse(m,task,w,3600,0,projectGangMember);
  assert.equal(r.allowed,true);assert.equal(gangTraineePulse(m,task,w,3600,0,projectGangMember),true);
- const deaths=188*2*.35*.01/Math.pow(m.def,.6);assert.ok(Math.abs(r.expectedDeaths-deaths)<1e-14);assert.ok(r.expectedDeaths<=.005);
+ const p=w.power/(w.power+w.rivals[0].power),deaths=188*2*.35*(p*.005+(1-p)*.01)/Math.pow(m.def,.6);assert.ok(Math.abs(r.expectedDeaths-deaths)<1e-14);assert.ok(r.expectedDeaths<=.005);
  // Native normal batch is ten 200ms cycles. Count a full missed batch per pulse.
- const loss=keys.reduce((sum,k)=>{const delta=(task[k+'Weight']/1500)*Math.pow(100,.9)*10*((m[k+'_mult']-1)/4+1)*m[k+'_asc_mult'];return sum+Math.ceil(m[k+'_mult']*m[k+'_asc_mult']*32*Math.log((m[k+'_exp']+delta+534.5)/(m[k+'_exp']+534.5))-1e-12);},0)*180;
+ const loss=keys.reduce((sum,k)=>{const delta=(task[k+'Weight']/1500)*Math.pow(100,.9)*10*((m[k+'_mult']-1)/4+1)*m[k+'_asc_mult'];return sum+Math.ceil(m[k+'_mult']*m[k+'_asc_mult']*32*Math.log((m[k+'_exp']+delta+534.6)/(m[k+'_exp']+534.6))-1e-12);},0)*180;
  assert.equal(r.trainingLoss,loss);assert.ok(r.stats>loss*1.25);
 });
 test('weak defense, weak odds, invalid data, excessive duty and expensive training reject pulses',()=>{
@@ -59,6 +59,12 @@ function fixture(){
  const native=Function('return ('+validateGangTraineePulse.toString()+')')();
  return {ns,now,m,other,g,files,quote,order,events,check:()=>native(ns,order,7,now),native};
 }
+test('native pulse guard recomputes win-weighted death risk across active rivals',()=>{
+ const f=fixture(),r=f.check(),p=f.g.power/(f.g.power+100),updates=Math.ceil(3750/20);
+ const expected=updates*2*.35*(p*.005+(1-p)*.01)/Math.pow(f.m.def,.6);
+ assert.equal(r.valid,true);assert.ok(Math.abs(r.expectedDeaths-expected)<1e-14);
+ assert.ok(r.expectedDeaths<updates*2*.35*.01/Math.pow(f.m.def,.6));
+});
 test('serialized native guard admits a fresh optional pulse under independent supervision',()=>{
  const f=fixture(),r=f.check();assert.equal(r.valid,true);assert.ok(r.expectedDeaths<=.005);
  const native=Function('return ('+applyGangWorkOrders.toString()+')')();

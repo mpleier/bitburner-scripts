@@ -1,6 +1,6 @@
 import {gangRecruitmentTrainingDelay} from './gang-growth-speed-policy.js';
 import {chooseGangStatTraining,gangTrainingScheduleTask} from './gang-stat-policy.js';
-import {gangIncomeDelayAllowance,gangPreparationComparison,gangPreparationStatus,gangPowerFocus,gangPowerBenefit,gangTerritoryProjection,gangTraineePulse,selectGangTraineePulses} from './gang-power-policy.js';
+import {gangIncomeDelayAllowance,gangPreparationComparison,gangPreparationStatus,gangPowerFocus,gangPowerBenefit,gangTerritoryProjection,gangTraineePulse,selectGangTraineePulses,gangSkillExpOffset} from './gang-power-policy.js';
 export function gangFocus({moneyFocus,reputationFocus,members,factionRep,requiredRep,money,respect,goal,purchaseForecast,incomeFunding}) {
   if(reputationFocus)return 'respect';
   if(moneyFocus)return 'money';
@@ -57,8 +57,8 @@ export function gangWarfarePowerPerTick(members,territory,clashChance=0,locked=[
  const crew=Object.values(members),keys=['hack','str','def','dex','agi','cha'];
  if(!Number.isFinite(territory)||territory<0||territory>1||!Number.isFinite(clashChance)||clashChance<0||clashChance>1||
   crew.some(m=>keys.some(k=>!Number.isFinite(m[k])||m[k]<0)))return null;
- const excluded=new Set(locked),maxDefense=Math.max(0,...crew.map(m=>m.def));
- const total=crew.filter(m=>!excluded.has(m.name)&&gangWarfareMemberEligible(m,maxDefense,clashChance))
+ const excluded=new Set(locked);
+ const total=crew.filter(m=>!excluded.has(m.name))
   .reduce((sum,m)=>sum+keys.reduce((v,k)=>v+m[k],0)/95,0);
  const power=.015*Math.max(.002,territory)*total;return Number.isFinite(power)?power:null;
 }
@@ -103,12 +103,12 @@ export function gangWarfareDuty(timing){
   occupiedMs,periodMs,model:'Batch-adjusted controller timing'};
 }
 
-/** Productive fractions retain training and the live defense protection. */
+/** Productive fractions retain training and pulse duty. */
 export function gangWarfareWorkFractions(members,warfare,locked=[]){
- const rows=Object.entries(members),maxDefense=Math.max(0,...rows.map(([,m])=>m.def)),lock=new Set(locked);
+ const rows=Object.entries(members),lock=new Set(locked);
  const duty=warfare?.active?warfare.duty:null;
- return Object.fromEntries(rows.map(([name,m])=>{
-  const eligible=duty&&!lock.has(name)&&gangWarfareMemberEligible(m,maxDefense,warfare.clashChance);
+ return Object.fromEntries(rows.map(([name])=>{
+  const eligible=duty&&!lock.has(name);
   return [name,{normal:eligible?1-duty.normalFraction:1,bonus:eligible?1-duty.bonusFraction:1}];
  }));
 }
@@ -212,6 +212,7 @@ export function wantedRecoveryOrder(names,assignments,rates,reductionTask,focus)
   }).filter(Boolean).sort((a,b)=>a.cost-b.cost).map(item=>item.name);
 }
 export function purchaseGangEquipment(ns,orders,reserve,budget,claim = () => true, allowed = () => true,detailed=false,ownerPid=null,powerAllowed=()=>false) {
+  const skillExpOffset=534.6;
   let remaining=Math.max(0,budget);
   const bundles=new Map();
   let readinessInterrupted=false,guardedOrder=false;
@@ -230,8 +231,8 @@ export function purchaseGangEquipment(ns,orders,reserve,budget,claim = () => tru
       for(const k of ['hack','str','def','dex','agi','cha']){
         const factor=stats[k]??1,mult=member[k+'_mult'],asc=member[k+'_asc_mult'],exp=member[k+'_exp'];
         if(![factor,mult,asc,exp].every(Number.isFinite)||factor<=0||mult<=0||asc<=0||exp<0)return null;
-        before[k]=Math.max(1,Math.floor(mult*asc*(32*Math.log(exp+534.5)-200)));
-        after[k]=Math.max(1,Math.floor(mult*factor*asc*(32*Math.log(exp+534.5)-200)));
+        before[k]=Math.max(1,Math.floor(mult*asc*(32*Math.log(exp+skillExpOffset)-200)));
+        after[k]=Math.max(1,Math.floor(mult*factor*asc*(32*Math.log(exp+skillExpOffset)-200)));
       }
       const baseline=ns.formulas.gang.moneyGain(gang,before,task),upgraded=ns.formulas.gang.moneyGain(gang,after,task);
       const oldWanted=ns.formulas.gang.wantedLevelGain(gang,before,task),newWanted=ns.formulas.gang.wantedLevelGain(gang,after,task);
@@ -467,7 +468,7 @@ export function projectGangMember(member,task,seconds=0,upgrade={}) {
   const exp=Math.max(0,Number(member[k+'_exp'])||0)+Math.max(0,seconds)*5*Math.pow(Math.max(0,Number(task?.difficulty)||0),.9)*
    Math.max(0,Number(task?.[k+'Weight'])||0)/1500*((mult-1)/4+1)*asc;
   next[k+'_mult']=mult;next[k+'_exp']=exp;
-  next[k]=Math.max(1,Math.floor(mult*asc*(32*Math.log(exp+534.5)-200)));
+  next[k]=Math.max(1,Math.floor(mult*asc*(32*Math.log(exp+gangSkillExpOffset)-200)));
  }
  return next;
 }
@@ -943,7 +944,6 @@ export function forecastGangCrewTraining({members,gang,training,tasks,assignment
     const rows=secondTraining?[]:schedules[n]||[];if(!rows.some(r=>r.until===(phase+1)*source.window/3))rows.push({until:(phase+1)*source.window/3,task:phaseTasks[key]});if(!secondTraining)schedules[n]=rows;
     return phaseTasks[key];
    };
-   const maxDefense=Math.max(...crewNames.map(n=>crew[n].def));
    const pulse=selectGangTraineePulses(Object.fromEntries(locks.map(n=>{
     const taskName=fixedTasks[n]||trainingFor(n);
     return [n,warfare?.traineePulses===true&&!fixedTasks[n]&&!ascensions?.[n]&&!(at<(recoveryUntil[n]||0))&&!(preWanted&&n===wantedPrepMember&&at<wait)&&
@@ -951,7 +951,7 @@ export function forecastGangCrewTraining({members,gang,training,tasks,assignment
    })),crew,warfare);
    const powerLocks=locks.filter(n=>!pulse[n]);
    const fractions=Object.fromEntries(crewNames.map(n=>{
-    const eligible=!!duty&&!powerLocks.includes(n)&&gangWarfareMemberEligible(crew[n],maxDefense,warfare.clashChance);
+    const eligible=!!duty&&!powerLocks.includes(n);
     return [n,eligible?[1-duty.normalFraction,1-duty.bonusFraction]:[1,1]];
    }));
    const fractionFor=(n,bonus)=>fractions[n][bonus?1:0];

@@ -59,10 +59,12 @@ test('retained baseline exposes the actual bounded crew development trajectory o
  assert.equal(forecastGangCrewTraining(f).baselineTrajectory,undefined);const r=forecastGangCrewTraining({...f,retainBaseline:true});assert.ok(r.baselineTrajectory.cumulative.length>0);assert.equal(r.baselineTrajectory.cumulative.at(-1).at,2100);
 });
 
-test('all three growth scenarios must pass even when the baseline recommends attrition',()=>{
- const f=input();f.w.rivals[0].highRate=.5;const r=planGangAttrition(f);
+test('all three growth scenarios are reported and faster growth scales rival power',()=>{
+ const f=input();f.w.rivals[0].name='Speakers for the Dead';const r=planGangAttrition(f);
  assert.deepEqual(r.scenarios.map(v=>v.rivalGrowthScale),[.5,1,2]);
- assert.equal(r.scenarios[1].engage,true);assert.equal(r.scenarios[2].engage,false);assert.equal(r.engage,false);
+ assert.equal(r.scenarios[1].engage,true);assert.equal(r.engage,r.scenarios.every(s=>s.engage));
+ const slow=simulateGangAttrition({...f,rivalGrowthScale:1}),fast=simulateGangAttrition({...f,rivalGrowthScale:2});
+ assert.ok(fast.rivals[0].power>slow.rivals[0].power);
  for(const scale of [NaN,Infinity,.49,2.01])assert.equal(simulateGangAttrition({...input(),rivalGrowthScale:scale}),null);
 });
 function observation(){const forecast=planGangAttrition(input()).observationForecast,at=100000;

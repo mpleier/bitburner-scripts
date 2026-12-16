@@ -25,10 +25,10 @@ test('defense protection matches absolute and strongest-member thresholds',()=>{
  assert.equal(gangWarfareMemberEligible({def:1},20000,0),true);
  assert.equal(gangWarfareMemberEligible({},1000,1),false);
 });
-test('power projection excludes vulnerable members even if a locked veteran sets the defense threshold',()=>{
+test('power projection counts every unlocked assigned warrior regardless of defense eligibility',()=>{
  const members={A:stats('A',20000),B:stats('B',1000)};
- assert.equal(gangWarfarePowerPerTick(members,.5,1,['A']),0);
- assert.ok(gangWarfarePowerPerTick(members,.5,0,['A'])>0);
+ assert.ok(Math.abs(gangWarfarePowerPerTick(members,.5,1,['A'])-.015*.5*(6*1000/95))<1e-12);
+ assert.ok(Math.abs(gangWarfarePowerPerTick(members,.5,0,[])-.015*.5*((6*20000+6*1000)/95))<1e-12);
  for(const patch of [{def:NaN},{hack:Infinity},{str:-1}])assert.equal(gangWarfarePowerPerTick({A:{...stats('A'),...patch}},.5),null);
 });
 test('fresh rival context ignores defeated rivals and protects newly enabled warfare',()=>{
@@ -94,7 +94,7 @@ test('native ascension rejects changed rival power, own power and clash exposure
  gang.territoryWarfareEngaged=true;assert.equal(invoke(),null);gang.territoryWarfareEngaged=false;
  assert.deepEqual(calls,[]);assert.ok(invoke());assert.deepEqual(calls,['warfare','ascend','train']);
 });
-test('executed assignments protect a weak member on the first enabled warfare pulse',async()=>{
+test('executed assignments include every member on the first enabled warfare pulse',async()=>{
  const source=readFileSync(new URL('../gangs.js',import.meta.url),'utf8').replace(/\r/g,'');
  const start=source.indexOf('async function updateMemberActivities('),end=source.indexOf('\n/** @param {NS} ns',start);
  let orders=[];
@@ -102,7 +102,7 @@ test('executed assignments protect a weak member on the first enabled warfare pu
  const build=Function('gangWarfareMemberEligible','getNsDataThroughFile',`let pendingPowerPulse=null;const assignedTasks={Low:'Work',High:'Work'},memberNeedsTraining=()=>false,memberProtectedTask=()=>null,applyGangWorkOrders=()=>{},gangMutationAllowed=()=>true,log=()=>{};${source.slice(start,end)};return updateMemberActivities;`);
  const apply=build(gangWarfareMemberEligible,getNsDataThroughFile),members={Low:{name:'Low',def:50,task:'Work'},High:{name:'High',def:200,task:'Work'}};
  await apply({},members,'Territory Warfare',{territoryClashChance:0,territoryWarfareEngaged:true});
- assert.deepEqual(orders,[{name:'High',task:'Territory Warfare'}]);
+ assert.deepEqual(orders.map(o=>o.name),['Low','High']);assert.ok(orders.every(o=>o.task==='Territory Warfare'));
  await apply({},members,'Territory Warfare',{territoryClashChance:0,territoryWarfareEngaged:false});assert.equal(orders.length,2);
 });
 test('startup and both development planners receive fresh rival observations',()=>{

@@ -1,4 +1,8 @@
 /** Preparation follows the weakest matchup, including a moving strongest rival. */
+export const gangSkillExpOffset=534.6;
+export const gangPowerMultiplier=Object.freeze({'Slum Snakes':1,Tetrads:2,'The Syndicate':2,'The Dark Army':2,'Speakers for the Dead':5,NiteSec:2,'The Black Hand':5});
+export function gangRivalPowerMultiplier(name){return gangPowerMultiplier[name]??1;}
+export function gangClashDeathsPerClash(winChance,def){return .35*(winChance*.005+(1-winChance)*.01)/Math.pow(def,.6);}
 export function gangPreparationStatus(gang,snapshot,threshold=.75,now=Date.now(),enabled=true){
  const no=reason=>({enabled,known:false,active:false,ready:false,reason});
  if(!enabled)return no('Training-first preparation disabled');
@@ -241,10 +245,10 @@ export function assessGangTraineePulse(member,task,warfare,horizon,bonusSeconds,
  let expectedDeaths=0;
  if(warfare.clashChance>0){
   if(warfare.powerPriority!==true||warfare.powerFocus!==true||!Number.isFinite(warfare.power)||warfare.power<=0||!Number.isFinite(threshold)||threshold>=1||!warfare.rivals?.length||warfare.rivals.some(r=>!Number.isFinite(r.power)||r.power<0||!Number.isFinite(r.territory)||r.territory<=0||warfare.power/(warfare.power+r.power)<threshold))return no('unsafe-odds');
-  // Two expected player encounters per native update; use losing-clash mortality
-  // even for wins. The 3,750-game-second floor covers a stalled owner lease,
-  // supervisor latency at maximum bonus speed, and a full residual clash tail.
-  expectedDeaths=2*Math.ceil(riskGameSeconds/20)*.35*.01/Math.pow(member.def,.6);
+  // Two expected player encounters per native update spread across active rivals.
+  // The 3,750-game-second floor covers a stalled owner lease, supervisor latency at
+  // maximum bonus speed, and a full residual clash tail.
+  expectedDeaths=Math.ceil(riskGameSeconds/20)*(2/warfare.rivals.length)*warfare.rivals.reduce((sum,r)=>sum+gangClashDeathsPerClash(warfare.power/(warfare.power+r.power),member.def),0);
   if(member.def<1000||!Number.isFinite(expectedDeaths)||expectedDeaths>.005)return no('extra-death-budget');
  }
  const modes=[];
@@ -258,7 +262,7 @@ export function assessGangTraineePulse(member,task,warfare,horizon,bonusSeconds,
   const full=project(member,task,mode.batch);if(!full)return no('missing-training-projection');
   const perBatch=keys.reduce((v,k)=>{const before=missed[k+'_exp'],after=full[k+'_exp'],mult=missed[k+'_mult'],asc=missed[k+'_asc_mult']??1;
    if(![before,after,mult,asc].every(Number.isFinite)||after<before)return Infinity;
-   return v+Math.max(0,Math.ceil(mult*asc*32*Math.log((after+534.5)/(before+534.5))-1e-12));},0);
+   return v+Math.max(0,Math.ceil(mult*asc*32*Math.log((after+gangSkillExpOffset)/(before+gangSkillExpOffset))-1e-12));},0);
   const count=Math.max(1,Math.ceil(mode.fraction*20/mode.batch-1e-12));
   loss=Math.max(loss,perBatch*count);missedBatches=Math.max(missedBatches,count);
  }
@@ -304,7 +308,7 @@ export function gangPowerPurchaseAllowed(ns,order){
  for(const k of ['hack','str','def','dex','agi','cha']){
   const mult=m[k+'_mult'],asc=m[k+'_asc_mult'],exp=m[k+'_exp'],factor=stats[k]??1;
   if(![mult,asc,exp,factor].every(Number.isFinite)||mult<1||asc<1||exp<0||factor<1)return false;
-  const skill=f=>Math.max(1,Math.floor(mult*asc*f*(32*Math.log(exp+534.5)-200)));
+  const skillExpOffset=534.6,skill=f=>Math.max(1,Math.floor(mult*asc*f*(32*Math.log(exp+skillExpOffset)-200)));
   gain+=skill(factor)-skill(1);
   if(task)xpGain+=Math.max(0,Number(task[k+'Weight'])||0)*Math.pow(Math.max(0,Number(task.difficulty)||0),.9)*(mult*(factor-1)/4)*asc;
  }

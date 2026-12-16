@@ -20,9 +20,9 @@ test('floor or unknown batch cannot fabricate a wanted mismatch; raw comparisons
  assert.equal(gangReportedWantedRate(.1,0,1,undefined),.1);
  for(const args of [[NaN,0,1,10],[0,13,2,10],[0,1,0,10],[0,1,2,-1]])assert.equal(gangReportedWantedRate(...args),null);
 });
-test('defense upgrades can change another member warfare eligibility; training stays protected',()=>{
+test('all unlocked members share warfare pulse duty regardless of defense; training stays protected',()=>{
  const before=gangWarfareWorkFractions(rows,warfare),after=gangWarfareWorkFractions({...rows,B:{...rows.B,def:3000}},warfare);
- close(before.A.normal,.9);assert.equal(after.A.normal,1);close(after.B.normal,.9);
+ close(before.A.normal,.9);close(after.A.normal,.9);close(after.B.normal,.9);
  assert.deepEqual(gangWarfareWorkFractions(rows,warfare,['A']).A,{normal:1,bonus:1});
  assert.equal(gangWarfareWorkFractions(rows,{active:false}).B.normal,1);
 });
@@ -73,11 +73,11 @@ test('native wait records observed batch size without changing unavailable-batch
  const normal=await run({gang:{nextUpdate:async()=>2000}},{}),bonus=await run({gang:{nextUpdate:async()=>5000}},{});
  assert.equal(normal.updateCycles,10);assert.equal(bonus.updateCycles,25);assert.equal(normal.updateObserved,true);
 });
-test('executed equipment quote includes whole-crew changes in power eligibility',()=>{
+test('executed equipment quote keeps whole-crew pulse duty independent of defense eligibility',()=>{
  const source=readFileSync(new URL('../gangs.js',import.meta.url),'utf8').replaceAll('\r',''),start=source.indexOf('        const cache=new WeakMap();\n        const rawRatesFor'),end=source.indexOf('        const {available,equipmentLimit',start);
  assert.ok(start>0&&end>start);
  const crew={};for(const [name,def]of [['A',150],['B',1000]]){
-  const m={name,task:'Work'};for(const k of ['hack','str','def','dex','agi','cha'])Object.assign(m,{[k+'_exp']:Math.exp(((k==='def'?def:300)+200.1)/32)-534.5,[k+'_mult']:1,[k+'_asc_mult']:1});crew[name]=projectGangMember(m,null,0);
+  const m={name,task:'Work'};for(const k of ['hack','str','def','dex','agi','cha'])Object.assign(m,{[k+'_exp']:Math.exp(((k==='def'?def:300)+200.1)/32)-534.6,[k+'_mult']:1,[k+'_asc_mult']:1});crew[name]=projectGangMember(m,null,0);
  }
  const build=Function('gangWarfareWorkFractions','gangWarfareProductionFactor','gangObjectiveValue','projectGangMember','planGangWantedCrew','gangWantedTolerance','dictMembers','lockedNames',
   `const expectedAscensionAt=()=>null,gangEquipmentLifetime=(_,h)=>h,activeWantedPreparation=()=>null;const warfare=${JSON.stringify(warfare)},locked=lockedNames,allTaskNames=['Work','Train Combat'],growthHorizon={seconds:100},equipmentBonus=0,shadow=1,growthFocus='money',plannedAscensions=new Set(),gang={respect:1000,wantedLevel:1,respectGainRate:0},wantedPenaltyThreshold=.01;
@@ -85,7 +85,7 @@ test('executed equipment quote includes whole-crew changes in power eligibility'
    ${source.slice(start,end)};return evaluate;`);
  const evaluate=build(gangWarfareWorkFractions,gangWarfareProductionFactor,gangObjectiveValue,projectGangMember,planGangWantedCrew,gangWantedTolerance,crew,[]);
  const q=evaluate(crew.B,{type:'Augmentation',stats:{def:3}},crew);
- close(q.moneyGain,50);close(q.objectiveGain,50);
+ close(q.moneyGain,0);close(q.objectiveGain,0);
  const trainingQuote=build(gangWarfareWorkFractions,gangWarfareProductionFactor,gangObjectiveValue,projectGangMember,planGangWantedCrew,gangWantedTolerance,crew,['A']);
  close(trainingQuote(crew.B,{type:'Augmentation',stats:{def:3}},crew).moneyGain,0);
 });

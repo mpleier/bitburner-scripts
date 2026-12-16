@@ -12,7 +12,25 @@ const labAugmentNames={
  'The Staff':['The Staff','The St4ff of Asclepius'],
  'The Law':['The Law','The L4w of Bayes'],
  'The Sword':['The Sword','The B1ade of Solomonoff'],
- 'The Red Pill':['The Red Pill']};
+ 'The Red Pill':['The Red Pill'],
+ 'The Thread':['The Thread','The Thr3ad of Ariadne']};
+// Augmentations.ts rewards with effects the scripts value: The B1ade of Solomonoff raises hacking 10%;
+// The Thr3ad of Ariadne raises hacking and hacking_exp 1% per installed spool.
+const labAugmentHackingMults={'The Sword':{hacking:1.1},'The Thread':{hacking:1.01,hacking_exp:1.01}};
+const labOrder=['The Broken Wings','The Boots','The Hammer','The Staff','The Law','The Sword'];
+const labOrderBn15=['The Broken Wings','The Boots','The Hammer','The Staff','The Red Pill','The Law','The Sword'];
+function labAugmentInstalled(name,owned){return (labAugmentNames[name]||[name]).some(alias=>owned.includes(alias));}
+function nextLabRewardAugment(owned,bitNode,allowRedPill){
+ const bn15=Number(bitNode)===15,order=bn15?labOrderBn15:labOrder;
+ const missing=order.find(name=>!labAugmentInstalled(name,owned));
+ if(missing)return missing;
+ if(!bn15&&allowRedPill>0&&!labAugmentInstalled('The Red Pill',owned))return 'The Red Pill';
+ return 'The Thread';
+}
+function valuedLabAugment(name){
+ const stats=labAugmentHackingMults[name];if(!stats)return false;
+ return Number(stats.hacking??1)>1||Number(stats.hacking_exp??1)>1;
+}
 /** The next labyrinth is selected by installed lab augmentations, not by a currently visible host. */
 export function nextLabCharismaTarget(owned=[],bitNode=null){
  const list=Array.isArray(owned)?owned:[],order=Number(bitNode)===15?labAugmentOrderBn15:labAugmentOrder;
@@ -20,17 +38,19 @@ export function nextLabCharismaTarget(owned=[],bitNode=null){
  const index=Math.min(installed,labCharismaTargets.length-1);
  return {target:labCharismaTargets[index],labIndex:index};
 }
-/** The labyrinth cache rewards an augmentation; The Red Pill is only useful when its reward multiplier is positive and it is not owned, while other rewards (Dark Net money) matter only when their multiplier is positive. */
+/** The labyrinth cache rewards an augmentation; The Red Pill is only useful when its reward multiplier is positive and it is not owned, while other rewards matter when their multiplier is positive or the next tier grants an unowned augmentation with a valued hacking multiplier. */
 export function charismaLabyrinthValue({owned=[],bitNode=null,multipliers=null}={}){
  const list=Array.isArray(owned)?owned:[],node=Number(bitNode);
  let mults=multipliers&&typeof multipliers==='object'?multipliers:null;
  if(!mults&&Number.isFinite(node)&&node>0)try{mults=fallbackBitNodeMultipliers(Math.floor(node));}catch{}
  const numeric=(key,fallback)=>{const value=Number(mults?.[key]);return Number.isFinite(value)?value:fallback;};
  const redPillMultiplier=numeric('DarknetLabyrinthRewardsTheRedPill',1),moneyMultiplier=numeric('DarknetMoneyMultiplier',1);
- const redPillOwned=list.includes('The Red Pill'),redPillValue=!redPillOwned&&redPillMultiplier>0,otherValue=moneyMultiplier>0;
- if(redPillValue)return {value:true,reason:'The next labyrinth can reward The Red Pill',redPillValue,otherValue};
- if(otherValue)return {value:true,reason:redPillOwned?'The Red Pill is owned; other labyrinth rewards stay positive':'Other labyrinth rewards stay positive in this BitNode',redPillValue,otherValue};
- return {value:false,reason:redPillOwned?'The Red Pill is owned and this BitNode zeros other labyrinth rewards':'This BitNode zeros the Red Pill reward and Dark Net money rewards',redPillValue,otherValue};
+ const redPillOwned=labAugmentInstalled('The Red Pill',list),redPillValue=!redPillOwned&&redPillMultiplier>0,otherValue=moneyMultiplier>0;
+ const nextReward=nextLabRewardAugment(list,node,redPillMultiplier),augmentValue=!labAugmentInstalled(nextReward,list)&&valuedLabAugment(nextReward);
+ if(redPillValue)return {value:true,reason:'The next labyrinth can reward The Red Pill',reward:nextReward,redPillValue,otherValue,augmentValue};
+ if(augmentValue)return {value:true,reason:`The next labyrinth rewards ${nextReward} with a valued hacking multiplier`,reward:nextReward,redPillValue,otherValue,augmentValue};
+ if(otherValue)return {value:true,reason:redPillOwned?'The Red Pill is owned; other labyrinth rewards stay positive':'Other labyrinth rewards stay positive in this BitNode',reward:nextReward,redPillValue,otherValue,augmentValue};
+ return {value:false,reason:redPillOwned?'The Red Pill is owned and this BitNode zeros other labyrinth rewards':'This BitNode zeros the Red Pill reward and Dark Net money rewards',reward:nextReward,redPillValue,otherValue,augmentValue};
 }
 export function charismaGate(info,charisma,feedback=false){return (info?.modelId==='(The Labyrinth)'||feedback)&&Number.isFinite(info.requiredCharismaSkill)&&Number.isFinite(charisma)&&charisma<info.requiredCharismaSkill;}
 export function passiveCharismaRate(previous,current){

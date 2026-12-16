@@ -106,3 +106,17 @@ test('a node where the labyrinth Red Pill reward has value keeps the charisma go
  const goal=await coordinateCharismaGoal(ns,[],reset,now);
  assert.equal(goal.state,'target');assert.equal(goal.target,3500);assert.equal(goal.host,null);
 });
+test('BN8 still values the next labyrinth tier when it rewards the hacking-multiplier Sword',async()=>{
+ const now=100000,files=new Map(),reset={lastNodeReset:1,lastAugReset:2,currentNode:8};
+ const owned=['The W1ngs of Icarus','The B00ts of Perseus','The H4mmer of Daedalus','The St4ff of Asclepius','The L4w of Bayes'];
+ const ns={pid:1,getPlayer:()=>({skills:{charisma:2500}}),dnet:{getServerDetails:()=>({})},singularity:{getOwnedAugmentations:()=>owned},write:async(f,v)=>files.set(f,v),fileExists:()=>false};
+ const goal=await coordinateCharismaGoal(ns,[],reset,now);
+ assert.equal(goal.state,'target');assert.equal(goal.target,3500);
+});
+test('BN8 does not value the 2500-charisma Staff tier that lacks a hacking multiplier',async()=>{
+ const now=100000,files=new Map(),reset={lastNodeReset:1,lastAugReset:2,currentNode:8};
+ const owned=['The W1ngs of Icarus','The B00ts of Perseus','The H4mmer of Daedalus'];
+ const ns={pid:1,getPlayer:()=>({skills:{charisma:1500}}),dnet:{getServerDetails:()=>({})},singularity:{getOwnedAugmentations:()=>owned},write:async(f,v)=>files.set(f,v),fileExists:()=>false};
+ const goal=await coordinateCharismaGoal(ns,[],reset,now);
+ assert.equal(goal.state,'no-value');assert.equal(goal.target,null);
+});

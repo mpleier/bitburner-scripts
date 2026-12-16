@@ -55,6 +55,17 @@ export function stockSnapshotExpression(has4s,mock) {
 }
 
 /** A producer-owned, reset-scoped signal contract. Mock holdings cannot drive real hacks. */
+export function stockManipulationDirections(positions,symbols) {
+ const grow={},hack={};
+ for(const server of Object.keys(symbols)){
+  const pos=positions?.[symbols[server]];
+  if(!pos)continue;
+  const long=pos.sharesLong>0,short=pos.sharesShort>0;
+  grow[server]=long||(!short&&pos.prob>=0.5);
+  hack[server]=short||(!long&&pos.prob<0.5);
+ }
+ return {grow,hack};
+}
 export function stockManipulationSnapshot(stocks,pid,reset,mock=false,at=Date.now()) {
  return {schemaVersion:1,pid,at,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,mock,
   positions:Object.fromEntries(stocks.map(s=>[s.sym,{prob:s.prob,sharesLong:s.sharesLong,sharesShort:s.sharesShort}]))};

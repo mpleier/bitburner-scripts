@@ -39,7 +39,7 @@ test('stock holdings count toward the corporation startup, and allowances only d
 
 test('autopilot liquidates stocks once when only stocks cover the startup', () => {
  const a = readFileSync(new URL('../autopilot.js', import.meta.url), 'utf8');
- assert.match(a, /spendingPlan\(\{money:player\.money,reserve:Number\(ns\.read\('reserve\.txt'\)\)\|\|0,homeRam,node:resetInfo\.currentNode,ownerPid:ns\.pid,reset:resetInfo\.lastAugReset,signals,stocks\}\)/);
+ assert.match(a, /spendingPlan\(\{money:player\.money,reserve:Number\(ns\.read\('reserve\.txt'\)\)\|\|0,homeRam,node:resetInfo\.currentNode,ownerPid:ns\.pid,reset:resetInfo\.lastAugReset,signals,stocks,bitNodeMults\}\)/);
  assert.match(a, /launchScriptHelper\(ns,'stockmaster\.js',\['--liquidate'\]\);/);
 });
 

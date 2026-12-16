@@ -8,7 +8,7 @@ import {updateHackingProcessBudget,hackingProcessInventory,reserveHackingProcess
 import {runBackgroundCheck,backgroundHealthSnapshot,backgroundJobDue,backgroundJobDispatched} from './background-job-policy.js';
 import {sharedNetworkSnapshot} from './network-snapshot-policy.js';
 import {createXpCapacityRecord} from './xp-capacity-policy.js';
-import {readStockManipulationSnapshot} from './stock-policy.js';
+import {readStockManipulationSnapshot,stockManipulationDirections} from './stock-policy.js';
 import {hackingWorker,commitHackingCapacity,withHackingLoopCapacity,ownedHackingLoopCounts,requestStockHackingDrain,coordinateHackingDrain} from './hacking-drain-policy.js';
 import {hashSpendingDecision,spendHashesWithPolicy} from './hash-spending-policy.js';
 import {restoreHgwTiming,adaptiveHgwTiming} from './progression-improvements-policy.js';
@@ -2429,14 +2429,12 @@ export async function main(ns) {
         }
         failedStockUpdates=0;
         const updatedPositions=signal.positions;
-        // Strengthen whatever trend a stock currently has, whether we own it or not
-        const newShouldManipulateGrow = {}, newShouldManipulateHack = {}, newServersWithOwnedStock = [];
-        Object.keys(serverStockSymbols).forEach(server => {
-            const sym = serverStockSymbols[server];
-            const pos = updatedPositions[sym];
-            newShouldManipulateGrow[server] = pos.sharesLong > 0 ? true : pos.prob >= 0.5; // If bullish, grow should be made to influence stock
-            newShouldManipulateHack[server] = pos.sharesShort > 0 ? true : pos.prob < 0.5; // If bearish, hack should be made to influence stock
-            if (pos.sharesLong > 0 || pos.sharesShort > 0) newServersWithOwnedStock.push(server); // Keep track of servers we own stock in so we can prioritize hacking them in stockFocus mode
+        // Strengthen whatever trend a stock currently has, whether we own it or not.
+        // Held longs only grow and held shorts only hack, so XP-farm hacks cannot lower a long's forecast.
+        const {grow:newShouldManipulateGrow,hack:newShouldManipulateHack}=stockManipulationDirections(updatedPositions,serverStockSymbols);
+        const newServersWithOwnedStock = Object.keys(serverStockSymbols).filter(server => {
+            const pos = updatedPositions[serverStockSymbols[server]];
+            return pos.sharesLong > 0 || pos.sharesShort > 0; // Keep track of servers we own stock in so we can prioritize hacking them in stockFocus mode
         });
         if(!stockFocus&&loopingMode){
             const retireGrow=Object.keys(shouldManipulateGrow).filter(server=>shouldManipulateGrow[server]&&!newShouldManipulateGrow[server]);

@@ -4,9 +4,8 @@ const day=24*hour;
 
 /** Inverse of the native skill formula, including the integer-level boundary rounding. */
 export function hackingExperienceForLevel(level,multiplier) {
- if(!Number.isFinite(level)||!Number.isFinite(multiplier)||multiplier<=0)return null;
- const skill=Math.floor(level);
- if(skill<1)return null;
+ if(!Number.isSafeInteger(level)||level<1||!Number.isFinite(multiplier)||multiplier<=0)return null;
+ const skill=level;
  let value=Math.max(0,Math.exp((skill/multiplier+200)/32)-534.6);
  if(!Number.isFinite(value))return null;
  const calc=exp=>Math.max(1,Math.floor(multiplier*(32*Math.log(exp+534.6)-200)));

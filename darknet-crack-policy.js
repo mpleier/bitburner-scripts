@@ -27,6 +27,7 @@ export function timeoutBackoffMs(instability, attempt = 0) {
  *  policy module has to be added here or the workers deploy with a stale import. */
 export const DARKNET_CODE_FILES = Object.freeze([
   'darknet-node.js', 'darknet-loot.js', 'darknet-auth.js', 'darknet-bleed.js', 'darknet-stasis.js',
+  'bitnode-fallbacks.js',
   'darknet-cache.js', 'darknet-cache-watch.js', 'darknet-solvers.js', 'darknet-crack-policy.js',
   'darknet-throughput-policy.js', 'darknet-charisma-policy.js', 'darknet-ram-policy.js', 'darknet-ram.js',
   'darknet-credentials.js', 'darknet-feedback.js', 'darknet-advanced.js', 'darknet-labyrinth-policy.js',

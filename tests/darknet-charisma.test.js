@@ -87,3 +87,22 @@ test('augmentation preparation, another activity owner and exhausted budgets can
   await train(f.ns);assert.equal(f.studies(),0,mode);assert.equal(f.stops(),0,mode);
  }
 });
+test('BitNode-zeroed labyrinth rewards publish no-value instead of a charisma goal',async()=>{
+ const now=100000,files=new Map(),reset={lastNodeReset:1,lastAugReset:2,currentNode:8},report={live:true,at:now,neighbours:['lab'],charismaBlocked:[{host:'lab',at:now,required:1500,modelId:'(The Labyrinth)'}]};
+ const ns={pid:1,getPlayer:()=>({skills:{charisma:1426}}),dnet:{getServerDetails:()=>({hasSession:false,modelId:'(The Labyrinth)',requiredCharismaSkill:1500})},write:async(f,v)=>files.set(f,v),fileExists:()=>true,ps:()=>[],getScriptRam:()=>0,getServerMaxRam:()=>1000,getServerUsedRam:()=>0,exec:()=>assert.fail('no trainer may start in a no-value node')};
+ const goal=await coordinateCharismaGoal(ns,[report],reset,now);
+ assert.equal(goal.state,'no-value');assert.equal(goal.target,null);assert.match(goal.reason,/zeros/);
+ assert.equal(JSON.parse(files.get(charismaGoalFile)).state,'no-value');
+});
+test('installed-labyrinth fallback also stands down when the node zeros its rewards',async()=>{
+ const now=100000,files=new Map(),reset={lastNodeReset:1,lastAugReset:2,currentNode:8};
+ const ns={pid:1,getPlayer:()=>({skills:{charisma:100}}),dnet:{getServerDetails:()=>({})},singularity:{getOwnedAugmentations:()=>[]},write:async(f,v)=>files.set(f,v),fileExists:()=>false};
+ const goal=await coordinateCharismaGoal(ns,[],reset,now);
+ assert.equal(goal.state,'no-value');assert.equal(goal.target,null);
+});
+test('a node where the labyrinth Red Pill reward has value keeps the charisma goal',async()=>{
+ const now=100000,files=new Map(),reset={lastNodeReset:1,lastAugReset:2,currentNode:15};
+ const ns={pid:1,getPlayer:()=>({skills:{charisma:100}}),dnet:{getServerDetails:()=>({})},singularity:{getOwnedAugmentations:()=>['The Broken Wings','The Boots','The Hammer','The Staff','The Red Pill']},write:async(f,v)=>files.set(f,v),fileExists:()=>false};
+ const goal=await coordinateCharismaGoal(ns,[],reset,now);
+ assert.equal(goal.state,'target');assert.equal(goal.target,3500);assert.equal(goal.host,null);
+});

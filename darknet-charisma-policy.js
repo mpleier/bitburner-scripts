@@ -1,3 +1,4 @@
+import {fallbackBitNodeMultipliers} from './bitnode-fallbacks.js';
 export const charismaGoalFile='tasks/dnet-charisma-goal.json',charismaTrainingFile='tasks/dnet-charisma-training.json',charismaLedgerFile='tasks/dnet-charisma-ledger.json',charismaTrainerFile='darknet-charisma.js';
 const labAugmentOrder=['The Broken Wings','The Boots','The Hammer','The Staff','The Law','The Sword'];
 const labAugmentOrderBn15=['The Broken Wings','The Boots','The Hammer','The Staff','The Red Pill','The Law','The Sword'];
@@ -18,6 +19,18 @@ export function nextLabCharismaTarget(owned=[],bitNode=null){
  const installed=order.filter(name=>(labAugmentNames[name]||[name]).some(alias=>list.includes(alias))).length;
  const index=Math.min(installed,labCharismaTargets.length-1);
  return {target:labCharismaTargets[index],labIndex:index};
+}
+/** The labyrinth cache rewards an augmentation; The Red Pill is only useful when its reward multiplier is positive and it is not owned, while other rewards (Dark Net money) matter only when their multiplier is positive. */
+export function charismaLabyrinthValue({owned=[],bitNode=null,multipliers=null}={}){
+ const list=Array.isArray(owned)?owned:[],node=Number(bitNode);
+ let mults=multipliers&&typeof multipliers==='object'?multipliers:null;
+ if(!mults&&Number.isFinite(node)&&node>0)try{mults=fallbackBitNodeMultipliers(Math.floor(node));}catch{}
+ const numeric=(key,fallback)=>{const value=Number(mults?.[key]);return Number.isFinite(value)?value:fallback;};
+ const redPillMultiplier=numeric('DarknetLabyrinthRewardsTheRedPill',1),moneyMultiplier=numeric('DarknetMoneyMultiplier',1);
+ const redPillOwned=list.includes('The Red Pill'),redPillValue=!redPillOwned&&redPillMultiplier>0,otherValue=moneyMultiplier>0;
+ if(redPillValue)return {value:true,reason:'The next labyrinth can reward The Red Pill',redPillValue,otherValue};
+ if(otherValue)return {value:true,reason:redPillOwned?'The Red Pill is owned; other labyrinth rewards stay positive':'Other labyrinth rewards stay positive in this BitNode',redPillValue,otherValue};
+ return {value:false,reason:redPillOwned?'The Red Pill is owned and this BitNode zeros other labyrinth rewards':'This BitNode zeros the Red Pill reward and Dark Net money rewards',redPillValue,otherValue};
 }
 export function charismaGate(info,charisma,feedback=false){return (info?.modelId==='(The Labyrinth)'||feedback)&&Number.isFinite(info.requiredCharismaSkill)&&Number.isFinite(charisma)&&charisma<info.requiredCharismaSkill;}
 export function passiveCharismaRate(previous,current){
@@ -56,11 +69,18 @@ export function planCharismaInterrupt({remainingXp,passiveRate,quotes,secondsUse
 /** Live adjacent observations take priority; installed lab progress supplies a standing target. */
 export async function coordinateCharismaGoal(ns,reports,reset,now=Date.now()){
  const player=ns.getPlayer(),candidates=[];
+ let owned=[];try{const list=ns.singularity?.getOwnedAugmentations(false);if(Array.isArray(list))owned=list;}catch{}
+ const value=charismaLabyrinthValue({owned,bitNode:reset?.currentNode});
+ if(!value.value){
+  const goal={version:1,ownerPid:ns.pid,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,at:now,expiresAt:now+90000,state:'no-value',reason:value.reason,host:null,target:null,current:player.skills.charisma};
+  await ns.write(charismaGoalFile,JSON.stringify(goal),'w');
+  return goal;
+ }
  for(const r of reports){if(!r.live||r.at>now||now-r.at>90000||!Array.isArray(r.neighbours))continue;for(const t of (r.charismaBlocked||[]).slice(0,16))if(t&&r.neighbours.includes(t.host)&&t.at<=now&&now-t.at<=120000&&t.modelId==='(The Labyrinth)'&&Number.isFinite(t.required)&&t.required>player.skills.charisma)candidates.push(t);}
  const seen=new Set();let selected=null;
  for(const t of candidates.sort((a,b)=>a.required-b.required).slice(0,32)){if(seen.has(t.host))continue;seen.add(t.host);try{const d=ns.dnet.getServerDetails(t.host);if(d.isOnline!==false&&d.hasSession!==true&&d.modelId===t.modelId&&d.requiredCharismaSkill===t.required){selected=t;break;}}catch{}}
  // No labyrinth is visible yet: keep training toward the next lab unlocked by installed lab augments.
- if(!selected)try{const next=nextLabCharismaTarget(ns.singularity?.getOwnedAugmentations(false),reset.currentNode);if(next.target>player.skills.charisma)selected={host:null,required:next.target,modelId:'(The Labyrinth)',fallback:true};}catch{}
+ if(!selected)try{const next=nextLabCharismaTarget(owned,reset?.currentNode);if(next.target>player.skills.charisma)selected={host:null,required:next.target,modelId:'(The Labyrinth)',fallback:true};}catch{}
  const goal={version:1,ownerPid:ns.pid,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,at:now,expiresAt:now+90000,state:selected?'target':'none',host:selected?.host??null,target:selected?.required??null,current:player.skills.charisma};
  await ns.write(charismaGoalFile,JSON.stringify(goal),'w');
  if(selected&&ns.fileExists(charismaTrainerFile,'home')&&!ns.ps('home').some(p=>p.filename===charismaTrainerFile)){

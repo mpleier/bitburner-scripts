@@ -142,3 +142,15 @@ test('sleeve.js reads the charisma goal and returns a Leadership university cour
   assert.equal(command, 'ns.sleeve.setToUniversityCourse(ns.args[0], ns.args[1], ns.args[2])');
   assert.deepEqual([...args], [0, 'ZB Institute of Technology', 'Leadership']);
 });
+
+test('charisma assist stands down for an absent or no-value goal', () => {
+  for (const badGoal of [null, {...goal, state: 'no-value', target: null, reason: 'BitNode zeros labyrinth rewards'}]) {
+    const plan = planSleeveCharismaAssist(basePlan({goal: badGoal}));
+    assert.equal(plan.active, false);
+    assert.deepEqual(plan.assignments, {});
+    assert.equal(plan.target, null);
+  }
+  const explicit = planSleeveCharismaAssist(basePlan({goal: {...goal, state: 'no-value', target: null, reason: 'BitNode zeros labyrinth rewards'}}));
+  assert.equal(explicit.state, 'no-value');
+  assert.equal(explicit.reason, 'BitNode zeros labyrinth rewards');
+});

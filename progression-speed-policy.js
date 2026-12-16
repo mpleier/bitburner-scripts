@@ -34,7 +34,7 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
  const candidate=same?(previous.rateBaseline||previous):null;
  const baseline=candidate&&Number.isFinite(candidate.at)&&Number.isFinite(candidate.worth)&&candidate.at<=snapshot.at&&snapshot.at-candidate.at<=5*minute?candidate:null;
  const dt=baseline?(snapshot.at-baseline.at)/1000:0,measured=dt>=30;
- const current={at:snapshot.at,worth:snapshot.worth,reputation:snapshot.reputation,income:snapshot.income,workFaction:snapshot.workFaction,workType:snapshot.workType,gangFaction:snapshot.gangFaction};
+ const current={at:snapshot.at,worth:snapshot.worth,reputation:snapshot.reputation,income:snapshot.income,stock:snapshot.stock??snapshot.stockStatus,workFaction:snapshot.workFaction,workType:snapshot.workType,gangFaction:snapshot.gangFaction};
  const cashEstimate=stabilizeAugmentationIncome({snapshot,baseline,previous:baseline?previous:null,augReset,measured});
  const cashRate=cashEstimate.rate,factionCashRate=cashEstimate.factionRate;
  const repRates=measured?Object.fromEntries(Object.entries(snapshot.reputation||{}).map(([f,r])=>[f,
@@ -50,7 +50,7 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
  const factionRecovery=observeFactionRecovery(previous?.factionRecovery,{snapshot,reset:{lastNodeReset:nodeReset,lastAugReset:augReset},rates:reputationWorkRates,now});
  const recoveryDelays=factionRecoveryDelays(factionRecovery,{snapshot,rates:reputationWorkRates,now});
  const observation={factionRecovery,reputationWorkRates,augReset,...current,fingerprint,lastGrowthAt,cashRate,cashRateDuringFactionWork:factionCashRate,repRates,cashObservation:cashEstimate.state,cashRateBasis:cashEstimate.reason,
-  rateBaseline:measured||!baseline?current:{at:baseline.at,worth:baseline.worth,reputation:baseline.reputation,income:baseline.income,workFaction:baseline.workFaction,workType:baseline.workType,gangFaction:baseline.gangFaction},
+  rateBaseline:measured||!baseline?current:{at:baseline.at,worth:baseline.worth,reputation:baseline.reputation,income:baseline.income,stock:baseline.stock,workFaction:baseline.workFaction,workType:baseline.workType,gangFaction:baseline.gangFaction},
   rateMeasuredAt:measured?snapshot.at:baseline?previous.rateMeasuredAt??null:null};
  const seconds=(gap,rate)=>gap<=0?0:rate>0?gap/rate:Infinity;
  let next=null;const waitCandidates=[],reputationTargets=[];
@@ -426,12 +426,24 @@ export function estimateMixedAugmentationWait({requirements,cost,worth,cashRate,
 }
 
 
-/** Source counters exclude stock valuations and non-repeatable reward categories.
- * A short, bounded lower-median history limits spikes; the newest low interval wins. */
+/** Recurring source counters plus comparable realized stock profit; stock valuations and
+ * non-repeatable reward categories are excluded. A short, bounded lower-median history limits spikes. */
 export function stabilizeAugmentationIncome({snapshot,baseline,previous,augReset,measured=false}) {
  const sourced=Object.hasOwn(snapshot,'income'),mode=sourced?'sources-v1':'legacy-worth-v1',now=snapshot.at;
  const empty={schemaVersion:1,augReset,mode,at:now,samples:[]};
  const keys=['hacking','hacknet','gang','sleeves','work','crime','corporation','bladeburner'];
+ const stockRecord=source=>{
+  const stock=source?.income?.stock??source?.stock??source?.stockStatus;
+  if(!stock||!Number.isFinite(stock.at)||!Number.isFinite(stock.realizedProfit))return null;
+  const at=Number.isFinite(source?.income?.at)?source.income.at:source?.at;
+  if(Number.isFinite(at)&&(stock.at>at+30000||at-stock.at>30000))return null;
+  if(Number.isFinite(stock.augReset)&&stock.augReset!==augReset)return null;
+  return stock;
+ };
+ const comparableStock=(current,base)=>current&&base&&
+  (current.pid===undefined||base.pid===undefined||current.pid===base.pid)&&
+  (current.nodeReset===undefined||base.nodeReset===undefined||current.nodeReset===base.nodeReset)&&
+  (current.augReset===undefined||base.augReset===undefined||current.augReset===base.augReset);
  const validIncome=(income,at)=>income&&Number.isFinite(income.at)&&income.at<=at&&at-income.at<=30000&&
   income.sources&&keys.every(key=>Number.isFinite(income.sources[key]));
  const validPrevious=previous?.cashObservation?.schemaVersion===1&&previous.cashObservation.augReset===augReset&&
@@ -462,6 +474,11 @@ export function stabilizeAugmentationIncome({snapshot,baseline,previous,augReset
   const rateFor=channels=>channels.reduce((sum,key)=>sum+Math.max(0,snapshot.income.sources[key]-baseline.income.sources[key]),0)/duration;
   raw=rateFor(keys);
   factionRaw=rateFor(keys.filter(key=>key!=='work'&&key!=='crime'));
+  const currentStock=stockRecord(snapshot),baseStock=stockRecord(baseline);
+  if(comparableStock(currentStock,baseStock)){
+   const stockRate=Math.max(0,(currentStock.realizedProfit-baseStock.realizedProfit)/duration);
+   if(Number.isFinite(stockRate)){raw+=stockRate;factionRaw+=stockRate;}
+  }
  }else raw=factionRaw=Math.max(0,(snapshot.worth-baseline.worth)/duration);
  if(!Number.isFinite(raw)||raw<0||!Number.isFinite(factionRaw)||factionRaw<0)return {rate:0,factionRate:0,state:empty,reason:'Invalid income evidence'};
  if(!samples.length||samples.at(-1).at<now)samples=[...samples,{at:now,rate:raw,factionRate:factionRaw}].slice(-5);

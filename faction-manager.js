@@ -289,6 +289,12 @@ export async function main(ns) {
         }
         let income=null;
         try{income=await getNsDataThroughFile(ns,'({at:Date.now(),sources:ns.getMoneySources().sinceInstall,...((w)=>({workFaction:w?.type==="FACTION"?w.factionName:null,workType:w?.factionWorkType??null}))(ns.singularity.getCurrentWork())})','/Temp/augmentation-income-sources.txt');}catch{}
+        if(income)try{
+            const stock=JSON.parse(ns.read('tasks/stock-status.json'));
+            if(stock&&Number.isFinite(stock.at)&&Number.isFinite(stock.realizedProfit)&&Number.isSafeInteger(stock.pid)&&
+                Number.isFinite(stock.nodeReset)&&Number.isFinite(stock.augReset))
+                income={...income,stock:{at:stock.at,pid:stock.pid,nodeReset:stock.nodeReset,augReset:stock.augReset,realizedProfit:stock.realizedProfit}};
+        }catch{}
         const speedSnapshot={income,resetEconomics,gangFaction,gangRepRate:gangFaction?Math.max(0,gangInfo.respectGainRate||0)*5*playerData.mults.faction_rep*(1+(factionData[gangFaction]?.favor||0)/100)/75:0,workFaction:income?.workFaction,workType:income?.workType,repMultiplier:playerData.mults.faction_rep,factionFavor:Object.fromEntries(Object.values(factionData).filter(f=>f.joined).map(f=>[f.name,f.favor])),nodeReset:resetInfo.lastNodeReset,ownershipSignature:ownershipSnapshot.signature,donationUnitCost:playerData.mults.faction_rep>0&&bitNodeMults.FactionWorkRepGain>0?1e6/playerData.mults.faction_rep/bitNodeMults.FactionWorkRepGain:null,installedCount:installedAugmentations.filter(n=>n!==strNF).length,requiredCount:bitNodeMults.DaedalusAugsRequirement||30,at:Date.now(),augReset:resetInfo.lastAugReset,worth:playerData.money+stockValue,
             soa:{installed:installedAugmentations.includes(wksAugmentation),queued:augsAwaitingInstall.includes(wksAugmentation),infiltration:readSoAInfiltrationIncome(ns)},
             ready:readyAugs.map(name=>({name,stats:augmentationData[name]?.stats||{}})),

@@ -4,6 +4,7 @@ import {observeFactionRecovery,factionRecoveryDelays} from './faction-recovery-p
 import {augmentationReputationForecast} from './augmentation-reputation-policy.js';
 import {incomeRecoveryQuote} from './income-recovery-policy.js';
 import {hackingRecoveryQuote} from './hacking-recovery-policy.js';
+import {augmentationHackingTimeSaved,basketHackingTimeSaved,normalizeHackingRequirement,hackingInstallValuation} from './augmentation-hacking-policy.js';
 /** Conservative estimates for progression; no native actions or promised finish times. */
 const minute=60000;
 /** Extend only with a conservative route bound; retain a margin before expected completion. */
@@ -24,7 +25,7 @@ export function augmentationRouteForecast(plan,reset,now=Date.now()) {
  return {remainingMs:route.etaMs,lowerMs:Number.isFinite(route.lowerMs)&&route.lowerMs>=0&&route.lowerMs<=route.etaMs?route.lowerMs:null};
 }
 
-export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elapsed=0,node=1,firstBn9=false,combat=false,baseDelay=5*minute,homeRam=0,hackingGoal=false,combatRecovery=null,hackingRecovery=null,incomeRecovery=null,nodeReset=null,combatTarget=null,routeRemainingMs=null,routeLowerMs=null,casinoFunding=null}){
+export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elapsed=0,node=1,firstBn9=false,combat=false,baseDelay=5*minute,homeRam=0,hackingGoal=false,combatRecovery=null,hackingRecovery=null,incomeRecovery=null,nodeReset=null,combatTarget=null,routeRemainingMs=null,routeLowerMs=null,casinoFunding=null,hackingRequirement=null,stockLossMs=0}){
  const fallback={earlyInstall:false,delayMs:baseDelay,bottleneck:homeRam<64?'ram':hackingGoal?'hacking':'balanced',reason:'Waiting for fresh augmentation evidence'};
  if(!snapshot||snapshot.augReset!==augReset||!Number.isFinite(snapshot.at)||snapshot.at>now||now-snapshot.at>5*minute)return {...fallback,observation:previous};
  if(!Number.isFinite(snapshot.worth)||snapshot.worth<0)return {...fallback,observation:previous};
@@ -53,6 +54,7 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
   rateBaseline:measured||!baseline?current:{at:baseline.at,worth:baseline.worth,reputation:baseline.reputation,income:baseline.income,stock:baseline.stock,workFaction:baseline.workFaction,workType:baseline.workType,gangFaction:baseline.gangFaction},
   rateMeasuredAt:measured?snapshot.at:baseline?previous.rateMeasuredAt??null:null};
  const seconds=(gap,rate)=>gap<=0?0:rate>0?gap/rate:Infinity;
+ const hackingContext=normalizeHackingRequirement(snapshot.hackingRequirement||snapshot.hackingContext||hackingRequirement);
  let next=null;const waitCandidates=[],reputationTargets=[];
  for(const target of snapshot.targets||[]){
   if(!Number.isFinite(target.cost)||!Number.isFinite(target.rep))continue;
@@ -81,9 +83,16 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
   const eta=Math.min(baselineSeconds,mixed?.seconds??Infinity)*1000;
   const funding=useMixed?mixed:null;
   const cashTarget=target.cost+(useMixed?mixed.donationCost:donation<workWait?target.donationCost:0);
-  if(!next||eta<next.eta)next={name:target.name,eta,cashTarget,bottleneck:useMixed?(mixed.cashSeconds>=mixed.reputationSeconds?'cash':'reputation'):donation<workWait?'cash':rep>workCash?'reputation':'cash',funding};
-  if(typeof target.name==='string'&&Number.isFinite(eta)&&eta>0)reputationTargets.push({...target,eta});
-  if(typeof target.name==='string'&&Number.isFinite(eta)&&eta>0)waitCandidates.push({name:target.name,eta,stats:target.stats||{},funding,cashTarget});
+  const targetHacking=hackingContext?augmentationHackingTimeSaved(target.stats,hackingContext):null;
+  const hackingTimeSavedMs=targetHacking&&targetHacking.timeSavedMs>0?targetHacking.timeSavedMs:0;
+  const hackingEtaAfterMs=targetHacking?targetHacking.afterMs:null;
+  const completionEtaMs=Number.isFinite(eta)?(targetHacking?eta+targetHacking.afterMs:eta):Infinity;
+  if(!next||completionEtaMs<next.completionEtaMs||completionEtaMs===next.completionEtaMs&&eta<next.eta)
+   next={name:target.name,eta,cashTarget,bottleneck:useMixed?(mixed.cashSeconds>=mixed.reputationSeconds?'cash':'reputation'):donation<workWait?'cash':rep>workCash?'reputation':'cash',funding,completionEtaMs,
+    ...(hackingContext?{hackingTimeSavedMs,hackingEtaAfterMs}:{})};
+  if(typeof target.name==='string'&&Number.isFinite(eta)&&eta>0)reputationTargets.push({...target,eta,
+   ...(hackingContext?{completionEtaMs,hackingTimeSavedMs,hackingEtaAfterMs}:{}),...(targetHacking?{hackingRequirementBeforeMs:targetHacking.beforeMs}: {})});
+  if(typeof target.name==='string'&&Number.isFinite(eta)&&eta>0)waitCandidates.push({name:target.name,eta,stats:target.stats||{},funding,cashTarget,hackingTimeSavedMs});
  }
  const channels=combat?{strength:.15,defense:.15,dexterity:.15,agility:.15,strength_exp:.08,defense_exp:.08,dexterity_exp:.08,agility_exp:.08,bladeburner_success_chance:.4,bladeburner_max_stamina:.12,bladeburner_stamina_gain:.12,bladeburner_analysis:.04}:{hacking:.35,hacking_exp:.15,hacking_speed:.2,hacking_money:.15};
  // Only repeatedly observed passive gang reputation may justify a bundle wait.
@@ -92,7 +101,8 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
  const bottleneck=homeRam<64?'ram':hackingGoal?'hacking':next&&Number.isFinite(next.eta)?next.bottleneck:'balanced';
  const reputationPlanningContext={schemaVersion:1,at:snapshot.at,augReset,nodeReset:snapshot.nodeReset,ownershipSignature:snapshot.ownershipSignature,
   horizonMs:augmentationPaybackHorizon(routeRemainingMs,routeLowerMs),worth:snapshot.worth,cashRate,factionCashRate,recoveryDelays,passiveFactions,repRates:{...reputationWorkRates,...passiveRates},reputation:snapshot.reputation||{},donationUnitCost:snapshot.donationUnitCost,
-  targets:(now-snapshot.at<=60000?reputationTargets:[]).filter(t=>Object.entries(channels).some(([k,w])=>w>0&&(t.stats?.[k]??1)>1)||t.priority>=0).sort((a,b)=>a.eta-b.eta).slice(0,4).map(t=>({...t,useful:true}))};
+  targets:(now-snapshot.at<=60000?reputationTargets:[]).filter(t=>Object.entries(channels).some(([k,w])=>w>0&&(t.stats?.[k]??1)>1)||t.priority>=0)
+   .sort((a,b)=>hackingContext?(a.completionEtaMs??a.eta)-(b.completionEtaMs??b.eta)||a.eta-b.eta:a.eta-b.eta).slice(0,4).map(t=>({...t,useful:true}))};
  let logGain=0;for(const aug of ready)for(const [key,weight]of Object.entries(channels)){const value=Number(aug.stats?.[key]??1);if(value>0&&Number.isFinite(value))logGain+=weight*Math.log(value);}
  // The wait basket may omit optional NF, but never invent augmentations absent from the install-now basket.
  const waitReady=snapshot.waitReady===undefined?ready:snapshot.waitReady;
@@ -136,7 +146,9 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
  reputationPlanningContext.recoveryAllowanceMs=warmup;
  const reputationForecast=augmentationReputationForecast(ready,reputationPlanningContext,estimateMixedAugmentationWait);
  const soaBenefit=soaInstallBenefit(snapshot,ready,{nodeReset,augReset,now,cashRate});
- const gain=Math.max(soaBenefit.gain,reputationForecast.gain,countMilestone ? .5 : 0,Math.max(0,Math.min(2,Math.expm1(logGain)*.5)));
+ const hackingInstallBasket=hackingContext?basketHackingTimeSaved(ready,hackingContext):null;
+ const hackingGain=hackingInstallBasket&&hackingInstallBasket.beforeMs>0?Math.min(1,Math.max(0,hackingInstallBasket.timeSavedMs/hackingInstallBasket.beforeMs)):0;
+ const gain=Math.max(soaBenefit.gain,reputationForecast.gain,countMilestone ? .5 : 0,Math.max(0,Math.min(2,Math.expm1(logGain)*.5)),hackingGain);
  const economics=snapshot.resetEconomics;
  const economicsKnown=!!economics?.known&&Number.isFinite(economics.replacementCost)&&economics.replacementCost>=0&&
   Number.isFinite(economics.gangLossPerSecond??0)&&(economics.gangLossPerSecond??0)>=0;
@@ -147,11 +159,16 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
  const rebuildMs=remainingRecoveryCost===0?0:remainingRecoveryCost!==null&&resetFundingRate>0?remainingRecoveryCost/resetFundingRate*1000:Infinity;
  const paybackMs=gain>0?warmup+warmup/gain+rebuildMs:Infinity,plateau=now-lastGrowthAt>=10*minute;
  const paybackLimitMs=augmentationPaybackHorizon(routeRemainingMs,routeLowerMs);
+  const hackingInstall=hackingContext?hackingInstallValuation({ready,context:hackingContext,recoveryMs:warmup,rebuildMs:Number.isFinite(rebuildMs)?rebuildMs:(rebuildMs===Infinity?Infinity:0),stockLossMs}):null;
+ const hackingInstallOverride=!recoveryBlocked&&hackingInstall?.override===true&&ready.some(a=>a.name!=='NeuroFlux Governor');
  let waitCandidate=null;const waitOptions=[];
  for(const candidate of waitBasketValid?waitCandidates:[]){
   let extra=0;for(const [key,weight]of Object.entries(channels)){const value=Number(candidate.stats[key]??1);if(value>0&&Number.isFinite(value))extra+=weight*Math.log(value);}
-  const combinedReputation=augmentationReputationForecast([...waitBasket,...(candidate.augmentations||[{name:candidate.name,stats:candidate.stats}])],reputationPlanningContext,estimateMixedAugmentationWait);
-  const combinedGain=Math.max(soaInstallBenefit(snapshot,waitBasket,{nodeReset,augReset,now,cashRate}).gain,combinedReputation.gain,countMilestone ? .5 : 0,Math.max(0,Math.min(2,Math.expm1(waitLogGain+extra)*.5)));
+  const candidateBasket=candidate.augmentations||[{name:candidate.name,stats:candidate.stats}];
+  const combinedReputation=augmentationReputationForecast([...waitBasket,...candidateBasket],reputationPlanningContext,estimateMixedAugmentationWait);
+  const waitHacking=hackingContext?basketHackingTimeSaved([...waitBasket,...candidateBasket],hackingContext):null;
+  const waitHackingGain=waitHacking&&waitHacking.beforeMs>0?Math.min(1,Math.max(0,waitHacking.timeSavedMs/waitHacking.beforeMs)):0;
+  const combinedGain=Math.max(soaInstallBenefit(snapshot,waitBasket,{nodeReset,augReset,now,cashRate}).gain,combinedReputation.gain,countMilestone ? .5 : 0,Math.max(0,Math.min(2,Math.expm1(waitLogGain+extra)*.5)),waitHackingGain);
   const comparison=compareAugmentationInstall({gain,combinedGain,waitMs:candidate.eta,recoveryMs:warmup,rebuildMs,
    horizonMs:paybackLimitMs});
   if(comparison.worthWaiting&&candidate.eta<=paybackMs*.25)
@@ -161,12 +178,12 @@ export function progressionSpeed({snapshot,previous,now=Date.now(),augReset,elap
    waitCandidate={...comparison,name:candidate.name,at:snapshot.at,etaMs:candidate.eta,funding:candidate.funding,cashTarget:candidate.cashTarget,gangBundle:candidate.gangBundle};
  }
 
- const resetPaysBack=economicsKnown&&Number.isFinite(paybackMs)&&paybackMs<=paybackLimitMs;
+ const resetPaysBack=(economicsKnown&&Number.isFinite(paybackMs)&&paybackMs<=paybackLimitMs)||hackingInstallOverride;
  const protectFirstBn9=firstBn9&&!resetPaysBack;
- const earlyInstall=![8].includes(node)&&!protectFirstBn9&&elapsed>=30*minute&&ready.some(a=>a.name!=='NeuroFlux Governor')&&gain>=.2&&paybackMs<=Math.min(paybackLimitMs,Math.max(60*minute,elapsed))&&plateau;
+ const earlyInstall=hackingInstallOverride||(![8].includes(node)&&!protectFirstBn9&&elapsed>=30*minute&&ready.some(a=>a.name!=='NeuroFlux Governor')&&gain>=.2&&paybackMs<=Math.min(paybackLimitMs,Math.max(60*minute,elapsed))&&plateau);
  const imminent=!!waitCandidate;
- const delayMs=protectFirstBn9||node===8||gain===0?baseDelay:Math.min(baseDelay,30000);
- return {comparisonChannels:channels,earlyInstall,delayMs,bottleneck,gain,soaBenefit,factionRecovery,reputationForecast,reputationPlanningContext,resetPaysBack,paybackLimitMs,waitCandidate,waitOptions:waitOptions.sort((a,b)=>b.waitWork-a.waitWork||a.etaMs-b.etaMs).slice(0,16),countMilestone,countProgress,recoveryBlocked,recoveryMs:warmup,recoveryBasis,recoveryComponents:{capabilityMs:capabilityWarmup,incomeMs:incomeQuote.durationMs,incomeBasis:incomeQuote.basis},resetEconomics:{known:economicsKnown,recoveryCost,remainingRecoveryCost,casinoCredit,casinoDelayMs:casino?.durationMs||0,casinoFunding:casinoFunding||null,rebuildMs:Number.isFinite(rebuildMs)?rebuildMs:null},paybackMs:Number.isFinite(paybackMs)?paybackMs:null,next:next&&{...next,eta:Number.isFinite(next.eta)?next.eta:null},reason:earlyInstall?'Useful augmentation gains outweigh estimated restart recovery':protectFirstBn9?(!economicsKnown?'Preserving first BN9 Hacknet infrastructure; rebuild cost is unknown':gain<.2?'Preserving first BN9 Hacknet infrastructure; available augmentations offer little route improvement':'Preserving first BN9 Hacknet infrastructure; estimated reset payback exceeds the planning horizon'):imminent?'Another augmentation is close; allow a bounded wait':'No measured near-term augmentation improvement',observation};
+ const delayMs=protectFirstBn9||gain===0?baseDelay:(node===8&&!hackingInstallOverride?baseDelay:Math.min(baseDelay,30000));
+ return {comparisonChannels:channels,earlyInstall,delayMs,bottleneck,gain,soaBenefit,factionRecovery,reputationForecast,reputationPlanningContext,resetPaysBack,paybackLimitMs,hackingRequirement:hackingContext,hackingInstall,hackingTimeSavedMs:hackingInstall?.timeSavedMs??null,hackingInstallOverride,waitCandidate,waitOptions:waitOptions.sort((a,b)=>b.waitWork-a.waitWork||a.etaMs-b.etaMs).slice(0,16),countMilestone,countProgress,recoveryBlocked,recoveryMs:warmup,recoveryBasis,recoveryComponents:{capabilityMs:capabilityWarmup,incomeMs:incomeQuote.durationMs,incomeBasis:incomeQuote.basis},resetEconomics:{known:economicsKnown,recoveryCost,remainingRecoveryCost,casinoCredit,casinoDelayMs:casino?.durationMs||0,casinoFunding:casinoFunding||null,rebuildMs:Number.isFinite(rebuildMs)?rebuildMs:null},paybackMs:Number.isFinite(paybackMs)?paybackMs:null,next:next&&{...next,eta:Number.isFinite(next.eta)?next.eta:null},reason:earlyInstall?'Useful augmentation gains outweigh estimated restart recovery':protectFirstBn9?(!economicsKnown?'Preserving first BN9 Hacknet infrastructure; rebuild cost is unknown':gain<.2?'Preserving first BN9 Hacknet infrastructure; available augmentations offer little route improvement':'Preserving first BN9 Hacknet infrastructure; estimated reset payback exceeds the planning horizon'):imminent?'Another augmentation is close; allow a bounded wait':'No measured near-term augmentation improvement',observation};
 }
 
 /** Observe actual recovery of the same previously safe BlackOp after an install. */

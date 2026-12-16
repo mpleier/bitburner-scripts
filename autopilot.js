@@ -2012,9 +2012,11 @@ export async function main(ns) {
 
         // Fresh native milestone evidence supersedes count/NF/reset heuristics and old favor flags.
         const pill=routePlan?.redPill;
-        const wdUpgradePaysBack=pill?.stage==='installed'&&pendingAugCount>0&&speed.gain>=.2&&
-            Number.isFinite(speed.paybackMs)&&Number.isFinite(pill.wdResetRecoveryMs)&&Number.isFinite(pill.wdEtaMs)&&
-            Math.max(speed.paybackMs,pill.wdResetRecoveryMs)<pill.wdEtaMs*.75;
+        const hackingInstallPaysBack=speed.hackingInstallOverride===true&&Number.isFinite(speed.hackingInstall?.timeSavedMs)&&
+            Number.isFinite(speed.hackingInstall?.installCostMs)&&speed.hackingInstall.timeSavedMs>speed.hackingInstall.installCostMs;
+        const wdUpgradePaysBack=pill?.stage==='installed'&&pendingAugCount>0&&(
+            speed.gain>=.2&&Number.isFinite(speed.paybackMs)&&Number.isFinite(pill.wdResetRecoveryMs)&&Number.isFinite(pill.wdEtaMs)&&
+            Math.max(speed.paybackMs,pill.wdResetRecoveryMs)<pill.wdEtaMs*.75||hackingInstallPaysBack);
         // The hold protects hacking progress toward the daemon. Once completion is committed to a
         // non-hacking finish line (Bladeburner), resetting no longer costs route progress, so the
         // ordinary augmentation policy applies again.
@@ -2221,6 +2223,9 @@ export async function main(ns) {
             }
         }
         if (resetInfo.currentNode == 8) { // Many special rules for this special Bitnode
+            const hackingInstallOverride=speed?.hackingInstallOverride===true&&speed?.hackingInstall?.override===true&&
+                Number.isFinite(speed?.hackingInstall?.timeSavedMs)&&Number.isFinite(speed?.hackingInstall?.installCostMs)&&
+                speed.hackingInstall.timeSavedMs>speed.hackingInstall.installCostMs;
             if (player.factions.includes("Daedalus")) { // If we've already joined Daedalus
                 // In BN8, large sums of money are hard to accumulate, so if we've made it into Daedalus, but can't purchase TRP rep yet,
                 // remain in the BN until we have enough rep and/or money to buy TRP (Reminder: in BN8, donations are immediately unlocked for all factions)    
@@ -2228,12 +2233,12 @@ export async function main(ns) {
                     setStatus(ns, `We're in Daedalus, so we won't install until we can afford to purchase "${augTRP}".`);
                     return true;
                 }
-            } else if (playerInstalledAugCount >= bitNodeMults.DaedalusAugsRequirement && player.skills.hacking >= (2500 * 0.9)) {
+            } else if (!hackingInstallOverride && playerInstalledAugCount >= bitNodeMults.DaedalusAugsRequirement && player.skills.hacking >= (2500 * 0.9)) {
                 // If we meet the Daedalus aug count requirement and at least 90% of the required hack level, wait to earn the invite
                 setStatus(ns, `Not installing because we're in BN8 and we have enough augs and ` + (player.skills.hacking < 2500 ? 'nearly ' : '')
                     + 'enough hack level to get invited to Daedalus once we hit $100b.');
                 return true;
-            } else if (getTimeInAug() > 4 * 60 * 60 * 1000) { // 4 hours = 4hrs/min * 60mins/sec * 60secs/ms * 1000ms
+            } else if (!hackingInstallOverride && getTimeInAug() > 4 * 60 * 60 * 1000) { // 4 hours = 4hrs/min * 60mins/sec * 60secs/ms * 1000ms
                 // If we've been in BN8 for more than 4 hours, we shouldn't reset unless we're making significant progress towards unlocking Daedalus.
                 // because it takes so long to build up money, and nothing we install will accellerate our earnings in the next augmentation.
                 const augsReadyToInstall = facmanOutput.awaiting_install_count_ex_nf + facmanOutput.affordable_count_ex_nf;

@@ -1,4 +1,5 @@
 import {readSoAInfiltrationIncome,wksAugmentation} from './soa-policy.js';
+import {bindingHackingRequirement} from './augmentation-hacking-policy.js';
 import {publishAugmentationPurchase} from './augmentation-install-policy.js';
 import {readAugmentationReputationContext} from './augmentation-reputation-policy.js';
 import {estimateMixedAugmentationWait} from './progression-speed-policy.js';
@@ -51,6 +52,7 @@ let augmentationData = (/**@returns {{[augmentationName: string]: AugmentationDa
 let purchaseableAugs = (/**@returns {AugmentationData[]}*/() => [])();
 let preNeuroFluxPlan=null;
 let bitNodeMults = (/**@returns{BitNodeMultipliers}*/() => undefined)();
+let hackingRequirement=null;
 let printToTerminal, ignorePlayerData;
 let _ns; // Used to avoid passing ns to functions that don't need it except for some logs.
 
@@ -129,6 +131,7 @@ export async function main(ns) {
     factionNames = [], joinedFactions = [], desiredAugs = [], desiredStatsFilters = [], purchaseFactionDonations = [];
     ownedAugmentations = [], simulatedOwnedAugmentations = [], effectiveSourceFiles = {}, allAugStats = [], priorityAugs = [], purchaseableAugs = []; preNeuroFluxPlan=null;
     factionData = {}, augmentationData = {}, bitNodeMults = {};
+    hackingRequirement=null;
 
     printToTerminal = factionTerminalOutput(options);
     ignorePlayerData = options.i || options['ignore-player-data'];
@@ -187,6 +190,12 @@ export async function main(ns) {
     priorityAugs = priorityAugs.filter(name => !simulatedOwnedAugmentations.includes(name));
     desiredAugs = desiredAugs.filter(name => !simulatedOwnedAugmentations.includes(name));
     const augmentationRoute=readNodeRoutePlan(ns)?.selected||([6,7].includes(bitNode)||playerData.factions.includes('Bladeburners')?'bladeburner':'hacking');
+    const nodeRoutePlan=readNodeRoutePlan(ns);
+    const combatReady=['strength','defense','dexterity','agility'].every(stat=>Number(playerData.skills?.[stat])>=1500);
+    const redPillOwned=ownedAugmentations.includes('The Red Pill')||installedAugmentations.includes('The Red Pill');
+    hackingRequirement=bindingHackingRequirement({player:playerData,bitNodeMultipliers:bitNodeMults,route:augmentationRoute,
+        daedalusJoined:playerData.factions.includes('Daedalus'),combatReady,redPillInstalled:redPillOwned,redPillQueued:redPillOwned,
+        xpPerSecond:readHackingXpRate(ns,nodeRoutePlan)});
     desiredStatsFilters=augmentationStatFilters({route:augmentationRoute,node:bitNode,explicit:options['stat-desired']});
     log(ns, 'Desired stats filter: ' + JSON.stringify(desiredStatsFilters));
 
@@ -295,7 +304,7 @@ export async function main(ns) {
                 Number.isFinite(stock.nodeReset)&&Number.isFinite(stock.augReset))
                 income={...income,stock:{at:stock.at,pid:stock.pid,nodeReset:stock.nodeReset,augReset:stock.augReset,realizedProfit:stock.realizedProfit}};
         }catch{}
-        const speedSnapshot={income,resetEconomics,gangFaction,gangRepRate:gangFaction?Math.max(0,gangInfo.respectGainRate||0)*5*playerData.mults.faction_rep*(1+(factionData[gangFaction]?.favor||0)/100)/75:0,workFaction:income?.workFaction,workType:income?.workType,repMultiplier:playerData.mults.faction_rep,factionFavor:Object.fromEntries(Object.values(factionData).filter(f=>f.joined).map(f=>[f.name,f.favor])),nodeReset:resetInfo.lastNodeReset,ownershipSignature:ownershipSnapshot.signature,donationUnitCost:playerData.mults.faction_rep>0&&bitNodeMults.FactionWorkRepGain>0?1e6/playerData.mults.faction_rep/bitNodeMults.FactionWorkRepGain:null,installedCount:installedAugmentations.filter(n=>n!==strNF).length,requiredCount:bitNodeMults.DaedalusAugsRequirement||30,at:Date.now(),augReset:resetInfo.lastAugReset,worth:playerData.money+stockValue,
+        const speedSnapshot={income,resetEconomics,gangFaction,gangRepRate:gangFaction?Math.max(0,gangInfo.respectGainRate||0)*5*playerData.mults.faction_rep*(1+(factionData[gangFaction]?.favor||0)/100)/75:0,workFaction:income?.workFaction,workType:income?.workType,repMultiplier:playerData.mults.faction_rep,factionFavor:Object.fromEntries(Object.values(factionData).filter(f=>f.joined).map(f=>[f.name,f.favor])),nodeReset:resetInfo.lastNodeReset,ownershipSignature:ownershipSnapshot.signature,donationUnitCost:playerData.mults.faction_rep>0&&bitNodeMults.FactionWorkRepGain>0?1e6/playerData.mults.faction_rep/bitNodeMults.FactionWorkRepGain:null,installedCount:installedAugmentations.filter(n=>n!==strNF).length,requiredCount:bitNodeMults.DaedalusAugsRequirement||30,at:Date.now(),augReset:resetInfo.lastAugReset,worth:playerData.money+stockValue,hackingRequirement,
             soa:{installed:installedAugmentations.includes(wksAugmentation),queued:augsAwaitingInstall.includes(wksAugmentation),infiltration:readSoAInfiltrationIncome(ns)},
             ready:readyAugs.map(name=>({name,stats:augmentationData[name]?.stats||{}})),
             waitReady:futureReadyAugs.map(name=>({name,stats:augmentationData[name]?.stats||{}})),
@@ -378,6 +387,18 @@ export async function main(ns) {
  * @returns {Promise<Player>} */
 async function getPlayerInfo(ns) {
     return await getNsDataThroughFile(ns, `ns.getPlayer()`);
+}
+
+/** Reuse an existing measured hacking XP rate without another native call. */
+function readHackingXpRate(ns,routePlan) {
+    const positive=value=>Number.isFinite(value)&&value>0?value:null;
+    const fromRoute=positive(routePlan?.routes?.hacking?.xpRate);
+    if(fromRoute)return fromRoute;
+    for(const [file,read] of [
+        ['tasks/xp-measurement.json',r=>positive(r?.steadyXpPerSecond)??positive(r?.xpPerSecond)],
+        ['tasks/overview-status.json',r=>positive(r?.rates?.xp)]
+    ])try{const value=read(JSON.parse(ns.read(file)));if(value)return value;}catch{}
+    return null;
 }
 
 /** @param {NS} ns
@@ -807,7 +828,7 @@ async function managePurchaseableAugs(ns, outputRows, accessibleAugs) {
         // Cut the least route benefit per dollar saved, including dependent augmentations.
         while (totalAugCost + totalRepCost > budget && purchaseableAugs.length > 0) {
             // Price each retained basket with fresh providers, then restore the committed plan.
-            const cut=selectAugmentationBasketDrop(purchaseableAugs,{owned:simulatedOwnedAugmentations,priority:priorityAugs,route:selectedRoute,multiplier:augCountMult,countWeight,donationCost:previewAugmentationDonationCost,combatContext:readCombatGrowthContext(ns,playerData),reputationContext,reputationEstimator:estimateMixedAugmentationWait});
+            const cut=selectAugmentationBasketDrop(purchaseableAugs,{owned:simulatedOwnedAugmentations,priority:priorityAugs,route:selectedRoute,multiplier:augCountMult,countWeight,donationCost:previewAugmentationDonationCost,combatContext:readCombatGrowthContext(ns,playerData),reputationContext,reputationEstimator:estimateMixedAugmentationWait,hackingRequirement:typeof hackingRequirement==='undefined'?null:hackingRequirement});
             const augToDrop=cut?purchaseableAugs.find(a=>a.name===cut.name):null;
             if (!augToDrop) { // If there is nothing but "priority augs" left, then we need the user to deprioritize one or the other
                 const aPa = priorityAugs.filter(name => purchaseableAugs.some(a => a.name == name));

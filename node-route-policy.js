@@ -1,4 +1,5 @@
 import {daedalusEntryPlan,projectedHackMultiplier} from './red-pill-policy.js';
+import {hackingExperienceForLevel as routeRequiredExperience} from './augmentation-hacking-policy.js';
 import {bladeburnerRankSupply,readBladeburnerRankReserves} from './bladeburner-reserve-policy.js';
 import {readXpCapacity,xpCapacityKey} from './xp-capacity-policy.js';
 import {bladeburnerStaminaChance} from './bladeburner-policy.js';
@@ -11,16 +12,8 @@ const finite = x => Number.isFinite(x) && x >= 0;
 const unknown = reason => ({etaMs:null,lowerMs:null,upperMs:null,reason,actionable:false});
 
 /** Native skill inverse, including the upward rounding needed at an integer level boundary.
- * Self-contained because the same function is embedded in the read-only snapshot worker. */
-export function routeRequiredExperience(skill,multiplier) {
-    if(!Number.isSafeInteger(skill)||skill<1||!Number.isFinite(multiplier)||multiplier<=0)return null;
-    let value=Math.max(0,Math.exp((skill/multiplier+200)/32)-534.6);
-    if(!Number.isFinite(value))return null;
-    const level=exp=>Math.max(1,Math.floor(multiplier*(32*Math.log(exp+534.6)-200)));
-    let delta=Math.max(Number.MIN_VALUE,Math.abs(value*Number.EPSILON));
-    for(let i=0;i<64&&level(value)<skill;i++){value+=delta;delta*=2;}
-    return Number.isFinite(value)&&level(value)>=skill?value:null;
-}
+ * Shared with the augmentation hacking valuation helper; self-contained when embedded in the snapshot worker. */
+export {routeRequiredExperience};
 
 /** Keep income and dedicated XP observations separate. Reset all evidence after an install. */
 export function sampleRouteProgress(previous, sample) {

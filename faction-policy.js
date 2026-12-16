@@ -1,5 +1,6 @@
 import {combatAugmentationValue} from './combat-growth-policy.js';
 import {augmentationReputationForecast} from './augmentation-reputation-policy.js';
+import {augmentationHackingRankValue} from './augmentation-hacking-policy.js';
 /** Normalize flag values without changing faction names containing spaces.
  * Gang membership is a prerequisite in its own right: creating a gang requires already
  * belonging to a gang-capable faction, and installing augmentations clears membership.
@@ -408,12 +409,15 @@ export function sharedAugmentationDonationCost(items,requirements) {
 
 /** Select a safe marginal basket cut; prerequisite closures and priority milestones remain intact.
  * Savings use the valid retained order, before a subsequent optimizer can lower its cost further. */
-export function selectAugmentationBasketDrop(items,{owned=[],priority=[],route='hacking',multiplier=1.9,countWeight=0,donationCost=()=>0,combatContext=null,reputationContext=null,reputationEstimator=null}={}) {
+export function selectAugmentationBasketDrop(items,{owned=[],priority=[],route='hacking',multiplier=1.9,countWeight=0,donationCost=()=>0,combatContext=null,reputationContext=null,reputationEstimator=null,hackingRequirement=null,hackingContext=null}={}) {
  if(!Number.isFinite(multiplier)||multiplier<1)return null;
  const repEnabled=!!reputationContext&&typeof reputationEstimator==='function'&&Number.isFinite(reputationContext.horizonMs)&&reputationContext.horizonMs>0&&Array.isArray(reputationContext.targets);
  const weights=route==='bladeburner'?{strength:1,defense:1,dexterity:1,agility:1,strength_exp:.4,defense_exp:.4,dexterity_exp:.4,agility_exp:.4,bladeburner_success_chance:4,bladeburner_max_stamina:2,bladeburner_stamina_gain:2,bladeburner_analysis:.5,faction_rep:.2}:
   {hacking:3,hacking_exp:2,hacking_speed:2,hacking_chance:1,hacking_money:1,hacking_grow:1,faction_rep:1,company_rep:.5,company_rep_exp:.1};
- const value=a=>{const combat=route==='bladeburner'&&combatContext?combatAugmentationValue(a.stats,combatContext):null;return combat===null?genericValue(a):combat+(repEnabled?0:(weights.faction_rep||0)*(Number.isFinite(a.stats?.faction_rep)&&a.stats.faction_rep>1?Math.log(a.stats.faction_rep):0));};
+ const hackingContextValue=hackingRequirement||hackingContext;
+ const value=a=>{const combat=route==='bladeburner'&&combatContext?combatAugmentationValue(a.stats,combatContext):null;
+  const hacking=route==='bladeburner'||!hackingContextValue?0:augmentationHackingRankValue(a.stats,hackingContextValue);
+  return (combat===null?genericValue(a):combat+(repEnabled?0:(weights.faction_rep||0)*(Number.isFinite(a.stats?.faction_rep)&&a.stats.faction_rep>1?Math.log(a.stats.faction_rep):0)))+hacking;};
  const genericValue=a=>Math.max(0,Object.entries(a.stats||{}).reduce((sum,[key,v])=>Number.isFinite(v)&&v>0?sum+(key==='faction_rep'&&repEnabled?0:weights[key]||0)*Math.log(v):sum,0))+
   (a.name!=='NeuroFlux Governor'?Math.max(0,Number(countWeight)||0):0);
  const cost=list=>list.reduce((sum,a,i)=>sum+a.price*Math.pow(multiplier,i),0)+donationCost(list),before=cost(items),protectedNames=new Set(priority);

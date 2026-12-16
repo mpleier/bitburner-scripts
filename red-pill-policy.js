@@ -1,19 +1,11 @@
 /** Milestone policy. Unknown measurements never justify erasing reputation. */
+import {hackingExperienceForLevel as requiredHackExperience} from './augmentation-hacking-policy.js';
 const positive=x=>Number.isFinite(x)&&x>0;
 const nonnegative=x=>Number.isFinite(x)&&x>=0;
 /** A Daedalus commitment is made when both entry requirements are expected within this window of one run. */
 export const DAEDALUS_COMMIT_MS=6*3600000;
 /** Runs younger than this are not committed: the 5-minute cash rate still contains the post-install casino burst. */
 export const DAEDALUS_COMMIT_MIN_RUN_MS=15*60000;
-function requiredHackExperience(skill,mult){
-    if(!Number.isSafeInteger(skill)||skill<1||!positive(mult))return null;
-    let value=Math.max(0,Math.exp((skill/mult+200)/32)-534.6);
-    if(!Number.isFinite(value))return null;
-    const level=exp=>Math.max(1,Math.floor(mult*(32*Math.log(exp+534.6)-200)));
-    let delta=Math.max(Number.MIN_VALUE,Math.abs(value*Number.EPSILON));
-    for(let i=0;i<64&&level(value)<skill;i++){value+=delta;delta*=2;}
-    return Number.isFinite(value)&&level(value)>=skill?value:null;
-}
 function daedalusHackTarget(s){
     const raw=s?.daedalusHackTarget??s?.daedalusHackRequired??2500;
     return Number.isFinite(raw)&&raw>0?Math.floor(raw):2500;

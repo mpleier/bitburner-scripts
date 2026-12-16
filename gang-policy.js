@@ -1,6 +1,8 @@
 import {gangRecruitmentTrainingDelay} from './gang-growth-speed-policy.js';
 import {chooseGangStatTraining,gangTrainingScheduleTask} from './gang-stat-policy.js';
 import {gangIncomeDelayAllowance,gangPreparationComparison,gangPreparationStatus,gangPowerFocus,gangPowerBenefit,gangTerritoryProjection,gangTraineePulse,selectGangTraineePulses,gangSkillExpOffset} from './gang-power-policy.js';
+export const GANG_INSTALL_ASCENSION_PENALTY=0.95;
+export const GANG_INSTALL_ASCENSION_MULT_FACTOR=Math.sqrt(GANG_INSTALL_ASCENSION_PENALTY);
 export function gangFocus({moneyFocus,reputationFocus,members,factionRep,requiredRep,money,respect,goal,purchaseForecast,incomeFunding}) {
   if(reputationFocus)return 'respect';
   if(moneyFocus)return 'money';
@@ -815,13 +817,14 @@ export function forecastGangEquipmentDevelopment(options){
 
 /** Source ascension points = max(exp - 1000, 0); multiplier = max(sqrt(points/2000), 1).
  * Keep only the supplied retained augmentation multipliers; temporary equipment is discarded. */
-export function projectFutureGangAscension(member,retained){
+export function projectFutureGangAscension(member,retained,installPenalty=false){
  if(!member||!retained||!Number.isFinite(member.earnedRespect)||member.earnedRespect<0)return null;
  const next={...retained,earnedRespect:0,upgrades:[]},multipliers={},result={respect:member.earnedRespect};
  for(const key of ['hack','str','def','dex','agi','cha']){
   const points=member[key+'_asc_points'],exp=member[key+'_exp'],mult=retained[key+'_mult'];
   if(![points,exp,mult].every(Number.isFinite)||points<0||exp<0||mult<1)return null;
-  const after=points+Math.max(exp-1000,0);
+  const penalized=installPenalty===true||installPenalty?.installPenalty===true||installPenalty?.installPending===true||installPenalty?.installSoon===true||installPenalty?.resetPending===true;
+  const after=(penalized?points*GANG_INSTALL_ASCENSION_PENALTY:points)+Math.max(exp-1000,0);
   if(!Number.isFinite(after))return null;
   next[key+'_asc_points']=after;next[key+'_exp']=0;
   next[key+'_asc_mult']=Math.max(Math.sqrt(after/2000),1);multipliers[key]=next[key+'_asc_mult'];
@@ -836,9 +839,13 @@ export function projectFutureGangAscension(member,retained){
  * Authorization uses fixed territory, purchases and crew size. A bounded expected-territory scenario ranks already-qualified power plans. Resource ETAs are estimates. */
 export function forecastGangCrewTraining({members,gang,training,tasks,assignments={},fixedTasks={},evaluate,names=null,
  recoveryUntil={},recoveryTasks={},committedTraining=[],mixedTraining=false,repeatAscensions=false,aggressiveAscensions=false,trainingOptions=null,allowJointTraining=false,activeTraining=[],growthFirst=false,prioritizeWeakTraining=false,compareTrainingOnly=false,referenceTraining=[],developmentCycles=false,wantedPreparation=false,recruitmentSprint=false,isHackGang=null,equipmentDevelopment=null,horizonSeconds=900,windows=null,bonusSeconds=0,goals=[],otherCashRate=0,ascensions=null,waitWindows=[],ascensionEligible=null,warfare=null,
- maxPlanningMs=Infinity,maxSimulations=60,valuationOffset=0,now=Date.now,retainBaseline=false,ignoreRespectLoss=false}={}){
+ maxPlanningMs=Infinity,maxSimulations=60,valuationOffset=0,now=Date.now,retainBaseline=false,ignoreRespectLoss=false,installSeconds=null,installPending=false,resetPending=false,installSoon=false}={}){
  const started=now(),crewNames=Object.keys(members||{}),forecasts={},waitingForecasts={},waitChecks={};
+ const installImminent=installPending===true||resetPending===true||installSoon===true;
+ const installPenaltyAt=installImminent?0:Number.isFinite(installSeconds)&&installSeconds>=0?installSeconds:null;
+ const penaltyAt=Number.isFinite(installPenaltyAt)&&Number.isFinite(horizonSeconds)&&installPenaltyAt<=horizonSeconds?installPenaltyAt:null;
  const diagnostics={model:'whole-crew',simulations:0,evaluations:0,timeLimited:false,simulationLimited:false,baselineReady:false};
+ if(penaltyAt!==null)diagnostics.installPenalty={atSeconds:penaltyAt,penalty:GANG_INSTALL_ASCENSION_PENALTY};
  const candidates=(names||crewNames).filter(name=>crewNames.includes(name)&&!fixedTasks?.[name]);
  for(const name of candidates)forecasts[name]={train:false,window:0,reason:'No completed crew forecast'};
  let baselineTrajectory=null;
@@ -887,7 +894,7 @@ export function forecastGangCrewTraining({members,gang,training,tasks,assignment
    if(repeatAt+pair.seconds<horizonSeconds&&projectFutureGangAscension(members[pair.name],ascensions[pair.name]?.member))pairs.push({...pair,repeatAt});
  }
  cursor=pairs.length?(cursor%pairs.length+pairs.length)%pairs.length:0;
- const times=[...new Set([...timeline.times,...pairs.flatMap(pair=>[pair.wait,pair.wait+pair.seconds,...(pair.mixed?[pair.seconds/3,pair.seconds*2/3]:[])]),...committedTraining.flatMap(p=>[p.window,...(p.trainingSchedule||[]).map(r=>r.until)]),...[...active,...referenceTraining,...(equipmentDevelopment?.training||[])].flatMap(p=>[p.window,...(p.trainingSchedule||[]).map(r=>r.until)]).filter(t=>Number.isFinite(t)&&t>0&&t<horizonSeconds),...pairs.filter(p=>p.repeatAt).flatMap(p=>[p.repeatAt,p.repeatAt+p.seconds,...(p.mixed?[p.repeatAt+p.seconds/3,p.repeatAt+p.seconds*2/3]:[])]),...Object.values(recoveryUntil).filter(t=>Number.isFinite(t)&&t>0&&t<horizonSeconds),
+ const times=[...new Set([...timeline.times,...(penaltyAt!==null&&penaltyAt>0&&penaltyAt<horizonSeconds?[penaltyAt]:[]),...pairs.flatMap(pair=>[pair.wait,pair.wait+pair.seconds,...(pair.mixed?[pair.seconds/3,pair.seconds*2/3]:[])]),...committedTraining.flatMap(p=>[p.window,...(p.trainingSchedule||[]).map(r=>r.until)]),...[...active,...referenceTraining,...(equipmentDevelopment?.training||[])].flatMap(p=>[p.window,...(p.trainingSchedule||[]).map(r=>r.until)]).filter(t=>Number.isFinite(t)&&t>0&&t<horizonSeconds),...pairs.filter(p=>p.repeatAt).flatMap(p=>[p.repeatAt,p.repeatAt+p.seconds,...(p.mixed?[p.repeatAt+p.seconds/3,p.repeatAt+p.seconds*2/3]:[])]),...Object.values(recoveryUntil).filter(t=>Number.isFinite(t)&&t>0&&t<horizonSeconds),
   ...[bonusSeconds/24].filter(t=>t>0&&t<horizonSeconds)])].filter(t=>Number.isFinite(t)&&t>=0&&t<=horizonSeconds).sort((a,b)=>a-b);
  const targets=goals.filter(g=>!(ignoreRespectLoss&&ascensions&&g.gangRespect)&&Number.isFinite(g.amount)&&g.amount>0&&['money','respect'].includes(g.resource));
  const groups=[...new Set(targets.map(goal=>goal.group||goal.name))].map(group=>targets.filter(g=>(g.group||g.name)===group).map(g=>g.name));
@@ -902,9 +909,13 @@ export function forecastGangCrewTraining({members,gang,training,tasks,assignment
   const committed=committedTraining.filter(p=>p.name!==name&&!batch.some(b=>b.name===p.name));
   const workBatch=[...committed,...batch],schedules={},phaseTasks={};
   let crew=Object.fromEntries(crewNames.map(n=>[n,reset&&applied&&n===name?projectGangMember(reset.member,null,0):purchase?.name===n?projectGangMember(members[n],null,0,purchase.stats):{...members[n]}]));
+  const applyPenalty=member=>{let changed=false;const next={...member};for(const key of statKeys){const points=member[key+'_asc_points'];if(Number.isFinite(points)&&points>=0){next[key+'_asc_points']=points*GANG_INSTALL_ASCENSION_PENALTY;changed=true;}const mult=Number(member[key+'_asc_mult']);if(Number.isFinite(mult)&&mult>0){next[key+'_asc_mult']=Math.max(1,mult*GANG_INSTALL_ASCENSION_MULT_FACTOR);changed=true;}}return changed?projectGangMember(next,null,0):next;};
+  let installApplied=penaltyAt===null;
+  const applyInstallPenalty=()=>{if(installApplied)return;crew=Object.fromEntries(crewNames.map(n=>[n,applyPenalty(crew[n])]));installApplied=true;};
   let state={...gang,respect:Math.max(1,gang.respect-respectLoss)},assigned={...assignments},at=0,total=0;
   let respectDeducted=Math.min(respectLoss,gang.respect-1),futureRespectLoss=0,ascensionCount=reset&&applied?1:0,secondApplied=false;
   if(reset&&repeatAt){const first=projectFutureGangAscension(members[name],reset.member);if(!first)return null;crew[name]=first.member;}
+  if(penaltyAt===0)applyInstallPenalty();
   const goalAmount=goal=>goal.amount+(goal.gangRespect?respectDeducted:0);
   const memberTotals=Object.fromEntries(crewNames.map(n=>[n,0]));
   const earned={money:0,respect:0},eta={},cumulative=[];
@@ -920,6 +931,7 @@ export function forecastGangCrewTraining({members,gang,training,tasks,assignment
   for(const end of times){
    if(end<=at)continue;
    if(expired()){diagnostics.timeLimited=true;return null;}
+   if(penaltyAt!==null&&end>=penaltyAt)applyInstallPenalty();
    if(reset&&!applied&&at>=wait){
     projectedReset=projectFutureGangAscension(crew[name],reset.member);if(!projectedReset)return null;
     if(typeof ascensionEligible==='function'&&!ascensionEligible(crew[name],state,projectedReset))return {ineligible:true};
@@ -1292,6 +1304,10 @@ export function forecastGangCrewTraining({members,gang,training,tasks,assignment
 /** Ascensions share the bounded crew simulator, including task replanning and joint purchase timing. */
 export function forecastGangCrewAscensions(options){
  const result=forecastGangCrewTraining({...options,compareTrainingOnly:true}),plans=[],deferred=[];
+ const validWaits=Array.isArray(options.waitWindows)?options.waitWindows.filter(t=>Number.isFinite(t)&&t>=20&&t<=120):[];
+ const waitMax=validWaits.length?Math.max(...validWaits):120;
+ const installImminent=options.installPending===true||options.resetPending===true||options.installSoon===true||(Number.isFinite(options.installSeconds)&&options.installSeconds>=0&&options.installSeconds<=waitMax);
+ const installWait=installImminent?validWaits.filter(t=>t<=(options.horizonSeconds??900)&&t>=(options.installPending||options.resetPending||options.installSoon?0:options.installSeconds??0)).sort((a,b)=>a-b)[0]??null:null;
  for(const [name,forecast]of Object.entries(result.forecasts))if(options.ascensions?.[name]){
   const waiting=result.waitingForecasts[name],canCompare=Array.isArray(options.waitWindows)&&options.waitWindows.some(t=>Number.isFinite(t)&&t>=20&&t<=120&&
     gangDevelopmentTimeline(options.horizonSeconds??900,options.windows,options.bonusSeconds).durations.some(seconds=>t+seconds<(options.horizonSeconds??900)))&&
@@ -1303,6 +1319,7 @@ export function forecastGangCrewAscensions(options){
     immediateGain:forecast.gain,waitingGain:waiting.gain,paybackSeconds:waiting.paybackSeconds,
     projectedMultipliers:waiting.projectedMultipliers,respectLoss:waiting.respectLoss,ascensionMilestones:waiting.trainingMilestones});continue;
   }
+  if(installImminent&&forecast.train){deferred.push({name,reason:'Wait for expected player augmentation install before ascending',installSeconds:options.installPending||options.resetPending||options.installSoon?0:options.installSeconds??0,waitSeconds:installWait,production:forecast.production,baseline:forecast.baseline,immediateGain:forecast.gain,waitingGain:waiting?.gain,projectedMultipliers:waiting?.projectedMultipliers});continue;}
   if(!forecast.train)continue;
   const {baselineMilestones,trainingMilestones}=forecast;
   plans.push({name,ignoreRespectLoss:options.ignoreRespectLoss===true,recoveryStats:forecast.recoveryStats,model:'whole-crew',economicReview:options.economicReview===true,mixedTraining:forecast.mixedTraining,trainingSchedule:forecast.trainingSchedule,ascensionCount:forecast.ascensionCount,futureRespectLoss:forecast.futureRespectLoss,secondAscensionSeconds:forecast.secondAscensionSeconds,trainingTask:forecast.trainingTask,trainingSeconds:forecast.window,paybackSeconds:forecast.incrementalPaybackSeconds??forecast.paybackSeconds,horizonSeconds:options.horizonSeconds??900,

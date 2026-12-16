@@ -16,7 +16,7 @@ Attrition requires explicit power priority, adaptive growth, twelve members, a c
 
 Both comparison paths retain current training and recovery commitments. The attrition path discounts power production for members excluded by existing defense/protected-work rules. Safe readiness must persist for at least three modeled updates. Qualification requires:
 
-- At least 60 seconds and 20% faster safe readiness, plus a six-hour recovery charge per expected extra member death.
+- At least 60 seconds and 20% faster safe readiness, plus each expected extra death's respect loss at the current respect rate and the exposed member's rebuild time.
 - At most 0.02 total expected deaths and 0.005 extra expected deaths versus waiting. Every member is conservatively treated as exposed for the entire tail, even though actual deaths only affect warfare-assigned members.
 - At most 0.001 territory loss from the initial position and relative to waiting.
 - At least 90% of initial player power throughout and 85% of the waiting path's terminal power.

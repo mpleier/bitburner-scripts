@@ -486,7 +486,7 @@ async function onTerritoryTick(ns, myGangInfo, tick={observed:false,at:Date.now(
     const recruitSeconds=myGangMembers.length<12&&myGangInfo.respectGainRate>0?Math.max(0,myGangInfo.respectForNextRecruit-myGangInfo.respect)/(myGangInfo.respectGainRate*5):null;
     const recruitWallSeconds=recruitSeconds===null?null:gangWallSeconds(recruitSeconds,bonusSeconds);
     growthHorizon=gangPlanningHorizon({baseSeconds:options['growth-horizon-minutes']*60,adaptive:!options['disable-adaptive-horizon']&&!options['disable-adaptive-growth'],remainingMs:remaining,recruitSeconds:recruitWallSeconds,installSeconds:install,resetPending,development:true,powerPriority:gangTrainingFirst()?preparationFor(myGangInfo).active:options['power-focus']===true,memberCount:myGangMembers.length,developmentAgeSeconds:Math.max(0,(now-resetInfo.lastNodeReset)/1000)});
-    growthHorizon.bonusSeconds=bonusSeconds;growthHorizon.recruitmentRate=myGangInfo.respectGainRate*5;growthHorizon.productiveUpdateObserved=myGangInfo.updateObserved===true;
+    growthHorizon.bonusSeconds=bonusSeconds;growthHorizon.recruitmentRate=myGangInfo.respectGainRate*5;growthHorizon.productiveUpdateObserved=myGangInfo.updateObserved===true;growthHorizon.installSeconds=install;growthHorizon.installPending=resetPending;
     await ns.write('tasks/gang-horizon.json',JSON.stringify({at:now,pid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,...growthHorizon,recruitSeconds}),'w');
     refreshForecastWantedLimits(dictMembers,myGangInfo);
     plannedAscensions=new Set();ascensionComparisonQuotes={};
@@ -898,10 +898,11 @@ async function tryAscendMembers(ns, gangInfo,trainingLocks=trainingEpisodes) {
         const committedTraining=gangCommittedTraining({...trainingLocks,...ascensionRecoveries},members,lastMemberReset,sampledAt);
         const recoveryUntil=Object.fromEntries(Object.entries(ascensionRecoveries).filter(([,r])=>r.until>sampledAt).map(([n,r])=>[n,(r.until-sampledAt)/1000]));
         const recoveryTasks=Object.fromEntries(Object.entries(ascensionRecoveries).map(([n,r])=>[n,r.task]));
-        const firstAvailable=firstAscension&&Object.keys(ascensions).length>0;
+        const installImminent=growthHorizon.installPending===true||(Number.isFinite(growthHorizon.installSeconds)&&growthHorizon.installSeconds>=0&&growthHorizon.installSeconds<=120);
+        const firstAvailable=firstAscension&&Object.keys(ascensions).length>0&&!installImminent;
         const crew=firstAvailable?{plans:[],deferred:[],diagnostics:{model:'first-ascension',simulations:0},forecasts:{},waitingForecasts:{},trainingAlternatives:{},nextOffset:ascensionValuationCursor}:Object.keys(ascensions).length?forecastGangCrewAscensions({members,gang:gangInfo,training,isHackGang,tasks:allTaskStats,assignments:assignedTasks,fixedTasks:options.manualTasks||{},
             evaluate:(m,g,task)=>memberBestValue(m,g,null,task),names:Object.keys(ascensions),ascensions,goals,warfare,committedTraining,recoveryUntil,recoveryTasks,mixedTraining:options['power-focus']===true,repeatAscensions:options['power-focus']===true,aggressiveAscensions:aggression.active,referenceTraining:trainingReference,developmentCycles:!options['no-training'],wantedPreparation:true,trainingOptions:['Train Combat','Train Hacking','Train Charisma'],
-            economicReview:true,ignoreRespectLoss:options['ignore-ascension-respect-loss']===true,otherCashRate:context?.otherCashRate||0,horizonSeconds:growthHorizon.seconds,bonusSeconds:growthHorizon.bonusSeconds,
+            economicReview:true,ignoreRespectLoss:options['ignore-ascension-respect-loss']===true,otherCashRate:context?.otherCashRate||0,horizonSeconds:growthHorizon.seconds,bonusSeconds:growthHorizon.bonusSeconds,installSeconds:growthHorizon.installSeconds??null,installPending:growthHorizon.installPending===true,
             windows:options['no-training']?[2,20,60,120,200,300].filter(seconds=>seconds<=options['min-training-ticks']*territoryTickTime/1000):[2,5,10,20,60,120,200,300],
             ascensionEligible:(m,state,reset)=>chooseGangAscensions({[m.name]:reset.result},state,myGangMembers,ascensionStats,
                 ascendBase,options['ascend-multi-threshold-spacing'],12,true,true,options['ignore-ascension-respect-loss']===true).some(candidate=>candidate.name===m.name),
@@ -914,7 +915,7 @@ async function tryAscendMembers(ns, gangInfo,trainingLocks=trainingEpisodes) {
                 paybackSeconds:0,horizonSeconds:Math.max(20,growthHorizon.seconds),netGain:1,respectLoss:Math.max(0,ascResult.respect||0),expiresAt:Date.now()+5000,ownerPid:ns.pid,cashAtQuote,warfare}});
             ascensionDiagnostics.firstAscension=true;ascensionDiagnostics.reason='First ascension: immediate reset';
         }
-        if(!plans.length&&!activeWantedPreparation()){
+        if(!plans.length&&!activeWantedPreparation()&&!installImminent){
             const highGainThreshold=Math.max(1.03,Number(options['ascend-multi-threshold'])+0.02);
             const member=Object.keys(ascensions).find(name=>importantStats.some(k=>Number(dictAscensionResults[name]?.[k])>=highGainThreshold));
             if(member){
@@ -1370,7 +1371,7 @@ async function enableOrDisableWarfare(ns, myGangInfo) {
             const excluded=Object.keys(options.manualTasks||{});
             // Include eligible recovering trainers too: they may return during the tail.
             const participants=Object.values(members).filter(m=>!excluded.includes(m.name)&&gangWarfareMemberEligible(m,maxDefense,1)).map(m=>m.name);
-            const quote=planGangAttrition({w:context,allowTrainingFirst:true,participants,calibration,monitorHealth,cumulative:forecast.baselineTrajectory?.cumulative,members:Object.values(members),powerFraction:before>0?Math.min(1,after/before):0,bonusSeconds:growthHorizon.bonusSeconds});
+            const quote=planGangAttrition({w:context,allowTrainingFirst:true,participants,calibration,monitorHealth,cumulative:forecast.baselineTrajectory?.cumulative,members:Object.values(members),powerFraction:before>0?Math.min(1,after/before):0,bonusSeconds:growthHorizon.bonusSeconds,respect:myGangInfo.respect,respectRate:Math.max(0,myGangInfo.respectGainRate||0)*5,rebuildSeconds:Math.max(0,options['min-training-ticks']*territoryTickTime/1000)});
             await ns.write('tasks/gang-attrition-plan.json',JSON.stringify({at:Date.now(),ownerPid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,...quote}),'w');
             if(quote.engage){
                 const ticket={engage:true,adaptiveCooldownRequired:true,calibrationRequired:true,monitorHealthRequired:true,monitorRequired:true,eventTimingRequired:true,expectedTickAt:territoryNextTick,observationForecast:quote.observationForecast,ownerPid:ns.pid,nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,at:Date.now(),deadline:Date.now()+22000,faction:myGangFaction,power:myGangInfo.power,territory:myGangInfo.territory,participants,excluded,signature:gangAttritionSignature(members),rivals:context.rivals};

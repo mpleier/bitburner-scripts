@@ -1,5 +1,5 @@
 import {augmentationCashReserve,homeRamCashReserve} from './spending-policy.js';
-import {stockExitDecision,stockForecastUncertainty,stockHistoryCheckpoint,restoreStockHistory,stockManipulationSnapshot,stockOptionsError,stockReserve,holdYoungStock,stockTradeReceipt,stockControlAllowed,stockCycleAgreement,stockHistoryForecast,stockSnapshotExpression} from './stock-policy.js';
+import {stockExitDecision,stockEstimatedExitDecision,stockEstimateForecast,stockDecayedForecast,stockTicksToNextFlip,stockPlanEntries,stockConstants,stockCycleStep,stockForecastUncertainty,stockHistoryCheckpoint,restoreStockHistory,stockManipulationSnapshot,stockOptionsError,stockReserve,holdYoungStock,stockTradeReceipt,stockControlAllowed,stockCycleAgreement,stockHistoryForecast,stockSnapshotExpression} from './stock-policy.js';
 import {registerAutomation,automationHeartbeat,maintenanceRequested} from './runtime-policy.js';
 import {isScriptPaused} from './automation-control.js';
 import {achievementActionAllowed} from './achievement-policy.js';
@@ -23,7 +23,7 @@ let minTickHistory; // This much history must be gathered before we will offer a
 let longTermForecastWindowLength; // This much history will be used to determine the historical probability of the stock (so long as no inversions are detected)
 let nearTermForecastWindowLength; // This much history will be used to detect recent negative trends and act on them immediately.
 // The following pre-4s constants are hard-coded (not configurable via command line) but may require tweaking
-const marketCycleLength = 75; // Every this many ticks, all stocks have a 45% chance of "reversing" their probability. Something we must detect and act on quick to not lose profits.
+let marketCycleLength = 75; // Every this many ticks, all stocks have a 45% chance of "reversing" their probability. Something we must detect and act on quick to not lose profits.
 const maxTickHistory = 151; // This much history will be kept for purposes of detemining volatility and perhaps one day pinpointing the market cycle tick
 const inversionDetectionTolerance = 0.10; // If the near-term forecast is within this distance of (1 - long-term forecast), consider it a potential "inversion"
 const inversionLagTolerance = 5; // An inversion is "trusted" up to this many ticks after the normal nearTermForecastWindowLength expected detection time
@@ -32,11 +32,19 @@ const inversionLagTolerance = 5; // An inversion is "trusted" up to this many ti
 let marketCycleDetected = false; // We should not make risky purchasing decisions until the stock market cycle is detected. This can take a long time, but we'll be thanked
 let detectedCycleTick = 0; // This will be reset to zero once we've detected the market cycle point.
 let inversionAgreementThreshold = 6; // If this many stocks are detected as being in an "inversion", consider this the stock market cycle point
-const expectedTickTime = 6000;
-const catchUpTickTime = 4000;
+let expectedTickTime = 6000;
+let catchUpTickTime = 4000;
+const stockDecayHalfLife = 10; // Exponentially decayed up-count half-life (ticks)
+const stockFastHalfLife = 3; // Short half-life for quick flip detection / re-evaluation
+const stockExitHysteresis = 0.08; // Hold until the estimated forecast clearly crosses the midpoint
+let cycleState = {ticksSinceBoundary:0,boundaryDetected:false};
+let cycleReevaluateTicks = 0;
 let lastTick = 0;
 let rapidTickStreak=0,lastRapidTickWarningAt=0;
 let pendingStockHistory=null,historyRestoration={restored:false,reason:'no-checkpoint'},lastHistorySaveAt=0;
+const readStockConstants = ns => { try { return stockConstants(typeof ns.stock?.getConstants==='function'?ns.stock.getConstants():null); } catch { return stockConstants(null); } };
+const applyStockConstants = c => { commission=c.commission; marketCycleLength=c.cycleLength; expectedTickTime=c.tickMs; catchUpTickTime=c.minTickMs; };
+const waitForNextStockUpdate = async ns => { try { if(typeof ns.stock?.nextUpdate==='function'){ const ms=await ns.stock.nextUpdate(); if(Number.isFinite(ms)&&ms>=0)return; return; } } catch {} await ns.sleep(sleepInterval); };
 const stockHistorySettings=()=>({minHistory:minTickHistory,longWindow:longTermForecastWindowLength,nearWindow:nearTermForecastWindowLength,cycleLength:marketCycleLength,maxHistory:maxTickHistory});
 const stockHistoryFile=()=>mock?'tasks/stock-history-mock.json':'tasks/stock-history.json';
 let sleepInterval = 1000;
@@ -103,6 +111,7 @@ export async function main(ns) {
     if ((await instanceCount(ns)) > 1) return;
 
     ns.disableLog("ALL");
+    applyStockConstants(readStockConstants(ns));
     // Extract various options from the args (globals, purchasing decision factors, pre-4s factors)
     options = runOptions; // We don't set the global "options" until we're sure this is the only running instance
     mock = options.mock;mockCash=null;
@@ -121,6 +130,7 @@ export async function main(ns) {
     showMarketSummary = options['show-pre-4s-forecast'] || options['show-market-summary'];
     // Other global values must be reset at start lest they be left in memory from a prior run
     lastTick = 0, totalProfit = 0, lastLog = "", marketCycleDetected = false, detectedCycleTick = 0, inversionAgreementThreshold = 6;
+    cycleState = {ticksSinceBoundary:0,boundaryDetected:false}; cycleReevaluateTicks = 0;
     pendingStockHistory=null;historyRestoration={restored:false,reason:'no-checkpoint'};lastHistorySaveAt=0;
     let myStocks = [], allStocks = [];
     let player = await getPlayerInfo(ns);
@@ -195,7 +205,7 @@ export async function main(ns) {
             else if (hudElement) hudElement.innerText = "$0.000 ";
             if (pre4s && allStocks[0].priceHistory.length < minTickHistory) {
                 log(ns, `Building a history of stock prices (${allStocks[0].priceHistory.length}/${minTickHistory})...`);
-                await ns.sleep(sleepInterval);
+                await waitForNextStockUpdate(ns);
                 continue;
             }
 
@@ -203,9 +213,11 @@ export async function main(ns) {
             let sales = 0;
             for (let stk of myStocks) {
                 if(!Number.isFinite(stk.prob)||!Number.isFinite(stk.vol))continue;
-                stk.exitDecision=stockExitDecision(stk,stk.exitDecision,{estimated:pre4s,tick:lastTick,threshold:thresholdToSell,margin:pre4sBuyThresholdProbability,commission});
+                stk.exitDecision = pre4s
+                    ? stockEstimatedExitDecision(stk,{prob:stk.prob,hysteresis:stockExitHysteresis})
+                    : stockExitDecision(stk,stk.exitDecision,{estimated:pre4s,tick:lastTick,threshold:thresholdToSell,margin:pre4sBuyThresholdProbability,commission});
                 if (stk.exitDecision.sell) {
-                    if (pre4s && holdYoungStock(stk,pre4sMinHoldTime,pre4sBuyThresholdProbability)) {
+                    if (pre4s && stk.exitDecision.reason!=='estimated-reversal' && holdYoungStock(stk,pre4sMinHoldTime,pre4sBuyThresholdProbability)) {
                         if (!stk.warnedBadPurchase) log(ns, `INFO: Considering selling ${stk.sym} with ER ${formatBP(stk.absReturn())}, but holding out as it was purchased just ${stk.ticksHeld} ticks ago...`);
                         stk.warnedBadPurchase = true; // Hack to ensure we don't spam this warning
                     } else {
@@ -216,47 +228,26 @@ export async function main(ns) {
             }
             if (sales > 0) continue; // If we sold anything, loop immediately (no need to sleep) and refresh stats immediately before making purchasing decisions.
 
-            // If we haven't gone above a certain liquidity threshold, don't attempt to buy more stock
-            // Avoids death-by-a-thousand-commissions before we get super-rich, stocks are capped, and this is no longer an issue
-            // BUT may mean we miss striking while the iron is hot while waiting to build up more funds.
-            if (playerStats.money / corpus > fracB) {
-                // Compute the cash we have to spend (such that spending it all on stock would bring us down to a liquidity of fracH)
-                let cash = Math.min(playerStats.money - reserve, maxHoldings - holdings);
-                // If we haven't detected the market cycle (or haven't detected it reliably), assume it might be quite soon and restrict bets to those that can turn a profit in the very-near term.
-                const estTick = Math.max(detectedCycleTick, marketCycleLength - (!marketCycleDetected ? 10 : inversionAgreementThreshold <= 8 ? 20 : inversionAgreementThreshold <= 10 ? 30 : marketCycleLength));
-                // Buy shares with cash remaining in hand if exceeding some buy threshold. Prioritize targets whose expected return will cover the ask/bit spread the soonest
-                for (const stk of allStocks.sort(purchaseOrder)) {
-                    if (cash <= 0) break; // Break if we are out of money (i.e. from prior purchases)
-                    // Do not purchase a stock if it is not forecasted to recover from the ask/bid spread before the next market cycle and potential probability inversion
-                    if (stk.blackoutWindow() >= marketCycleLength - estTick) continue;
-                    if (pre4s && (Math.max(pre4sMinHoldTime, pre4sMinBlackoutWindow) >= marketCycleLength - estTick)) continue;
-                    // Skip if we already own all possible shares in this stock, or if the expected return is below our threshold, or if shorts are disabled and stock is bearish
-                    if(!Number.isFinite(stk.prob)||!Number.isFinite(stk.vol)||!(stk.ask_price>=stk.bid_price&&stk.bid_price>0))continue;
-                    if (stk.ownedShares() == stk.maxShares || stk.absReturn() <= thresholdToBuy || (disableShorts && stk.bearish())) continue;
-                    // If pre-4s, do not purchase any stock whose last inversion was too recent, or whose probability is too close to 0.5
-                    if (pre4s && (stk.lastInversion < minTickHistory || Math.abs(stk.prob - 0.5) < pre4sBuyThresholdProbability)) continue;
-
-                    // Enforce diversification: Don't hold more than x% of our portfolio as a single stock (as corpus increases, this naturally stops being a limiter)
-                    // Inflate our budget / current position value by a factor of stk.spread_pct to avoid repeated micro-buys of a stock due to the buy/ask spread making holdings appear more diversified after purchase
-                    let budget = Math.min(cash, maxHoldings * (diversification + stk.spread_pct) - stk.positionValue() * (1.01 + stk.spread_pct))
-                    let purchasePrice = stk.bullish() ? stk.ask_price : stk.bid_price; // Depends on whether we will be buying a long or short position
-                    let affordableShares = Math.floor((budget - commission) / purchasePrice);
-                    let numShares = Math.min(stk.maxShares - stk.ownedShares(), affordableShares);
-                    if (numShares <= 0) continue;
-                    // Don't buy fewer shares than can beat the comission before the next stock market cycle (after covering the spread), lest the position reverse before we break-even.
-                    let ticksBeforeCycleEnd = marketCycleLength - estTick - stk.timeToCoverTheSpread();
-                    if (ticksBeforeCycleEnd < 1) continue; // We're cutting it too close to the market cycle, position might reverse before we break-even on commission
-                    let estEndOfCycleValue = numShares * purchasePrice * ((stk.absReturn() + 1) ** ticksBeforeCycleEnd - 1); // Expected difference in purchase price and value at next market cycle end
-                    let owned = stk.ownedShares() > 0;
-                    if (estEndOfCycleValue <= 2 * commission)
-                        log(ns, (owned ? '' : `We currently have ${formatNumberShort(stk.ownedShares(), 3, 1)} shares in ${stk.sym} valued at ${formatMoney(stk.positionValue())} ` +
-                            `(${(100 * stk.positionValue() / maxHoldings).toFixed(1)}% of corpus, capped at ${(diversification * 100).toFixed(1)}% by --diversification).\n`) +
-                            `Despite attractive ER of ${formatBP(stk.absReturn())}, ${owned ? 'more ' : ''}${stk.sym} was not bought. ` +
-                            `\nBudget: ${formatMoney(budget)} can only buy ${numShares.toLocaleString('en')} ${owned ? 'more ' : ''}shares @ ${formatMoney(purchasePrice)}. ` +
-                            `\nGiven an estimated ${marketCycleLength - estTick} ticks left in market cycle, less ${stk.timeToCoverTheSpread().toFixed(1)} ticks to cover the spread (${(stk.spread_pct * 100).toFixed(2)}%), ` +
-                            `remaining ${ticksBeforeCycleEnd.toFixed(1)} ticks would only generate ${formatMoney(estEndOfCycleValue)}, which is less than 2x commission (${formatMoney(2 * commission, 3)})`);
-                    else
-                        cash -= await doBuy(ns, stk, numShares, budget);
+            // Allocate available cash across all positive-net-edge candidates ranked by edge.
+            const liquidityFloor = pre4s ? fracH : fracB;
+            if (playerStats.money / corpus > liquidityFloor) {
+                let cash = Math.min(playerStats.money - reserve, Math.max(0, maxHoldings - holdings));
+                const ticksToFlip = stockTicksToNextFlip(detectedCycleTick, marketCycleLength, marketCycleDetected);
+                const candidates = allStocks.map(stk => {
+                    if(!Number.isFinite(stk.prob)||!Number.isFinite(stk.vol)||!(stk.ask_price>=stk.bid_price&&stk.bid_price>0)) return null;
+                    if(stk.ownedShares() >= stk.maxShares) return null;
+                    return {sym:stk.sym,prob:stk.prob,vol:stk.vol,uncertainty:pre4s?(stk.probStdDev||0):0,
+                        ask:stk.ask_price,bid:stk.bid_price,maxShares:stk.maxShares,ownedShares:stk.ownedShares(),
+                        positionValue:stk.positionValue(),horizon:ticksToFlip};
+                }).filter(Boolean);
+                const plan = stockPlanEntries(candidates, {maxHoldings,holdings,cash,diversification,commission,
+                    margin:thresholdToBuy,horizon:ticksToFlip,disableShorts});
+                for (const entry of plan.plans) {
+                    if (cash <= 0) break;
+                    const stk = allStocks.find(s => s.sym === entry.sym);
+                    if (!stk || entry.shares <= 0) continue;
+                    const spend = await doBuy(ns, stk, entry.shares, entry.spend + 1e-6);
+                    if (spend > 0) cash -= spend;
                 }
             }
         } catch (err) {
@@ -264,7 +255,7 @@ export async function main(ns) {
             log(ns, `WARNING: stockmaster.js Caught (and suppressed) an unexpected error in the main loop:\n` +
                 (typeof err === 'string' ? err : err.message || JSON.stringify(err)), false, 'warning');
         }
-        await ns.sleep(sleepInterval);
+        await waitForNextStockUpdate(ns);
     }
 }
 
@@ -338,6 +329,7 @@ async function refresh(ns, has4s, allStocks, myStocks) {
         if(saved.state){
             const state=saved.state;
             lastTick=state.lastTick;marketCycleDetected=state.marketCycleDetected;detectedCycleTick=state.detectedCycleTick;inversionAgreementThreshold=state.inversionAgreementThreshold;
+            cycleState={ticksSinceBoundary:detectedCycleTick,boundaryDetected:marketCycleDetected};cycleReevaluateTicks=0;
             for(const stock of allStocks){const old=state.stocks[stock.sym];
                 Object.assign(stock,{ask_price:old.ask,bid_price:old.bid,priceHistory:old.priceHistory,lastInversion:old.lastInversion,
                     lastTickProbability:old.lastTickProbability,prob:old.prob,probStdDev:old.probStdDev,vol:old.vol,
@@ -410,62 +402,96 @@ async function updateForecast(ns, allStocks, has4s) {
     const currentHistory = allStocks[0].priceHistory.length;
     const prepSummary = showMarketSummary || mock || (!has4s && (currentHistory < minTickHistory || allStocks.filter(stk => stk.owned()).length == 0)); // Decide whether to display the market summary table.
     const inversionsDetected = []; // Keep track of individual stocks whose probability has inverted (45% chance of happening each "cycle")
+    const quickObservations = [];
     detectedCycleTick = (detectedCycleTick + 1) % marketCycleLength; // Keep track of stock market cycle (which occurs every 75 ticks)
+    if (cycleReevaluateTicks > 0) cycleReevaluateTicks--;
     for (const stk of allStocks) {
         stk.priceHistory.unshift(stk.price);
         if (stk.priceHistory.length > maxTickHistory) // Limit the rolling window size
             stk.priceHistory.splice(maxTickHistory, 1);
         // Volatility is easy - the largest observed % movement in a single tick
         if (!has4s) stk.vol = stk.priceHistory.reduce((max, price, idx) => Math.max(max, idx == 0 ? 0 : Math.abs(stk.priceHistory[idx - 1] - price) / price), 0);
-        // We want stocks that have the best expected return, averaged over a long window for greater precision, but the game will occasionally invert probabilities
-        // (45% chance every 75 updates), so we also compute a near-term forecast window to allow for early-detection of inversions so we can ditch our position.
-        stk.nearTermForecast = forecast(stk.priceHistory.slice(0, nearTermForecastWindowLength));
-        let preNearTermWindowProb = forecast(stk.priceHistory.slice(nearTermForecastWindowLength, nearTermForecastWindowLength + marketCycleLength)); // Used to detect the probability before the potential inversion event.
-        // Detect whether it appears as though the probability of this stock has recently undergone an inversion (i.e. prob => 1 - prob)
-        stk.possibleInversionDetected = has4s ? detectInversion(stk.prob, stk.lastTickProbability || stk.prob) : detectInversion(preNearTermWindowProb, stk.nearTermForecast);
-        stk.lastTickProbability = stk.prob;
-        if (stk.possibleInversionDetected) inversionsDetected.push(stk);
+        const previousProb = Number.isFinite(stk.lastTickProbability) ? stk.lastTickProbability : stk.prob;
+        if (!has4s) {
+            const fastForecast = stockDecayedForecast(stk.priceHistory, stockFastHalfLife);
+            const slowForecast = stockDecayedForecast(stk.priceHistory, stockDecayHalfLife);
+            stk.nearTermForecast = fastForecast;
+            const reversal = Number.isFinite(slowForecast) && Math.abs(slowForecast-.5) >= .04 && Math.abs(fastForecast-.5) >= .04 && (slowForecast > .5) !== (fastForecast > .5);
+            stk.possibleInversionDetected = reversal;
+            if (reversal) inversionsDetected.push(stk);
+            quickObservations.push({previousProb:slowForecast, fastProb:fastForecast, minEdge:.04, reversalMargin:.04});
+        } else {
+            // With 4S, the native forecast is authoritative; only keep a near-term window for display.
+            stk.nearTermForecast = forecast(stk.priceHistory.slice(0, nearTermForecastWindowLength));
+            stk.possibleInversionDetected = detectInversion(stk.prob, stk.lastTickProbability || stk.prob);
+            if (stk.possibleInversionDetected) inversionsDetected.push(stk);
+        }
     }
-    // Detect whether our auto-detected "stock market cycle" timing should be adjusted based on the number of potential inversions observed
     let summary = "";
-    if (inversionsDetected.length > 0) {
+    if (!has4s) {
+        const step = stockCycleStep(cycleState, quickObservations, {cycleLength:marketCycleLength, threshold:.2, minReversals:4, detectionLag:nearTermForecastWindowLength});
+        const canDetectBoundary = !marketCycleDetected || step.ticksSinceBoundary >= marketCycleLength - Math.max(15, nearTermForecastWindowLength * 2) || cycleState.ticksSinceBoundary >= marketCycleLength - Math.max(15, nearTermForecastWindowLength * 2);
+        cycleState = {...step, boundaryDetected: step.boundaryDetected && canDetectBoundary};
+        if (inversionsDetected.length > 0) summary += `${inversionsDetected.length} Stocks appear to be reversing their outlook: ${inversionsDetected.map(s => s.sym).join(', ')} (threshold: ${step.needed})\n`;
+        if (cycleState.boundaryDetected && (currentHistory >= minTickHistory || marketCycleDetected)) { // Cycle boundary detected from aggregate reversals
+            marketCycleDetected = true;
+            detectedCycleTick = Math.max(0, Math.min(marketCycleLength - 1, nearTermForecastWindowLength));
+            inversionAgreementThreshold = stockCycleAgreement(inversionAgreementThreshold, Math.max(inversionAgreementThreshold, step.reversals));
+            cycleReevaluateTicks = Math.max(1, Math.floor(stockFastHalfLife));
+            log(ns, `Detected stock market cycle boundary (${step.reversals} reversals >= ${step.needed}); re-evaluating forecasts with a faster window.`);
+        }
+    } else if (inversionsDetected.length > 0) {
         summary += `${inversionsDetected.length} Stocks appear to be reversing their outlook: ${inversionsDetected.map(s => s.sym).join(', ')} (threshold: ${inversionAgreementThreshold})\n`;
-        if (inversionsDetected.length >= inversionAgreementThreshold && (has4s || currentHistory >= minTickHistory)) { // We believe we have detected the stock market cycle!
-            const newPredictedCycleTick = has4s ? 0 : nearTermForecastWindowLength; // By the time we've detected it, we're this many ticks past the cycle start
+        if (inversionsDetected.length >= inversionAgreementThreshold) { // We believe we have detected the stock market cycle!
+            const newPredictedCycleTick = 0;
             if (detectedCycleTick != newPredictedCycleTick)
                 log(ns, `Threshold for changing predicted market cycle met (${inversionsDetected.length} >= ${inversionAgreementThreshold}). ` +
                     `Changing current market tick from ${detectedCycleTick} to ${newPredictedCycleTick}.`);
             marketCycleDetected = true;
             detectedCycleTick = newPredictedCycleTick;
-            // Don't adjust this in the future unless we see another day with as much or even more agreement (capped at 14, it seems sometimes our cycles get out of sync with
-            // actual cycles and we need to reset our clock even after previously determining the cycle with great certainty.)
-            inversionAgreementThreshold = stockCycleAgreement(inversionAgreementThreshold,inversionsDetected.length);
+            inversionAgreementThreshold = stockCycleAgreement(inversionAgreementThreshold, inversionsDetected.length);
         }
     }
     // Act on any inversions (if trusted), compute the probability, and prepare the stock summary
     for (const stk of allStocks) {
-        // Don't "trust" (act on) a detected inversion unless it's near the time when we're capable of detecting market cycle start. Avoids most false-positives.
-        if (stk.possibleInversionDetected && (has4s && detectedCycleTick == 0 ||
-            (!has4s && (detectedCycleTick >= nearTermForecastWindowLength / 2) && (detectedCycleTick <= nearTermForecastWindowLength + inversionLagTolerance))))
-            stk.lastInversion = detectedCycleTick; // If we "trust" a probability inversion has occurred, probability will be calculated based on only history since the last inversion.
-        else
-            stk.lastInversion++;
-        // Only take the stock history since after the last inversion to compute the probability of the stock.
-        const probWindowLength = Math.min(longTermForecastWindowLength, stk.lastInversion);
-        stk.longTermForecast = forecast(stk.priceHistory.slice(0, probWindowLength));
+        let probWindowLength;
         if (!has4s) {
-            stk.prob = stk.longTermForecast;
-            stk.probStdDev = stockForecastUncertainty(stk.prob,Math.max(0,Math.min(probWindowLength,stk.priceHistory.length)-1));
+            // Re-evaluate quickly right after a detected cycle boundary or a per-stock reversal.
+            const fast = cycleState.boundaryDetected || cycleReevaluateTicks > 0;
+            const halfLife = fast ? stockFastHalfLife : stockDecayHalfLife;
+            const estimate = stockEstimateForecast(stk.priceHistory, {halfLife, fastHalfLife:stockFastHalfLife});
+            stk.longTermForecast = estimate.prob;
+            stk.prob = estimate.prob;
+            stk.nearTermForecast = estimate.nearTermForecast;
+            stk.decayedForecast = estimate.prob;
+            probWindowLength = Math.max(1, Math.round(estimate.samples));
+            // Keep lastInversion as a monotonic phase/checkpoint field without gating probability on stale history.
+            if (stk.possibleInversionDetected && (detectedCycleTick >= nearTermForecastWindowLength / 2) && (detectedCycleTick <= nearTermForecastWindowLength + inversionLagTolerance))
+                stk.lastInversion = detectedCycleTick;
+            else
+                stk.lastInversion++;
+            if (!has4s) {
+                stk.probStdDev = stockForecastUncertainty(stk.prob, probWindowLength);
+            }
+            stk.lastTickProbability = stk.prob;
+        } else {
+            if (stk.possibleInversionDetected && (has4s && detectedCycleTick == 0))
+                stk.lastInversion = detectedCycleTick;
+            else
+                stk.lastInversion++;
+            probWindowLength = Math.min(longTermForecastWindowLength, stk.lastInversion);
+            stk.longTermForecast = forecast(stk.priceHistory.slice(0, probWindowLength));
+            stk.lastTickProbability = stk.prob;
         }
         const signalStrength = 1 + (stk.bullish() ? (stk.nearTermForecast > stk.prob ? 1 : 0) + (stk.prob > 0.8 ? 1 : 0) : (stk.nearTermForecast < stk.prob ? 1 : 0) + (stk.prob < 0.2 ? 1 : 0));
         if (prepSummary) { // Example: AERO  ++   Prob: 54% (t51: 54%, t10: 67%) tLast⇄:190 Vol:0.640% ER: 2.778BP Spread:1.784% ttProfit: 65 Pos: 14.7M long  (held 189 ticks)
-            stk.debugLog = `${stk.sym.padEnd(5, ' ')} ${(stk.bullish() ? '+' : '-').repeat(signalStrength).padEnd(3)} ` +
+            stk.debugLog = `${stk.sym.padEnd(5, ' ')} ${(stk.bullish() ? '+' : '-').repeat(signalStrength).padEnd(3)} ` +
                 `Prob:${(stk.prob * 100).toFixed(0).padStart(3)}% (t${probWindowLength.toFixed(0).padStart(2)}:${(stk.longTermForecast * 100).toFixed(0).padStart(3)}%, ` +
                 `t${Math.min(stk.priceHistory.length, nearTermForecastWindowLength).toFixed(0).padStart(2)}:${(stk.nearTermForecast * 100).toFixed(0).padStart(3)}%) ` +
                 `tLast⇄:${(stk.lastInversion + 1).toFixed(0).padStart(3)} Vol:${(stk.vol * 100).toFixed(2)}% ER:${formatBP(stk.expectedReturn()).padStart(8)} ` +
                 `Spread:${(stk.spread_pct * 100).toFixed(2)}% ttProfit:${stk.blackoutWindow().toFixed(0).padStart(3)}`;
             if (stk.owned()) stk.debugLog += ` Pos: ${formatNumberShort(stk.ownedShares(), 3, 1)} (${stk.ownedShares() == stk.maxShares ? 'max' :
-                ((100 * stk.ownedShares() / stk.maxShares).toFixed(0).padStart(2) + '%')}) ${stk.sharesLong > 0 ? 'long ' : 'short'} (held ${stk.ticksHeld} ticks)`;
+                ((100 * stk.ownedShares() / stk.maxShares).toFixed(0).padStart(2) + '%')}) ${stk.sharesLong > 0 ? 'long ' : 'short '} (held ${stk.ticksHeld} ticks)`;
             if (stk.possibleInversionDetected) stk.debugLog += ' ⇄⇄⇄';
         }
     }

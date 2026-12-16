@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {gangTerritorySample,forecastGangCrewAscensions,gangWarfareMemberEligible,gangWarfarePowerPerTick,gangWarfareContext,forecastGangCrewTraining,planGangTrainingBursts,ascendGangMemberSafely,projectGangMember} from '../gang-policy.js';
+import {gangTerritorySample,forecastGangCrewAscensions,gangWarfareMemberEligible,gangWarfarePowerPerTick,gangWarfareWorkFractions,gangWarfareContext,forecastGangCrewTraining,planGangTrainingBursts,ascendGangMemberSafely,projectGangMember} from '../gang-policy.js';
 const stats=(name,value=95)=>Object.fromEntries([['name',name],...['hack','str','def','dex','agi','cha'].map(k=>[k,value])]);
 function fixture(){
  const members=Object.fromEntries(['A','B'].map(name=>{const m={name,task:'Work'};for(const k of ['hack','str','def','dex','agi','cha'])Object.assign(m,{[k+'_exp']:k==='str'?0:1e6,[k+'_mult']:1,[k+'_asc_mult']:1});return [name,projectGangMember(m,null,0)];}));
@@ -25,11 +25,19 @@ test('defense protection matches absolute and strongest-member thresholds',()=>{
  assert.equal(gangWarfareMemberEligible({def:1},20000,0),true);
  assert.equal(gangWarfareMemberEligible({},1000,1),false);
 });
-test('power projection excludes vulnerable members even if a locked veteran sets the defense threshold',()=>{
+test('power projection counts every member passed on Territory Warfare regardless of defense',()=>{
  const members={A:stats('A',20000),B:stats('B',1000)};
- assert.equal(gangWarfarePowerPerTick(members,.5,1,['A']),0);
- assert.ok(gangWarfarePowerPerTick(members,.5,0,['A'])>0);
+ assert.ok(Math.abs(gangWarfarePowerPerTick(members,.5,1,['A'])-.015*.5*(6*1000/95))<1e-12);
+ assert.ok(Math.abs(gangWarfarePowerPerTick(members,.5,0,['A'])-.015*.5*(6*1000/95))<1e-12);
+ const forced={Low:{...stats('Low',50),task:'Territory Warfare'}};
+ assert.ok(Math.abs(gangWarfarePowerPerTick(forced,.5,1)-.015*.5*(6*50/95))<1e-12);
  for(const patch of [{def:NaN},{hack:Infinity},{str:-1}])assert.equal(gangWarfarePowerPerTick({A:{...stats('A'),...patch}},.5),null);
+});
+test('planner keeps low-defense members off warfare pulses while power projection counts forced participants',()=>{
+ const members={Low:{name:'Low',def:50},High:{name:'High',def:1000}};
+ const fractions=gangWarfareWorkFractions(members,{active:true,clashChance:1,duty:{normalFraction:.1,bonusFraction:.25}});
+ assert.deepEqual(fractions.Low,{normal:1,bonus:1});assert.deepEqual(fractions.High,{normal:.9,bonus:.75});
+ assert.equal(gangWarfareMemberEligible(members.Low,1000,1),false);
 });
 test('fresh rival context ignores defeated rivals and protects newly enabled warfare',()=>{
  const now=10000,gang={faction:'Own',power:100,territory:.5,territoryClashChance:0,territoryWarfareEngaged:true};

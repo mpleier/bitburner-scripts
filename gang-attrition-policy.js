@@ -1,4 +1,5 @@
 /** Expected-value attrition planning; never a guarantee of territory or member survival. */
+import {gangClashDeathsPerClash,gangRivalPowerMultiplier} from './gang-power-policy.js';
 export function gangAttritionSignature(members){
  return JSON.stringify(Object.values(members).map(m=>[m.name,m.def,...['hack','str','def','dex','agi','cha'].map(k=>m[k+'_exp']),m.upgrades,m.augmentations]).sort((a,b)=>a[0].localeCompare(b[0])));
 }
@@ -45,7 +46,7 @@ export function simulateGangAttrition({w,cumulative,members,participants=null,po
  if(!Number.isFinite(engageThreshold)||engageThreshold<.65||engageThreshold>=1)return null;
  if(participants!==null&&(!Array.isArray(participants)||new Set(participants).size!==participants.length||participants.some(n=>typeof n!=='string'||!members.some(m=>m.name===n))))return null;
  const exposed=participants===null?members:members.filter(m=>participants.includes(m.name));
- const rivals=w.rivals.map(r=>({...r,power:r.power,rate:Math.max(.85/20,r.highRate*1.25)*rivalGrowthScale}));
+ const rivals=w.rivals.map(r=>({...r,power:r.power,multiplier:gangRivalPowerMultiplier(r.name)}));
  let power=w.power,territory=w.territory,minTerritory=territory,minPower=power,probability=0,at=0,fixed=w.power,ticks=0,deaths=0,ready=null,readyStart=null,readyGameSeconds=0;
  const game=t=>t+Math.min(bonusSeconds,24*t),factor=w.threshold/(1-w.threshold);
  for(const point of cumulative){
@@ -55,7 +56,7 @@ export function simulateGangAttrition({w,cumulative,members,participants=null,po
   for(let step=0;step<steps;step++){
    const dt=seconds/steps,elapsed=at+(point.at-at)*(step+1)/steps;
    power+=gain/steps*(attrition?powerFraction:1)*Math.max(.002,territory)/Math.max(.002,w.territory);
-   for(const r of rivals)r.power+=r.rate*dt;
+   for(const r of rivals)r.power+=rivalGrowthScale*(dt/20)*(.5*Math.min(.85,r.power*.005)+.5*.75*.75*r.territory*r.multiplier);
    const active=rivals.filter(r=>r.territory>0),n=active.length;
    const chance=r=>power/(power+r.power),safe=n>0&&active.every(r=>chance(r)>=engageThreshold);
    if(safe){if(readyStart===null)readyStart=elapsed;readyGameSeconds+=dt;if(readyGameSeconds>=60)ready=readyStart;}else{ready=null;readyStart=null;readyGameSeconds=0;}
@@ -76,7 +77,7 @@ export function simulateGangAttrition({w,cumulative,members,participants=null,po
      const lose=Math.min(territory,.0001*Math.max(1,1+Math.log(r.power/power)/Math.log(50)))*(1-p)*e;
      ownChange+=win-lose;changes.set(r,changes.get(r)-win+lose);losses.set(r,losses.get(r)+p*e);ownLosses+=(1-p)*e;
      // Expose the eligible warfare crew at every forecast clash, including the full tail.
-     deaths+=exposed.reduce((sum,m)=>sum+.35*(p*.005+(1-p)*.01)/Math.pow(m.def,.6),0)*e;
+     deaths+=exposed.reduce((sum,m)=>sum+gangClashDeathsPerClash(p,m.def),0)*e;
     }
     power*=Math.pow(1/1.008,ownLosses);territory=Math.max(0,territory+ownChange);
     for(const r of active){r.power*=Math.pow(1/1.01,losses.get(r));r.territory=Math.max(0,r.territory+changes.get(r));}

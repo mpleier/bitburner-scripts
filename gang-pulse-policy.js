@@ -24,7 +24,7 @@ export function validateGangTraineePulse(ns,order,owner,now=Date.now()){
   if(!Number.isFinite(q.horizon)||q.horizon<=0||q.horizon>21600||!Number.isFinite(q.bonusSeconds)||q.bonusSeconds<0||!Number.isFinite(q.trainingLoss)||q.trainingLoss<0||!Number.isFinite(q.fraction)||q.fraction<0||q.fraction>.5)return no('invalid-pulse-economics');
   const game=q.horizon+Math.min(q.bonusSeconds,q.horizon*24);
   if(!Number.isFinite(q.riskGameSeconds)||q.riskGameSeconds<Math.max(3750,game)||q.riskGameSeconds>540000)return no('invalid-pulse-risk-horizon');
-  const deaths=2*Math.ceil(q.riskGameSeconds/20)*.35*.01/Math.pow(m.def,.6),total=keys.reduce((s,k)=>s+m[k],0);
+  const clashDeaths=(p,def)=>.35*(p*.005+(1-p)*.01)/Math.pow(def,.6),deaths=Math.ceil(q.riskGameSeconds/20)*(2/rivals.length)*rivals.reduce((sum,[,r])=>sum+clashDeaths(g.power/(g.power+r.power),m.def),0),total=keys.reduce((s,k)=>s+m[k],0);
   if(!Number.isFinite(deaths)||deaths>.005||!Number.isFinite(total)||total<=q.trainingLoss*1.25)return no('pulse-cost-or-risk');
   return {valid:true,reason:'verified-optional-pulse',expectedDeaths:deaths};
  }catch{return no('pulse-evidence-unavailable');}

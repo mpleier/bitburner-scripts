@@ -96,10 +96,15 @@ export function planSleeveCharismaAssist({
   options = {},
   now = Date.now(),
 } = {}) {
-  const target = Number.isFinite(Number(goal?.target)) ? Number(goal.target) : null;
+  const rawTarget = goal?.target;
+  const target = rawTarget != null && Number.isFinite(Number(rawTarget)) ? Number(rawTarget) : null;
   const empty = (state, reason) => ({ active: false, state, reason, target, course: null, assignments: {} });
   if (options['disable-charisma-assist'] || options['no-charisma-assist'] || options['disable-training'])
     return empty('disabled', 'Charisma assist is disabled');
+  if (!goal || typeof goal !== 'object')
+    return empty('inactive', 'No charisma goal is published');
+  if (goal.state === 'no-value')
+    return empty('no-value', typeof goal.reason === 'string' && goal.reason ? goal.reason : 'The labyrinth has no valued rewards in this BitNode');
   const current = Number(player?.skills?.charisma);
   if (!validCharismaGoal(goal, reset, current, now))
     return empty(Number.isFinite(current) && goal && Number.isFinite(Number(goal.target)) && current >= Number(goal.target) ? 'complete' : 'inactive', 'No fresh charisma goal above current charisma');

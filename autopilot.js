@@ -1516,7 +1516,7 @@ export async function main(ns) {
         if (!(minutes > 0) || finalCasinoEarnPending(ns, reset)) return false;
         let gang;
         try { if (!ns.gang.inGang()) return false; gang = ns.gang.getGangInformation(); } catch { return false; }
-        const rate = Number(gang?.moneyGainRate);
+        const rate = Number(gang?.moneyGainRate) * 5;
         if (!(rate > 0)) return false;
         const target = gangEquipmentCashTarget(ns, reset);
         const need = target !== null ? Math.max(0, target - Number(player.money || 0)) : Math.max(0, 1e10 - Number(player.money || 0));

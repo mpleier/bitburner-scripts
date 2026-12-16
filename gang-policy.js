@@ -538,9 +538,11 @@ export function gangObjectiveWeight(goal) {
 /** Smooth raw wanted budget targeting a small margin below the requested penalty.
  * Respect/wanted rates are per native game cycle; correct the ratio error over 120 game seconds.
  * Raw neutrality permits justice to recover wanted without demanding its percentage reduction twice. */
-export function gangWantedTolerance(gang,threshold=.01) {
- const {respect,wantedLevel:wanted,respectGainRate:gain}=gang||{};
+export function gangWantedTolerance(gang,threshold=.01,plannedRespectGainRate=null) {
+ const {respect,wantedLevel:wanted,respectGainRate:current}=gang||{};
+ const gain=plannedRespectGainRate===null||plannedRespectGainRate===undefined?current:plannedRespectGainRate;
  if(![respect,wanted,gain,threshold].every(Number.isFinite)||respect<1||wanted<1||threshold<=0||threshold>=1)return 0;
+ // Target the post-plan wanted penalty respect/(respect+wanted) = 1 - 0.9*threshold.
  const growth=Math.max(0,gain),ratio=threshold*.9/(1-threshold*.9);
  if(respect<=200)return Math.max(growth/1000,wanted/10);
  const target=Math.max(1,respect*ratio),correction=(target-wanted)/600;
@@ -832,7 +834,7 @@ export function projectFutureGangAscension(member,retained){
  * One shared baseline, bounded simulations and a rotating candidate order limit controller work.
  * Authorization uses fixed territory, purchases and crew size. A bounded expected-territory scenario ranks already-qualified power plans. Resource ETAs are estimates. */
 export function forecastGangCrewTraining({members,gang,training,tasks,assignments={},fixedTasks={},evaluate,names=null,
- recoveryUntil={},recoveryTasks={},committedTraining=[],mixedTraining=false,repeatAscensions=false,aggressiveAscensions=false,trainingOptions=null,allowJointTraining=false,activeTraining=[],growthFirst=false,prioritizeWeakTraining=false,compareTrainingOnly=false,referenceTraining=[],developmentCycles=false,wantedPreparation=false,recruitmentSprint=false,equipmentDevelopment=null,horizonSeconds=900,windows=null,bonusSeconds=0,goals=[],otherCashRate=0,ascensions=null,waitWindows=[],ascensionEligible=null,warfare=null,
+ recoveryUntil={},recoveryTasks={},committedTraining=[],mixedTraining=false,repeatAscensions=false,aggressiveAscensions=false,trainingOptions=null,allowJointTraining=false,activeTraining=[],growthFirst=false,prioritizeWeakTraining=false,compareTrainingOnly=false,referenceTraining=[],developmentCycles=false,wantedPreparation=false,recruitmentSprint=false,isHackGang=null,equipmentDevelopment=null,horizonSeconds=900,windows=null,bonusSeconds=0,goals=[],otherCashRate=0,ascensions=null,waitWindows=[],ascensionEligible=null,warfare=null,
  maxPlanningMs=Infinity,maxSimulations=60,valuationOffset=0,now=Date.now,retainBaseline=false,ignoreRespectLoss=false}={}){
  const started=now(),crewNames=Object.keys(members||{}),forecasts={},waitingForecasts={},waitChecks={};
  const diagnostics={model:'whole-crew',simulations:0,evaluations:0,timeLimited:false,simulationLimited:false,baselineReady:false};
@@ -939,7 +941,7 @@ export function forecastGangCrewTraining({members,gang,training,tasks,assignment
     if(source.trainingSchedule?.length){schedules[n]=source.trainingSchedule;return source.trainingSchedule.find(r=>relative<r.until)?.task||source.trainingTask;}
     if(!source.mixedTraining)return source.trainingTask;
     const phase=Math.min(2,Math.floor(relative/(source.window/3))),key=n+':'+(plan?'batch':secondTraining?repeatAt:wait)+':'+phase;
-    if(!phaseTasks[key])phaseTasks[key]=chooseGangStatTraining(crew[n],tasks,Math.min(30,gangGameSeconds(Math.max(.001,source.window/3),Math.max(0,bonusSeconds-at*24))),projectGangMember,source.trainingTask);
+    if(!phaseTasks[key])phaseTasks[key]=chooseGangStatTraining(crew[n],tasks,Math.min(30,gangGameSeconds(Math.max(.001,source.window/3),Math.max(0,bonusSeconds-at*24))),projectGangMember,source.trainingTask,isHackGang);
     const rows=secondTraining?[]:schedules[n]||[];if(!rows.some(r=>r.until===(phase+1)*source.window/3))rows.push({until:(phase+1)*source.window/3,task:phaseTasks[key]});if(!secondTraining)schedules[n]=rows;
     return phaseTasks[key];
    };

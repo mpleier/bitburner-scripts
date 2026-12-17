@@ -45,6 +45,7 @@ export async function startupControllerTick(ns) {
  let transition;try{transition=JSON.parse(ns.read('tasks/progression-transition.json'));}catch{}
  const result={at:Date.now(),ownerPid:ns.pid,nodeReset:reset.lastNodeReset,augReset:reset.lastAugReset,controllers:[]};
  ensureRemoteWorker(ns,processes,result);
+ ensureBn9FreeServerReset(ns,reset,processes,result);
  const bare=p=>p.filename.replace(/^\//,''),casino=processes.some(p=>bare(p)==='casino.js'),ascend=processes.some(p=>bare(p)==='ascend.js');
  if(casino&&!ascend)ensureSupervisor(ns,processes,result);
  if(maintenanceRequested(ns)||activityBusy(ns)||transition?.expiresAt>Date.now()&&ns.isRunning(transition.ownerPid)||casino||ascend)
@@ -68,6 +69,18 @@ export async function startupControllerTick(ns) {
  const state=result.controllers.length===2&&result.controllers.every(c=>['running','paused','deferred'].includes(c.state))?'monitoring':'recovering';
  if(state==='monitoring')ensureStatusAgent(ns,processes,result);
  return {...result,state};
+}
+/** SF9.3 grants a hacknet server at BitNode start that is lost at the first augmentation reset. Under CHALLENGE_BN9 its
+ * overflow (including while the game is closed) becomes Hacknet income and fails the challenge (2026-12-16/17), so soft
+ * reset once, before any install, to drop it. The worker checks for the server itself; this only decides when to ask. */
+export const bn9ResetWorker='Tasks/bn9-free-server-reset.js';
+export function ensureBn9FreeServerReset(ns,reset,processes,result) {
+ if(reset?.currentNode!==9||reset.lastAugReset!==reset.lastNodeReset)return;
+ let profile;try{profile=JSON.parse(ns.read('tasks/achievement-profile.json'));}catch{}
+ if(!(profile?.active===true&&profile.id==='CHALLENGE_BN9'&&profile.nodeReset===reset.lastNodeReset))return;
+ if(processes.some(p=>p.filename.replace(/^\//,'')===bn9ResetWorker)){result.bn9Reset={state:'running'};return;}
+ const pid=ns.run(bn9ResetWorker,1);
+ result.bn9Reset={state:pid?'starting':'retrying',pid};
 }
 /** bb-api status/command agent: ascend.js kills every script but the Remote API agent, so the feed died at each
  * install (2026-12-08/09). Relaunch it once the controllers are up, never at their expense. */

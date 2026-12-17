@@ -5,7 +5,7 @@ export const challengeRules={
  6:{actions:['bladeburner'],scripts:['bladeburner.js'],reason:'No Bladeburner division'},
  7:{actions:['bladeburner'],scripts:['bladeburner.js'],reason:'No Bladeburner division'},
  8:{actions:['fourSigma'],scripts:[],reason:'No 4S data or API purchase'},
- 9:{actions:['hacknetMoney','hacknetExpense'],scripts:['hacknet-upgrade-manager.js','spend-hacknet-hashes.js','darknet-manager.js'],reason:'No Hacknet expenses or money'},
+ 9:{actions:['hacknetMoney','hacknetExpense'],scripts:['hacknet-upgrade-manager.js','darknet-manager.js'],reason:'No Hacknet expenses or money'},
  10:{actions:['sleeve'],scripts:['sleeve.js','sleeve-expansion.js'],reason:'Sleeves remain unused'},
  13:{actions:['stanek'],scripts:['stanek.js','stanek.js.create.js'],reason:'No installed Stanek Genesis'},
  14:{actions:['go'],scripts:['go.js'],reason:'No IPvGO API moves or cheats'},

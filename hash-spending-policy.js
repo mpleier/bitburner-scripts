@@ -315,6 +315,27 @@ export function hashSpendingDecision(ns,action,options={}) {
 }
 
 /** Recheck immediately before synchronous mutation and record observed rank/SP yields. */
+/** When money from Hacknet is forbidden (BN9 challenge), hashes that would overflow must go to a sink that pays no cash:
+ * the game converts overflow to money, which is Hacknet income. SF9.3's free starting server overflowed this way with
+ * spend-hacknet-hashes.js blocked and failed CHALLENGE_BN9 (2026-12-16, $2.2b in 4.5h). Buys the cheapest affordable
+ * non-cash upgrade, ignoring route preference, until the pool can absorb the next tick. Returns the receipts. */
+export const OVERFLOW_SINKS=['Exchange for Bladeburner Rank','Exchange for Bladeburner SP','Improve Gym Training','Improve Studying','Generate Coding Contract'];
+export function spendHashOverflowWithoutCash(ns,earnedNextTick,options={},spend=spendHashesWithPolicy,maxPurchases=32) {
+ const receipts=[];
+ for(let i=0;i<maxPurchases;i++){
+  const hashes=ns.hacknet.numHashes(),capacity=ns.hacknet.hashCapacity();
+  if(!(capacity>0)||hashes+earnedNextTick<=capacity)break;
+  const costOf=a=>{try{const c=ns.hacknet.hashCost(a);return Number.isFinite(c)&&c>0?c:Infinity;}catch{return Infinity;}};
+  const candidates=OVERFLOW_SINKS.map(action=>({action,cost:costOf(action)})).filter(c=>c.cost<=hashes).sort((a,b)=>a.cost-b.cost);
+  let bought=false;
+  for(const c of candidates){
+   const r=spend(ns,c.action,undefined,1,{...options,ignoreRoute:true,automatic:false});
+   if(r?.success){receipts.push({action:c.action,cost:c.cost});bought=true;break;}
+  }
+  if(!bought)break;
+ }
+ return receipts;
+}
 export function spendHashesWithPolicy(ns,action,target,quantity=1,options={},decide=hashSpendingDecision) {
  const decision=decide(ns,action,{...options,target,quantity});
  const record={at:Date.now(),pid:options.ownerPid||ns.pid,script:options.script||'hash-worker',action,target:target??null,quantity,...decision};

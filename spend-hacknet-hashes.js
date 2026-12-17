@@ -1,5 +1,5 @@
 import {rankHashMaintenanceRequired} from './bladeburner-rank-support-policy.js';
-import {hashSpendingDecision,spendHashesWithPolicy,fundHashCashGoal,hashReserveFor} from './hash-spending-policy.js';
+import {hashSpendingDecision,spendHashesWithPolicy,fundHashCashGoal,hashReserveFor,spendHashOverflowWithoutCash} from './hash-spending-policy.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
 import { claimSpending } from './spending-policy.js';
 import { hashOptionsError, hashOverflowBuffer, hashCapacityChoice } from './hacknet-policy.js';
@@ -239,6 +239,11 @@ export async function main(ns) {
             if(contractReceipt){
                 purchasesThisLoop++;
                 await report('spending',{contractReceipt});
+            }
+            // With Hacknet money forbidden, overflow would be converted to cash by the game: sink it first.
+            if(!achievementActionAllowed(ns,'hacknetMoney')&&achievementActionAllowed(ns,'hashSpending')&&!isScriptPaused(ns,ns.getScriptName())){
+                const overflowSinks=spendHashOverflowWithoutCash(ns,hashesEarnedNextTick,policyOptions);
+                if(overflowSinks.length){purchasesThisLoop+=overflowSinks.length;await report('spending',{overflowSinks});}
             }
             currentHashes = lastHashBalance = ns.hacknet.numHashes();
 

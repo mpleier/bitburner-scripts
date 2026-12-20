@@ -108,6 +108,13 @@ export function blackOpLongWaitComparison({time,p,recoveryMs,waits,threshold,fai
  const nowMs=expected+(1-p)/p*failureWallMs,waitMs=LONG_WAIT_HORIZON_MS,savingMs=waitMs-nowMs;
  return Number.isFinite(nowMs)?{nowMs,waitMs,savingMs,comparisonVersion:4,longWait:true}:null;
 }
+/** Stock holdings stockmaster.js reported for this reset within the last minute: wealth that is one sale away from cash.
+ * Counting cash alone made the 1% hospitalization gate refuse a 66-85% Operation Typhoon while ~90% of the player's
+ * $14b sat in stock (BN9 2026-12-19). */
+export function freshStockHoldings(portfolio,q,now=Date.now()){
+ return portfolio&&Number.isFinite(portfolio.at)&&portfolio.at<=now&&now-portfolio.at<=60000&&portfolio.nodeReset===q?.nodeReset&&
+  portfolio.augReset===q?.augReset&&Number.isFinite(portfolio.holdings)&&portfolio.holdings>=0?Math.max(0,portfolio.holdings-(Number.isFinite(portfolio.liquidationLoss)&&portfolio.liquidationLoss>0?portfolio.liquidationLoss:0)):0;
+}
 export function decideBlackOpRisk(q,c,now=Date.now()){
  const threshold=Number.isFinite(c?.threshold)&&c.threshold>=0&&c.threshold<=1?c.threshold:.99;
  const no=reason=>({adaptive:false,threshold,reason});
@@ -131,7 +138,8 @@ export function decideBlackOpRisk(q,c,now=Date.now()){
  const hospitalCost=blackOpHospitalCost(q.money,q.hp,damage);
  if(hospitalCost===null)return no('Hospitalization cost unavailable');
  const expectedCashLoss=(1-q.p)/q.p*hospitalCost;
- if(expectedCashLoss>q.money*.01)return no('Expected hospitalization loss exceeds 1% of cash');
+ const holdings=freshStockHoldings(c.portfolio,q,now);
+ if(expectedCashLoss>(q.money+holdings)*.01)return no('Expected hospitalization loss exceeds 1% of cash and stock');
  const cash=c.cashIncome;
  const cashRate=hospitalCost>0&&cash?.nodeReset===q.nodeReset&&cash?.augReset===q.augReset&&Number.isFinite(cash.at)&&cash.at<=now&&now-cash.at<5000&&Number.isFinite(cash.rate)&&cash.rate>0?cash.rate:null;
  if(hospitalCost>0&&cashRate===null)return no('Observed cash recovery income unavailable');
@@ -149,7 +157,7 @@ export function decideBlackOpRisk(q,c,now=Date.now()){
  if(!comparison)return no('Improvement ETA unavailable');
  const {nowMs,waitMs,savingMs}=comparison;
  if(!Number.isFinite(nowMs)||!Number.isFinite(waitMs)||savingMs<Math.max(30000,.2*waitMs))return {...no('Improving first remains preferable'),nowMs,waitMs,recoveryMs,savingMs,cashRate,failureWallMs,expectedCashLoss,hospitalCost,damage,minimumDamage,nonfatalDamage,expectedCashDelayMs:(1-q.p)/q.p*failureWallMs};
- return {adaptive:true,mode:'adaptive',comparisonVersion:4,longWait:comparison.longWait===true,cashRate,failureWallMs,expectedCashDelayMs:(1-q.p)/q.p*failureWallMs,bonusMs:q.bonusMs,waits:c.waits.map(w=>({...w})),threshold:q.p,fallback:threshold,at:q.at,expiresAt:q.at+5000,target:q.target,ownerPid:q.ownerPid,nodeReset:q.nodeReset,augReset:q.augReset,city:q.city,rank:q.rank,time:q.time,loss:q.loss,hrcTime:q.hrcTime,recruit:{...q.recruit},team:q.team,totalTeam:q.totalTeam,supporting:q.supporting,hp:{...q.hp},money:q.money,stamina:[...q.stamina],p:q.p,nowMs,waitMs,recoveryMs,savingMs,expectedCashLoss,hospitalCost,damage,minimumDamage,nonfatalDamage,reason:'Earlier Black Op attempt has a conservative estimated time advantage'};
+ return {adaptive:true,mode:'adaptive',comparisonVersion:4,longWait:comparison.longWait===true,holdings,cashRate,failureWallMs,expectedCashDelayMs:(1-q.p)/q.p*failureWallMs,bonusMs:q.bonusMs,waits:c.waits.map(w=>({...w})),threshold:q.p,fallback:threshold,at:q.at,expiresAt:q.at+5000,target:q.target,ownerPid:q.ownerPid,nodeReset:q.nodeReset,augReset:q.augReset,city:q.city,rank:q.rank,time:q.time,loss:q.loss,hrcTime:q.hrcTime,recruit:{...q.recruit},team:q.team,totalTeam:q.totalTeam,supporting:q.supporting,hp:{...q.hp},money:q.money,stamina:[...q.stamina],p:q.p,nowMs,waitMs,recoveryMs,savingMs,expectedCashLoss,hospitalCost,damage,minimumDamage,nonfatalDamage,reason:'Earlier Black Op attempt has a conservative estimated time advantage'};
 }
 
 /** One-shot permission: native start code also rechecks rank, post-cost chance and player activity. */
@@ -164,7 +172,7 @@ export function blackOpRiskStartAllowed(ticket,live,now=Date.now(),compare=black
  if(!Array.isArray(live.stamina))return false;
  if(![live.rank,live.money,live.hp?.current,live.hp?.max,live.p,live.bonusMs,...(live.stamina||[])].every(Number.isFinite)||live.rank<ticket.rank||live.money<ticket.money||live.hp.max!==ticket.hp?.max||live.hp.current<ticket.hp.current||live.p<ticket.p||live.bonusMs<0)return false;
  const liveHospitalCost=hospital(live.money,live.hp,ticket.damage);
- if(liveHospitalCost===null||liveHospitalCost>0&&!(Number.isFinite(ticket.cashRate)&&ticket.cashRate>0)||(1-ticket.p)/ticket.p*liveHospitalCost>live.money*.01)return false;
+ if(liveHospitalCost===null||liveHospitalCost>0&&!(Number.isFinite(ticket.cashRate)&&ticket.cashRate>0)||(1-ticket.p)/ticket.p*liveHospitalCost>(live.money+(Number.isFinite(ticket.holdings)&&ticket.holdings>=0?ticket.holdings:0))*.01)return false;
  if(![live.time,live.loss,live.hrcTime].every(Number.isFinite)||live.time<=0||live.time>ticket.time||live.loss<0||live.loss>ticket.loss||live.hrcTime<=0||live.hrcTime>ticket.hrcTime)return false;
  if(ticket.team>0&&(![live.recruit?.time,live.recruit?.chance,ticket.recruit?.time,ticket.recruit?.chance].every(Number.isFinite)||live.recruit.time<=0||live.recruit.time>ticket.recruit.time||live.recruit.chance<ticket.recruit.chance||live.recruit.chance<=0||live.recruit.chance>1))return false;
  if(![live.team,live.totalTeam,live.supporting].every(v=>Number.isSafeInteger(v)&&v>=0)||live.team!==ticket.team||live.totalTeam!==ticket.totalTeam||live.supporting!==ticket.supporting||live.team>live.totalTeam-live.supporting)return false;

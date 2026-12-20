@@ -1640,7 +1640,6 @@ export async function main(ns) {
         sellMaterials(division, industry.producedMaterials || []);
       }
       if (!criticalOfficeFunding() && Date.now() - lastUpgrade >= 30_000) {
-        const cash = funds();
         const order = [
           ...(storagePressure ? ["Smart Storage"] : []),
           "Smart Factories", "Smart Storage",
@@ -1652,9 +1651,10 @@ export async function main(ns) {
           const level = safe(`Read ${upgrade} level`, () => c.getUpgradeLevel(upgrade)) || 0;
           return { upgrade, cost, score: upgradeReturn(upgrade, level, cost, storagePressure) };
         }).filter(item => Number.isFinite(item.cost) && item.cost > 0).sort((a, b) => b.score - a.score);
+        // The capital planner ranks these against every other plan and saves for the best; each plan's run() re-checks
+        // funds. A 20%-of-cash pre-filter hid them while the planner kept cash near $1b, so BN9 Smart Factories stayed at
+        // level 2 ($2.25b) on $5.6m/s profit while lower-scoring Tobacco plans were saved for.
         for (const { upgrade, cost } of ranked) {
-          const cap = storagePressure && upgrade === "Smart Storage" ? 0.35 : 0.20;
-          if (cost <= cash * cap && funds() > cost + reserve)
             capitalPurchase(`Level ${upgrade}`, cost, () => {c.levelUpgrade(upgrade);lastUpgrade=Date.now();},upgradeReturn(upgrade,c.getUpgradeLevel(upgrade),cost,storagePressure),0,0,{kind:upgrade==="Smart Storage"?"storage":upgrade==="ABC SalesBots"?"sales":upgrade==="Project Insight"?"research":"production"});
         }
       }

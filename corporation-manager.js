@@ -1254,7 +1254,10 @@ export async function main(ns) {
   };
 
   const productMetricsFile='tasks/corporation-product-metrics.json';let productMetrics={},productHistory={};
-  try{const saved=JSON.parse(ns.read(productMetricsFile));if(corporationArtifactFresh(saved,resetInfo)&&saved.corporation===corp()?.name){productMetrics=saved.divisions||{};productHistory=saved.productsByDivision||{};}}catch{}
+  // Product history belongs to the corporation, which survives augmentation installs: only a new BitNode or corporation
+  // clears it. Dropping it at each install left the stronger-replacement rule with no baseline, so BN9 Tobacco never
+  // replaced a product (three in 61 h).
+  try{const saved=JSON.parse(ns.read(productMetricsFile));if(saved?.nodeReset===resetInfo.lastNodeReset&&saved.corporation===corp()?.name){productMetrics=saved.divisions||{};productHistory=saved.productsByDivision||{};}}catch{}
   const productScienceHold=new Set();
   const manageProductDevelopment=division=>{
     const d=safe('Read product cycle',()=>c.getDivision(division));if(!d?.cities?.length||recovering)return;
@@ -1267,6 +1270,10 @@ export async function main(ns) {
     const previous=productMetrics[division];
     if(previous?.name&&d.products.includes(previous.name)&&!Object.hasOwn(history,previous.name))history[previous.name]=previous;
     productHistory[division]=history;
+    // A finished product with no record (made before tracking, or history lost) gets today's research and staff as its
+    // baseline. It cannot have been made with more, so a replacement must still be 10% stronger than this upper bound.
+    for(const p of products)if(p.developmentProgress>=100&&!Object.hasOwn(history,p.name))
+      history[p.name]={name:p.name,startedAt:Date.now(),research:Number(d.researchPoints)||0,employees:Math.max(0,...offices.map(o=>Number(o.numEmployees)||0)),inferred:true};
     const pending=products.find(p=>p.developmentProgress<100),metric=corporationProductBaseline(history,productMetrics[division],productMetrics[division]?.name);
     if(metric.name)productMetrics[division]=metric;
     if(pending){

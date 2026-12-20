@@ -384,7 +384,10 @@ export async function main(ns) {
     if(!d||supportAdvertLimit(d,goals?.expiresAt>Date.now()&&goals.finance)||d.awareness===Number.MAX_VALUE&&d.popularity===Number.MAX_VALUE)return;
     const adCost = safe(`Get AdVert cost (${division})`, () => c.getHireAdVertCost(division));
     const cash = funds();
-    if (!Number.isFinite(adCost) || adCost > cash * ADVERT_SPEND_FRACTION || cash <= adCost + reserve)
+    // The capital planner ranks this against every other purchase and saves for it like any budget-wait plan; its run()
+    // re-checks funds. A cash-share pre-filter here hid AdVerts whenever funds were under twice the price, so a product
+    // division stayed at 3 AdVerts while a $2.37b office was saved for (BN9 2026-12-20).
+    if (!Number.isFinite(adCost) || adCost <= 0)
       return;
     const industry=safe('Advert industry',()=>c.getIndustryData(d.industry))||{},wilsonLevel=safe('Advert analytics',()=>c.getUpgradeLevel('Wilson Analytics'));
     const benefit=corporationAdvertBenefit(d,industry,wilsonLevel||0);

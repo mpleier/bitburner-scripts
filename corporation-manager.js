@@ -1093,7 +1093,11 @@ export async function main(ns) {
         const cost=safe('Laboratory cost',()=>c.getResearchCost(division,'Hi-Tech R&D Laboratory'));
         if(decision('Hi-Tech R&D Laboratory',cost))purchase('Hi-Tech R&D Laboratory');return;
       }
-      if(!hasTA2(division)){
+      // Market-TA.II only earns its measured pricing gap (1 - sell-through). A material division that already sells everything
+      // gains nothing from it, so it must not hold the whole pool: BN9 Agriculture saved 70k research for TA while
+      // production research (Drones - Assembly +20%) waited. Product divisions keep TA first: product markups are unknown.
+      const pricingSettled=!d.makesProducts&&context?.salesReady===true&&Number.isFinite(context.pricingGap)&&context.pricingGap<.01;
+      if(!hasTA2(division)&&!pricingSettled){
         const hasTA1=safe('Check TA.I',()=>c.hasResearched(division,'Market-TA.I'))===true;
         const first=hasTA1?0:safe('TA.I cost',()=>c.getResearchCost(division,'Market-TA.I')),second=safe('TA.II cost',()=>c.getResearchCost(division,'Market-TA.II'));
         if(Number.isFinite(first)&&Number.isFinite(second)&&decision('Market-TA.II',first+second)){
@@ -1106,7 +1110,7 @@ export async function main(ns) {
         return product&&Number(product.developmentProgress)<100;
       });
       if(developing)return;
-      const available=[...order,...extraResearch,...(constants.researchNamesBase||[]),...(d.makesProducts?constants.researchNamesProductOnly||[]:[])];
+      const available=[...order,...extraResearch,...(constants.researchNamesBase||[]),...(d.makesProducts?constants.researchNamesProductOnly||[]:[])].filter(name=>!(pricingSettled&&/^Market-TA\.I{1,2}$/.test(name)));
       const optionalAutomation=new Set(['HRBuddy-Recruitment','HRBuddy-Training','uPgrade: Dashboard']);
       const bundleNames=[...new Set(available)].filter(name=>!optionalAutomation.has(name));
       const owned=bundleNames.filter(name=>safe('Read bundle research ownership',()=>c.hasResearched(division,name))===true);

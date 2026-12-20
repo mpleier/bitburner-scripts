@@ -66,7 +66,7 @@ let surplusGuardPid=0,surplusGuardAttemptAt=0,ownsSurplus=false;
 const argsSchema = [
     ['disable-recruitment', false],
     ['disable-black-op-risk',false], // Retain the standard threshold for every Black Op.
-    ['black-op-min-success',.9], // Adaptive Black Ops never go below this probability.
+    ['black-op-min-success',.3], // Adaptive Black Ops never go below this probability (below .9 only when improvement is over an hour away).
     ['disable-level-optimization',false],
     ['growth-horizon-seconds',300], // Short projection used to compare delayed Hyperdrive XP with immediate capability. // Retain native action levels and autolevel settings.
     ['team-cap',30], // Maximum squad needed to bridge a Black Op success threshold.

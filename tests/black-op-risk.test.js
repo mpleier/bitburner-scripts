@@ -79,7 +79,8 @@ test('production preserves regular thresholds, post-stamina native guards and pr
  const s=readFileSync(new URL('../bladeburner.js',import.meta.url),'utf8');assert.match(s,/const actionThreshold=bestActionName===nextBlackOp\?\(blackOpRisk\.adaptive\?blackOpRisk\.threshold:options\['success-threshold'\]\):farmTicket\?farmTicket\.threshold:options\['operation-success-threshold'\]/);assert.match(s,/ns.args\[0\]==="Black Operations"&&ns.args\[11\]!=="null"/);assert.match(s,/\['operation-success-threshold', 0\.5\]/);assert.ok(s.indexOf('if(isBlackOp(observedAction))')<s.indexOf('blackOpRiskQuoteSource,\'/Temp/'));assert.match(s,/observedAction\?\.name!=='Recruitment'/);
 });
 test('adaptive floor option rejects unsupported or malformed probabilities',()=>{
- for(const value of [.89,1.01,NaN,'0.95'])assert.match(optionsError({'black-op-min-success':value}),/black-op-min-success/);
+ for(const value of [.29,1.01,NaN,'0.95'])assert.match(optionsError({'black-op-min-success':value}),/black-op-min-success/);
+ assert.doesNotMatch(String(optionsError({'black-op-min-success':.3})),/black-op-min-success/);
 });
 
 async function controllerRisk(unavailable=false,chance=.95){

@@ -17,8 +17,9 @@ test('a 36% Black Op with no improvement in sight within an hour is attempted',(
  assert.ok(d.savingMs>=Math.max(30000,.2*d.waitMs));
 });
 test('it waits instead when improvement to the threshold is measured within the hour',()=>{
- const f=fixture();f.c.waits=[{ms:1800000,chance:.99}];
- assert.equal(f.decide().adaptive,false);
+ const f=fixture();f.c.waits=[{ms:2400000,chance:.99},{ms:1800000,chance:.99}];
+ const d=f.decide();assert.equal(d.adaptive,false);
+ assert.equal(d.reason,'Improvement to 99% expected within an hour');assert.equal(d.waitMs,1800000);
 });
 test('below the floor, or with long attempts, or with the old .9 floor, it keeps the standard threshold',()=>{
  for(const mutate of [f=>f.q.p=.29,f=>f.c.floor=.9,f=>f.q.time=1800000]){const f=fixture();mutate(f);const d=f.decide();assert.equal(d.adaptive,false);assert.equal(d.threshold,.99);}

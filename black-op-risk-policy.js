@@ -154,7 +154,10 @@ export function decideBlackOpRisk(q,c,now=Date.now()){
  const healthCycles=Math.ceil(nonfatalDamage/2),staminaCycles=Math.ceil(.285*factor/(q.stamina[1]*.01));
  const recoveryMs=Math.max(healthCycles,staminaCycles)*q.hrcTime+teamMs+rankMs;
  const comparison=q.p<.9?blackOpLongWaitComparison({time:q.time,p:q.p,recoveryMs,waits:c.waits,threshold,failureWallMs}):blackOpBonusComparison({time:q.time,p:q.p,recoveryMs,bonusMs:q.bonusMs,waits:c.waits,threshold,failureWallMs});
- if(!comparison)return no('Improvement ETA unavailable');
+ if(!comparison){
+  const near=q.p<.9&&Array.isArray(c.waits)?c.waits.filter(w=>Number.isFinite(w?.ms)&&w.ms>=0&&w.ms<=LONG_WAIT_HORIZON_MS&&w.chance===threshold).map(w=>w.ms):[];
+  return near.length?{...no('Improvement to '+Math.round(threshold*100)+'% expected within an hour'),waitMs:Math.min(...near)}:no('Improvement ETA unavailable');
+ }
  const {nowMs,waitMs,savingMs}=comparison;
  if(!Number.isFinite(nowMs)||!Number.isFinite(waitMs)||savingMs<Math.max(30000,.2*waitMs))return {...no('Improving first remains preferable'),nowMs,waitMs,recoveryMs,savingMs,cashRate,failureWallMs,expectedCashLoss,hospitalCost,damage,minimumDamage,nonfatalDamage,expectedCashDelayMs:(1-q.p)/q.p*failureWallMs};
  return {adaptive:true,mode:'adaptive',comparisonVersion:4,longWait:comparison.longWait===true,holdings,cashRate,failureWallMs,expectedCashDelayMs:(1-q.p)/q.p*failureWallMs,bonusMs:q.bonusMs,waits:c.waits.map(w=>({...w})),threshold:q.p,fallback:threshold,at:q.at,expiresAt:q.at+5000,target:q.target,ownerPid:q.ownerPid,nodeReset:q.nodeReset,augReset:q.augReset,city:q.city,rank:q.rank,time:q.time,loss:q.loss,hrcTime:q.hrcTime,recruit:{...q.recruit},team:q.team,totalTeam:q.totalTeam,supporting:q.supporting,hp:{...q.hp},money:q.money,stamina:[...q.stamina],p:q.p,nowMs,waitMs,recoveryMs,savingMs,expectedCashLoss,hospitalCost,damage,minimumDamage,nonfatalDamage,reason:'Earlier Black Op attempt has a conservative estimated time advantage'};

@@ -6,20 +6,35 @@ export function corporationGrowthPhase(info,{enabled=true,reserve=0,pricingReady
 }
 
 /** Protect a near-term high-ranked purchase, not an indefinitely unaffordable wish list. */
-export function corporationFundingGoal(plans,info,reserve,bank,{enabled=true,maxWaitSeconds=120}={}) {
+export function corporationFundingGoal(plans,info,reserve,bank,{enabled=true,maxWaitSeconds=120,bestPlanHoldSeconds=1800}={}) {
  if(!enabled||![info?.funds,info?.revenue,info?.expenses,reserve,bank,maxWaitSeconds].every(Number.isFinite)||reserve<0||bank<0||maxWaitSeconds<=0)return null;
- const free=Math.max(0,info.funds-reserve),rate=Math.max(0,info.revenue-info.expenses)*.75;
+ const free=Math.max(0,info.funds-reserve),rate=Math.max(0,info.revenue-info.expenses)*.75,available=Math.min(bank,free);
  const ranked=plans.filter(p=>typeof p?.label==='string'&&Number.isFinite(p.cost)&&p.cost>0&&Number.isFinite(p.score)&&p.score>0)
   .sort((a,b)=>(Number(b.priority)||0)-(Number(a.priority)||0)||b.score-a.score||a.cost-b.cost);
+ const goal=p=>{
+  const shortfall=Math.max(0,p.cost-available),cashGap=Math.max(0,p.cost-free),waitSeconds=rate>0?shortfall/rate:null;
+  return {p,cashGap,waitSeconds};
+ };
  // A top-ranked wish-list item must not hide a reachable lower-ranked plan.
+ let fallback=null;
  for(const p of ranked){
-  if(p.cost<=Math.min(bank,free))return null;
-  const shortfall=Math.max(0,p.cost-Math.min(bank,free)),cashGap=Math.max(0,p.cost-free),waitSeconds=rate>0?shortfall/rate:null;
-  const protect=waitSeconds!==null&&waitSeconds<=maxWaitSeconds;
-  if(protect||cashGap>0&&cashGap<=16e9)
-   return {label:p.label,cost:p.cost,cashGap,waitSeconds,protect,amount:protect?Math.min(bank,free,p.cost):0};
+  if(p.cost<=available)break;
+  const {cashGap,waitSeconds}=goal(p),protect=waitSeconds!==null&&waitSeconds<=maxWaitSeconds;
+  if(protect)return {label:p.label,cost:p.cost,cashGap,waitSeconds,protect,amount:Math.min(bank,free,p.cost)};
+  if(cashGap>0&&cashGap<=16e9){fallback={label:p.label,cost:p.cost,cashGap,waitSeconds,protect,amount:0};break;}
  }
- return null;
+ // Among ordinary plans (scores in the same per-dollar units), buying an affordable B before a better A pays only when
+ // score_B*(cost_A - cash + cost_B) > score_A*cost_A, which cannot hold for score_B <= score_A once cost_B <= cash.
+ // So save for the best ordinary plan within reach. Greedy buying starved BN9 Smart Storage (1.5e-3 per $, $2.25b)
+ // behind ever-pricier $1.12b implants (4e-4). Special priorities keep precedence: an affordable one is never held back.
+ if(!ranked.some(p=>(Number(p.priority)||0)>0&&p.cost<=available))
+  for(const p of ranked.filter(q=>!((Number(q.priority)||0)>0))){
+   if(p.cost<=available)break;
+   const {cashGap,waitSeconds}=goal(p);
+   if(waitSeconds!==null&&waitSeconds<=bestPlanHoldSeconds)
+    return {label:p.label,cost:p.cost,cashGap,waitSeconds,protect:true,amount:Math.min(bank,free,p.cost),bestPlan:true};
+  }
+ return fallback;
 }
 
 /**

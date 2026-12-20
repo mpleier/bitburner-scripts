@@ -97,13 +97,24 @@ export function observeBlackOpImprovement(previous,q,threshold){
 }
 
 /** Conservative local completion comparison. Productive preparation gets 50% future-progress credit. */
+/** Below the standard adaptive range (p < .9) a Black Op may still be attempted when improvement is out of sight: no
+ * measured wait reaches the threshold within an hour, and the expected time to a success, failures and recovery
+ * included, saves at least 20% against waiting that hour. BN9 2026-12-19 sat ~35 h of play at 36% on Operation Typhoon. */
+export const LONG_WAIT_FLOOR=.3,LONG_WAIT_HORIZON_MS=3600000;
+export function blackOpLongWaitComparison({time,p,recoveryMs,waits,threshold,failureWallMs=0}={}){
+ if(![time,p,recoveryMs,threshold,failureWallMs].every(Number.isFinite)||time<=0||p<LONG_WAIT_FLOOR||p>=.9||recoveryMs<0||failureWallMs<0||!Array.isArray(waits))return null;
+ if(waits.some(w=>Number.isFinite(w?.ms)&&w.ms>=0&&w.ms<=LONG_WAIT_HORIZON_MS&&w.chance===threshold))return null;
+ const expected=blackOpExpectedTime(time,p,recoveryMs);if(expected===null)return null;
+ const nowMs=expected+(1-p)/p*failureWallMs,waitMs=LONG_WAIT_HORIZON_MS,savingMs=waitMs-nowMs;
+ return Number.isFinite(nowMs)?{nowMs,waitMs,savingMs,comparisonVersion:4,longWait:true}:null;
+}
 export function decideBlackOpRisk(q,c,now=Date.now()){
  const threshold=Number.isFinite(c?.threshold)&&c.threshold>=0&&c.threshold<=1?c.threshold:.99;
  const no=reason=>({adaptive:false,threshold,reason});
  if(c?.enabled!==true)return no('Adaptive Black Op risk disabled');
  if(typeof q?.target!=='string'||!q.target||typeof q.city!=='string'||!q.city||![q.nodeReset,q.augReset].every(v=>Number.isFinite(v)&&v>=0)||!Number.isSafeInteger(q.ownerPid)||q.ownerPid<=0)return no('Native risk identity unavailable');
  const floor=c.floor??.9;
- if(!Number.isFinite(floor)||floor<.9||floor>1||threshold<=floor)return no('Standard threshold retained');
+ if(!Number.isFinite(floor)||floor<LONG_WAIT_FLOOR||floor>1||threshold<=floor)return no('Standard threshold retained');
  if(!Number.isFinite(now)||!q||!Number.isFinite(q.at)||q.at>now||now-q.at>=5000||q.target!==c.target||q.ownerPid!==c.ownerPid||q.nodeReset!==c.reset?.lastNodeReset||q.augReset!==c.reset?.lastAugReset)return no('Fresh matching risk quote unavailable');
  if(![q.p,q.rank,c.requiredRank,q.loss,q.time,q.money,q.hp?.current,q.hp?.max,q.hrcTime,c.hpLoss,c.difficulty].every(Number.isFinite)||q.p<floor||q.p>=threshold||q.rank<0||c.requiredRank<0||q.rank<c.requiredRank||q.loss<0||q.time<=0||q.money<0||q.hp.max<=0||q.hp.current<q.hp.max*.9||q.hp.current>q.hp.max||q.hrcTime<=0||c.hpLoss<0||c.difficulty<=0)return no('Risk prerequisites unavailable');
  if(q.bonusMs<0||!Number.isFinite(q.bonusMs)||!Array.isArray(q.stamina)||q.stamina.length!==2||!q.stamina.every(Number.isFinite)||q.stamina[1]<=0||q.stamina[0]/q.stamina[1]<.99||q.stamina[0]>q.stamina[1])return no('Recover stamina or obtain a valid bonus-time quote first');
@@ -134,16 +145,16 @@ export function decideBlackOpRisk(q,c,now=Date.now()){
  const nonfatalDamage=minimumDamage<q.hp.max?Math.max(0,Math.min(damage,Math.ceil(q.hp.max)-1)):0;
  const healthCycles=Math.ceil(nonfatalDamage/2),staminaCycles=Math.ceil(.285*factor/(q.stamina[1]*.01));
  const recoveryMs=Math.max(healthCycles,staminaCycles)*q.hrcTime+teamMs+rankMs;
- const comparison=blackOpBonusComparison({time:q.time,p:q.p,recoveryMs,bonusMs:q.bonusMs,waits:c.waits,threshold,failureWallMs});
+ const comparison=q.p<.9?blackOpLongWaitComparison({time:q.time,p:q.p,recoveryMs,waits:c.waits,threshold,failureWallMs}):blackOpBonusComparison({time:q.time,p:q.p,recoveryMs,bonusMs:q.bonusMs,waits:c.waits,threshold,failureWallMs});
  if(!comparison)return no('Improvement ETA unavailable');
  const {nowMs,waitMs,savingMs}=comparison;
  if(!Number.isFinite(nowMs)||!Number.isFinite(waitMs)||savingMs<Math.max(30000,.2*waitMs))return {...no('Improving first remains preferable'),nowMs,waitMs,recoveryMs,savingMs,cashRate,failureWallMs,expectedCashLoss,hospitalCost,damage,minimumDamage,nonfatalDamage,expectedCashDelayMs:(1-q.p)/q.p*failureWallMs};
- return {adaptive:true,mode:'adaptive',comparisonVersion:4,cashRate,failureWallMs,expectedCashDelayMs:(1-q.p)/q.p*failureWallMs,bonusMs:q.bonusMs,waits:c.waits.map(w=>({...w})),threshold:q.p,fallback:threshold,at:q.at,expiresAt:q.at+5000,target:q.target,ownerPid:q.ownerPid,nodeReset:q.nodeReset,augReset:q.augReset,city:q.city,rank:q.rank,time:q.time,loss:q.loss,hrcTime:q.hrcTime,recruit:{...q.recruit},team:q.team,totalTeam:q.totalTeam,supporting:q.supporting,hp:{...q.hp},money:q.money,stamina:[...q.stamina],p:q.p,nowMs,waitMs,recoveryMs,savingMs,expectedCashLoss,hospitalCost,damage,minimumDamage,nonfatalDamage,reason:'Earlier Black Op attempt has a conservative estimated time advantage'};
+ return {adaptive:true,mode:'adaptive',comparisonVersion:4,longWait:comparison.longWait===true,cashRate,failureWallMs,expectedCashDelayMs:(1-q.p)/q.p*failureWallMs,bonusMs:q.bonusMs,waits:c.waits.map(w=>({...w})),threshold:q.p,fallback:threshold,at:q.at,expiresAt:q.at+5000,target:q.target,ownerPid:q.ownerPid,nodeReset:q.nodeReset,augReset:q.augReset,city:q.city,rank:q.rank,time:q.time,loss:q.loss,hrcTime:q.hrcTime,recruit:{...q.recruit},team:q.team,totalTeam:q.totalTeam,supporting:q.supporting,hp:{...q.hp},money:q.money,stamina:[...q.stamina],p:q.p,nowMs,waitMs,recoveryMs,savingMs,expectedCashLoss,hospitalCost,damage,minimumDamage,nonfatalDamage,reason:'Earlier Black Op attempt has a conservative estimated time advantage'};
 }
 
 /** One-shot permission: native start code also rechecks rank, post-cost chance and player activity. */
 export function blackOpRiskStartAllowed(ticket,live,now=Date.now(),compare=blackOpBonusComparison,hospital=blackOpHospitalCost){
- if(!Number.isFinite(now)||!live||ticket?.adaptive!==true||ticket.mode!=='adaptive'||ticket.comparisonVersion!==4||![ticket.at,ticket.expiresAt,ticket.p,ticket.threshold,ticket.fallback].every(Number.isFinite)||ticket.at>now||ticket.expiresAt<=now||ticket.expiresAt-ticket.at!==5000||ticket.p<.9||ticket.p>=ticket.fallback||ticket.threshold!==ticket.p)return false;
+ if(!Number.isFinite(now)||!live||ticket?.adaptive!==true||ticket.mode!=='adaptive'||ticket.comparisonVersion!==4||![ticket.at,ticket.expiresAt,ticket.p,ticket.threshold,ticket.fallback].every(Number.isFinite)||ticket.at>now||ticket.expiresAt<=now||ticket.expiresAt-ticket.at!==5000||ticket.p<(ticket.longWait===true?LONG_WAIT_FLOOR:.9)||ticket.p>=ticket.fallback||ticket.threshold!==ticket.p)return false;
  if(![ticket.rank,ticket.time,ticket.loss,ticket.hrcTime,ticket.bonusMs,ticket.recoveryMs,ticket.failureWallMs,ticket.hospitalCost,ticket.damage,ticket.money,ticket.hp?.current,ticket.hp?.max,ticket.nodeReset,ticket.augReset].every(v=>Number.isFinite(v)&&v>=0)||ticket.hp.max<=0||ticket.hp.current>ticket.hp.max||!Number.isSafeInteger(ticket.ownerPid)||ticket.ownerPid<=0||ticket.fallback>1)return false;
  if(typeof hospital!=='function'||ticket.hospitalCost!==hospital(ticket.money,ticket.hp,ticket.damage))return false;
  if(ticket.hospitalCost>0&&(!(Number.isFinite(ticket.cashRate)&&ticket.cashRate>0)||ticket.failureWallMs!==ticket.hospitalCost/ticket.cashRate*1000))return false;
@@ -159,6 +170,8 @@ export function blackOpRiskStartAllowed(ticket,live,now=Date.now(),compare=black
  if(![live.team,live.totalTeam,live.supporting].every(v=>Number.isSafeInteger(v)&&v>=0)||live.team!==ticket.team||live.totalTeam!==ticket.totalTeam||live.supporting!==ticket.supporting||live.team>live.totalTeam-live.supporting)return false;
  if(!(Array.isArray(live.stamina)&&live.stamina.length===2&&Array.isArray(ticket.stamina)&&ticket.stamina.length===2&&live.stamina[1]===ticket.stamina[1]&&live.stamina[0]>=ticket.stamina[0])||typeof compare!=='function'||!Array.isArray(ticket.waits))return false;
  const elapsed=now-ticket.at,waits=ticket.waits.map(w=>({...w,ms:Math.max(0,w.ms-elapsed*(w.units==='work'?5:1)),...(Number.isFinite(w.workMs)?{workMs:Math.max(0,w.workMs-5*elapsed)}:{})}));
- const result=compare({time:ticket.time,p:ticket.p,recoveryMs:ticket.recoveryMs,bonusMs:live.bonusMs,waits,threshold:ticket.fallback,failureWallMs:liveHospitalCost>0?liveHospitalCost/ticket.cashRate*1000:0});
+ const liveFailureWallMs=liveHospitalCost>0?liveHospitalCost/ticket.cashRate*1000:0;
+ const result=ticket.longWait===true?blackOpLongWaitComparison({time:ticket.time,p:ticket.p,recoveryMs:ticket.recoveryMs,waits,threshold:ticket.fallback,failureWallMs:liveFailureWallMs})
+  :compare({time:ticket.time,p:ticket.p,recoveryMs:ticket.recoveryMs,bonusMs:live.bonusMs,waits,threshold:ticket.fallback,failureWallMs:liveFailureWallMs});
  return !!result&&result.savingMs>=Math.max(30000,.2*result.waitMs);
 }

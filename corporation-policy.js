@@ -93,7 +93,9 @@ export function productPriceStep(item,state={},cycleSeconds=10){
  // warehouse, so a live product sat at 1.02x markup (sold 0.740/produced 0.762) while inventory grew.
  const accumulating=!stalled&&sold<produced&&stored>produced*cycleSeconds;
  const blocked=stalled?sold<drainTarget:sold<produced*.9||accumulating||stored>produced*cycleSeconds*2;
- if(clearing){low=current;if(high&&high<=low)high=null;}
+ // Selling out within 1% of the ceiling means the ceiling is stale (one noisy blocked reading can set it near 1,
+ // and the geometric step only approaches it): probe upward again.
+ if(clearing){low=current;if(high&&high<=low*1.01)high=null;}
  else if(blocked){high=current;if(low>=high)low=1;}
  else return {...state,multiplier:current,rating};
  let multiplier=blocked&&current<=1?1:high?Math.sqrt(low*high):Math.min(1e6,current*2);

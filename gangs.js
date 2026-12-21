@@ -1271,7 +1271,7 @@ async function doUpgradePurchases(ns, purchaseOrder, reserve) {
         '/Temp/gang-upgrade-members.txt', [JSON.stringify(purchaseOrder), reserve, totalCost,ns.pid]);
     const succeeded = [], failed = [], deferred = [];
     for (let i = 0; i < orderOutcomes.length; i++) {
-        const receipt=orderOutcomes[i],order={...purchaseOrder[i],reason:receipt.reason,actualCost:receipt.price};
+        const receipt=orderOutcomes[i],order={...purchaseOrder[i],motive:purchaseOrder[i].reason,reason:receipt.reason,actualCost:receipt.price};
         (receipt.success?succeeded:receipt.reason==='game-rejected'||receipt.reason==='invalid-price'?failed:deferred).push(order);
     }
     if(succeeded.length)await appendGangLedger(ns,{reset:resetInfo,at:Date.now(),purchases:succeeded});

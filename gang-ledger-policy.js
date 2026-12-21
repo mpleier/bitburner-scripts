@@ -14,7 +14,8 @@ export function updateGangLedger(previous,input){
  const rejections=same&&Array.isArray(previous.rejections)?previous.rejections.slice():[];
  for(const p of Array.isArray(input.purchases)?input.purchases:[]){
   if(typeof p?.member!=='string'||typeof p.equipmentName!=='string'||!finite(p.actualCost))continue;
-  purchases.push({at,member:p.member,item:p.equipmentName,cost:p.actualCost,reason:typeof p.reason==='string'?p.reason:null,
+  purchases.push({at,member:p.member,item:p.equipmentName,cost:p.actualCost,reason:typeof p.motive==='string'?p.motive:typeof p.reason==='string'?p.reason:null,
+   paybackSeconds:finite(p.paybackSeconds)?Math.round(p.paybackSeconds):null,usefulSeconds:finite(p.usefulSeconds)?Math.round(p.usefulSeconds):null,
    type:typeof p.type==='string'?p.type:null,expectedLifetimeSeconds:finite(p.lifetimeExpiresAt)?Math.round((p.lifetimeExpiresAt-at)/1000):null,wipedAt:null});
  }
  // Ascension wipes upgrades, not augmentations.

@@ -1,3 +1,4 @@
+import {gangAscensionRecheckBase,gangAscensionGain} from '../gang-ledger-policy.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -77,7 +78,7 @@ test('executed native receipt handling never treats a rejection object as a succ
  const source=readFileSync(new URL('../gangs.js',import.meta.url),'utf8').replace(/\r/g,''),start=source.indexOf('    for(let planIndex=0;planIndex<plans.length;planIndex++){'),end=source.indexOf('\n}\n',start);
  for(const outcome of ['rejected','unknown','success']){
   const ns={pid:7},economics={trainingSeconds:20,trainingTask:'Train Combat',member:{...member(5),...Object.fromEntries(keys.map(k=>[k+'_asc_mult',1]))},recoveryStats:v(10)},saves=[];
-  const ctx={ns,plans:[{name:'A',economics}],dictAscensionResults:{A:{str:2}},ascensionStats:['str'],ascensionDiagnostics:{},options:{'ascend-multi-threshold':1.05,'ascend-multi-threshold-spacing':.05},ascendGangMemberSafely,chooseGangAscensions:()=>[],gangMutationAllowed:()=>true,
+  const ctx={appendGangLedger:async()=>null,gangAscensionRecheckBase,gangAscensionGain,ascendBase:1.05,resetInfo:{lastNodeReset:1,lastAugReset:2},ns,plans:[{name:'A',economics}],dictAscensionResults:{A:{str:2}},ascensionStats:['str'],ascensionDiagnostics:{},options:{'ascend-multi-threshold':1.05,'ascend-multi-threshold-spacing':.05},ascendGangMemberSafely,chooseGangAscensions:()=>[],gangMutationAllowed:()=>true,
    getNsDataThroughFile:async()=>{if(outcome==='unknown')throw Error('Lost reply');return {success:outcome==='success',reason:outcome==='success'?'ascended':'cash-spent'};},importantStats:['str'],isHackGang:false,log:()=>{},trainingEpisodes:{},trainingReference:[],trainingPlans:{},wantedPreparation:null,expectedAscensions:{},lastMemberReset:{},assignedTasks:{},gangTrainingTaskName:t=>t,ascensionRecoveries:{},plannedAscensions:new Set(['A']),saveGangTraining:async()=>saves.push(1)};
   vm.runInNewContext('globalThis.run=async()=>{'+source.slice(start,end)+'}',ctx);await ctx.run();
   assert.equal(saves.length,outcome==='success'?1:0);assert.equal(ctx.ascensionDiagnostics.nativeAttempts[0].success,outcome==='success');

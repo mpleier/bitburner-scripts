@@ -33,3 +33,7 @@ test('gain matches the per-member weighted geometric mean',()=>{
  assert.ok(Math.abs(gangAscensionGain({str:1.21,def:1,dex:1,agi:1},{A:{str:1,def:1}},'A')-1.1)<1e-12);
  assert.equal(gangAscensionGain(null,{A:{str:1}},'A'),null);
 });
+test('a purchase keeps the motive and payback the manager bought it for, not the receipt state',()=>{
+ const l=updateGangLedger(null,{reset,at:0,purchases:[{member:'A',equipmentName:'NUKE Rootkit',actualCost:3.9e6,motive:'power',reason:'purchased',type:'Rootkit',paybackSeconds:812.4,usefulSeconds:5000}]});
+ assert.equal(l.purchases[0].reason,'power');assert.equal(l.purchases[0].paybackSeconds,812);assert.equal(l.purchases[0].usefulSeconds,5000);
+});

@@ -1,3 +1,4 @@
+import {appendGangLedger,gangAscensionRecheckBase,gangAscensionGain} from './gang-ledger-policy.js';
 import {aggressiveAscensionGate} from './gang-aggressive-ascension-policy.js';
 import {gangPlanningShouldYield} from './gang-growth-speed-policy.js';
 import {gangReserveOwnership} from './gang-funding-diagnostics-policy.js';
@@ -974,11 +975,14 @@ async function tryAscendMembers(ns, gangInfo,trainingLocks=trainingEpisodes) {
     for(let planIndex=0;planIndex<plans.length;planIndex++){
         const {name:member,economics}=plans[planIndex];
         const ascResult=dictAscensionResults[member];
-        const workerBase=economics?.model==='first-ascension'?1.001:options['ascend-multi-threshold'];
+        // Re-check with the threshold the planner screened with: during a first ascension that is 1.001 for every plan model.
+        const workerBase=economics?gangAscensionRecheckBase(economics,ascendBase):options['ascend-multi-threshold'];
         let receipt;try{receipt=await getNsDataThroughFile(ns,`(${ascendGangMemberSafely.toString()})(ns,ns.args[0],JSON.parse(ns.args[2]),ns.args[3],ns.args[4],(${chooseGangAscensions.toString()}),ns=>(${gangMutationAllowed.toString()})(ns,ns.args[1]),JSON.parse(ns.args[5]),true,ns.args[6])`,
             '/Temp/gang-ascend-member.txt',[member,ns.pid,JSON.stringify(ascensionStats),workerBase,options['ascend-multi-threshold-spacing'],JSON.stringify(economics),options['ignore-ascension-respect-loss']===true]);}catch(error){receipt={success:false,reason:'worker-outcome-unknown',error:String(error?.message??error),at:Date.now()};}
             const attempt={name:member,at:Date.now(),success:receipt?.success===true,warfarePreserved:receipt?.warfarePreserved===true,reason:typeof receipt?.reason==='string'?receipt.reason:'invalid-worker-reply',...(receipt?.error?{error:String(receipt.error).slice(0,240)}:{})};
         (ascensionDiagnostics.nativeAttempts??=[]).push(attempt);
+        await appendGangLedger(ns,attempt.success?{reset:resetInfo,at:attempt.at,ascended:member}:
+            {reset:resetInfo,at:attempt.at,rejection:{name:member,reason:attempt.reason,model:economics?.model,base:workerBase,gain:gangAscensionGain(ascResult,ascensionStats,member),loss:ascResult?.respect}});
         if(receipt?.success===true){
             log(ns,`SUCCESS: Ascended member ${member}: ${importantStats.map(k=>k+' -> '+ascResult[k].toFixed(2)+'x').join(', ')}.`);
             delete trainingEpisodes[member];trainingReference=trainingReference.filter(p=>p.name!==member);trainingPlans[member]=true;wantedPreparation=null;delete expectedAscensions[member];
@@ -1267,9 +1271,10 @@ async function doUpgradePurchases(ns, purchaseOrder, reserve) {
         '/Temp/gang-upgrade-members.txt', [JSON.stringify(purchaseOrder), reserve, totalCost,ns.pid]);
     const succeeded = [], failed = [], deferred = [];
     for (let i = 0; i < orderOutcomes.length; i++) {
-        const receipt=orderOutcomes[i],order={...purchaseOrder[i],reason:receipt.reason,actualCost:receipt.price};
+        const receipt=orderOutcomes[i],order={...purchaseOrder[i],motive:purchaseOrder[i].reason,reason:receipt.reason,actualCost:receipt.price};
         (receipt.success?succeeded:receipt.reason==='game-rejected'||receipt.reason==='invalid-price'?failed:deferred).push(order);
     }
+    if(succeeded.length)await appendGangLedger(ns,{reset:resetInfo,at:Date.now(),purchases:succeeded});
     if(succeeded.length)log(ns,`SUCCESS: Purchased ${succeeded.length} gang upgrades for ${formatMoney(succeeded.reduce((sum,o)=>sum+o.actualCost,0))}:\n${getOrderSummary(succeeded)}`,false,'success');
     if(deferred.length)log(ns,`INFO: Deferred ${deferred.length} gang upgrades (${[...new Set(deferred.map(o=>o.reason))].join(', ')}); retrying on a later tick.\n${getOrderSummary(deferred)}`);
     if(failed.length)log(ns,`WARNING: Game rejected ${failed.length} gang equipment orders:\n${getOrderSummary(failed)}`,false,'warning');

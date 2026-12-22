@@ -20,7 +20,7 @@ export function recoveryRequired(hp,stamina,previous,low,high) {
 export function optionsError(o) {
  if(o['contract-farming-min-success']!==undefined&&(!Number.isFinite(o['contract-farming-min-success'])||o['contract-farming-min-success']<.3||o['contract-farming-min-success']>1))return 'contract-farming-min-success must be between 0.3 and 1';
  if(o['farming-min-success']!==undefined&&(!Number.isFinite(o['farming-min-success'])||o['farming-min-success']<.9||o['farming-min-success']>1))return 'farming-min-success must be between 0.9 and 1';
- if(o['black-op-min-success']!==undefined&&(!Number.isFinite(o['black-op-min-success'])||o['black-op-min-success']<.9||o['black-op-min-success']>1))return 'black-op-min-success must be between 0.9 and 1';
+ if(o['black-op-min-success']!==undefined&&(!Number.isFinite(o['black-op-min-success'])||o['black-op-min-success']<.3||o['black-op-min-success']>1))return 'black-op-min-success must be between 0.3 and 1';
  if(o['growth-horizon-seconds']!==undefined&&(!Number.isFinite(o['growth-horizon-seconds'])||o['growth-horizon-seconds']<30||o['growth-horizon-seconds']>900))return 'growth-horizon-seconds must be between 30 and 900';
  if(o['stealth-retirement-reserve']!==undefined&&(!Number.isSafeInteger(o['stealth-retirement-reserve'])||o['stealth-retirement-reserve']<0||o['stealth-retirement-reserve']>1000000))return 'stealth-retirement-reserve must be an integer between 0 and 1000000';
  if(o['team-cap']!==undefined&&(!Number.isInteger(o['team-cap'])||o['team-cap']<0||o['team-cap']>1000))return 'team-cap must be an integer between 0 and 1000';

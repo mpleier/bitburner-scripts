@@ -66,7 +66,7 @@ let surplusGuardPid=0,surplusGuardAttemptAt=0,ownsSurplus=false;
 const argsSchema = [
     ['disable-recruitment', false],
     ['disable-black-op-risk',false], // Retain the standard threshold for every Black Op.
-    ['black-op-min-success',.9], // Adaptive Black Ops never go below this probability.
+    ['black-op-min-success',.3], // Adaptive Black Ops never go below this probability (below .9 only when improvement is over an hour away).
     ['disable-level-optimization',false],
     ['growth-horizon-seconds',300], // Short projection used to compare delayed Hyperdrive XP with immediate capability. // Retain native action levels and autolevel settings.
     ['team-cap',30], // Maximum squad needed to bridge a Black Op success threshold.
@@ -653,7 +653,7 @@ async function mainLoop(ns) {
             const m=actionMetrics[name],p=minChance(name);
             return {rate:m?bladeburnerRankRate(getChance(name),m):null,supply:bladeburnerRankSupply(name,getCount(name),failureRank,rankReserves),net:m?p*m.gain-(1-p)*m.loss:0};
         });
-        blackOpRisk=decideBlackOpRisk(q,{enabled:!lowHealthTriggered&&!lowStaminaTriggered&&observedAction?.name!=='Recruitment'&&chaosByCity[currentCity]<=options['chaos-recovery-threshold'],threshold:options['success-threshold'],floor:options['black-op-min-success'],target:nextBlackOp,ownerPid:ns.pid,reset:resetInfo,requiredRank:blackOpsRanks[nextBlackOp],difficulty:blackOpMetadata[nextBlackOp]?.baseDifficulty,hpLoss:blackOpFailureHp[nextBlackOp],observedRankRate:measuredRankRate,rankRecovery,waits,cashIncome:blackOpCashHistory});
+        blackOpRisk=decideBlackOpRisk(q,{enabled:!lowHealthTriggered&&!lowStaminaTriggered&&observedAction?.name!=='Recruitment'&&chaosByCity[currentCity]<=options['chaos-recovery-threshold'],threshold:options['success-threshold'],floor:options['black-op-min-success'],target:nextBlackOp,ownerPid:ns.pid,reset:resetInfo,requiredRank:blackOpsRanks[nextBlackOp],difficulty:blackOpMetadata[nextBlackOp]?.baseDifficulty,hpLoss:blackOpFailureHp[nextBlackOp],observedRankRate:measuredRankRate,rankRecovery,waits,cashIncome:blackOpCashHistory,portfolio:(()=>{try{return JSON.parse(ns.read('tasks/stock-status.json'));}catch{return null;}})()});
         if(blackOpRisk.adaptive){bestActionName=nextBlackOp;surplusSelected=false;reason='Adaptive Black Op: '+(100*q.p).toFixed(1)+'% success; estimated advantage '+formatDuration(blackOpRisk.savingMs);}
     }catch(error){blackOpRisk={adaptive:false,threshold:options['success-threshold'],reason:'Risk quote unavailable: '+String(error).slice(0,160)};}
     await ns.write('tasks/bladeburner-risk.json',JSON.stringify({at:Date.now(),pid:ns.pid,target:nextBlackOp,chance:blackOpsChance,floor:options['black-op-min-success'],nodeReset:resetInfo.lastNodeReset,augReset:resetInfo.lastAugReset,...blackOpRisk}),'w');

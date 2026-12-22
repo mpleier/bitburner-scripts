@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {updateGangMeasurements,publishGangMeasurements,gangMeasurementFile} from '../gang-measurement-policy.js';
 import {ascendGangMemberSafely,forecastGangCrewAscensions,projectGangMember} from '../gang-policy.js';
+import {gangAscensionRecheckBase,gangAscensionGain} from '../gang-ledger-policy.js';
 const keys=['hack','str','def','dex','agi','cha'],v=n=>Object.fromEntries(keys.map(k=>[k,n]));
 const member=n=>({...v(n),...Object.fromEntries(keys.map(k=>[k+'_asc_mult',2])),task:'Train Combat',upgrades:[],augmentations:[]});
 const input=(at=1000,extra={})=>({at,reset:{lastNodeReset:1,lastAugReset:2},ownerPid:7,faction:'F',members:{A:member(1)},lastReset:{A:1000},metrics:{power:100,respect:1000},cohort:'same',...extra});
@@ -77,10 +78,10 @@ test('executed native receipt handling never treats a rejection object as a succ
  const source=readFileSync(new URL('../gangs.js',import.meta.url),'utf8').replace(/\r/g,''),start=source.indexOf('    for(let planIndex=0;planIndex<plans.length;planIndex++){'),end=source.indexOf('\n}\n',start);
  for(const outcome of ['rejected','unknown','success']){
   const ns={pid:7},economics={trainingSeconds:20,trainingTask:'Train Combat',member:{...member(5),...Object.fromEntries(keys.map(k=>[k+'_asc_mult',1]))},recoveryStats:v(10)},saves=[];
-  const ctx={ns,plans:[{name:'A',economics}],dictAscensionResults:{A:{str:2}},ascensionStats:['str'],ascensionDiagnostics:{},options:{'ascend-multi-threshold':1.05,'ascend-multi-threshold-spacing':.05},ascendGangMemberSafely,chooseGangAscensions:()=>[],gangMutationAllowed:()=>true,
+  const ledger=[],ctx={ns,gangAscensionRecheckBase,gangAscensionGain,ascendBase:1.05,resetInfo:{lastNodeReset:1,lastAugReset:2},appendGangLedger:async(_ns,entry)=>ledger.push(entry),plans:[{name:'A',economics}],dictAscensionResults:{A:{str:2}},ascensionStats:['str'],ascensionDiagnostics:{},options:{'ascend-multi-threshold':1.05,'ascend-multi-threshold-spacing':.05},ascendGangMemberSafely,chooseGangAscensions:()=>[],gangMutationAllowed:()=>true,
    getNsDataThroughFile:async()=>{if(outcome==='unknown')throw Error('Lost reply');return {success:outcome==='success',reason:outcome==='success'?'ascended':'cash-spent'};},importantStats:['str'],isHackGang:false,log:()=>{},trainingEpisodes:{},trainingReference:[],trainingPlans:{},wantedPreparation:null,expectedAscensions:{},lastMemberReset:{},assignedTasks:{},gangTrainingTaskName:t=>t,ascensionRecoveries:{},plannedAscensions:new Set(['A']),saveGangTraining:async()=>saves.push(1)};
   vm.runInNewContext('globalThis.run=async()=>{'+source.slice(start,end)+'}',ctx);await ctx.run();
-  assert.equal(saves.length,outcome==='success'?1:0);assert.equal(ctx.ascensionDiagnostics.nativeAttempts[0].success,outcome==='success');
+  assert.equal(saves.length,outcome==='success'?1:0);assert.equal(ledger.length,1);assert.equal(ledger[0].ascended,outcome==='success'?'A':undefined);assert.equal(ledger[0].rejection?.reason,{rejected:'cash-spent',unknown:'worker-outcome-unknown'}[outcome]);assert.equal(ctx.ascensionDiagnostics.nativeAttempts[0].success,outcome==='success');
   if(outcome==='unknown')assert.equal(ctx.ascensionDiagnostics.nativeAttempts[0].reason,'worker-outcome-unknown');
   if(outcome==='success')assert.equal(ctx.ascensionDiagnostics.nativeAttempts[0].recovery.expected.str,10);
  }

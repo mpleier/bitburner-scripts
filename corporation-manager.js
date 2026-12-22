@@ -384,7 +384,10 @@ export async function main(ns) {
     if(!d||supportAdvertLimit(d,goals?.expiresAt>Date.now()&&goals.finance)||d.awareness===Number.MAX_VALUE&&d.popularity===Number.MAX_VALUE)return;
     const adCost = safe(`Get AdVert cost (${division})`, () => c.getHireAdVertCost(division));
     const cash = funds();
-    if (!Number.isFinite(adCost) || adCost > cash * ADVERT_SPEND_FRACTION || cash <= adCost + reserve)
+    // The capital planner ranks this against every other purchase and saves for it like any budget-wait plan; its run()
+    // re-checks funds. A cash-share pre-filter here hid AdVerts whenever funds were under twice the price, so a product
+    // division stayed at 3 AdVerts while a $2.37b office was saved for (BN9 2026-12-20).
+    if (!Number.isFinite(adCost) || adCost <= 0)
       return;
     const industry=safe('Advert industry',()=>c.getIndustryData(d.industry))||{},wilsonLevel=safe('Advert analytics',()=>c.getUpgradeLevel('Wilson Analytics'));
     const benefit=corporationAdvertBenefit(d,industry,wilsonLevel||0);
@@ -1090,7 +1093,11 @@ export async function main(ns) {
         const cost=safe('Laboratory cost',()=>c.getResearchCost(division,'Hi-Tech R&D Laboratory'));
         if(decision('Hi-Tech R&D Laboratory',cost))purchase('Hi-Tech R&D Laboratory');return;
       }
-      if(!hasTA2(division)){
+      // Market-TA.II only earns its measured pricing gap (1 - sell-through). A material division that already sells everything
+      // gains nothing from it, so it must not hold the whole pool: BN9 Agriculture saved 70k research for TA while
+      // production research (Drones - Assembly +20%) waited. Product divisions keep TA first: product markups are unknown.
+      const pricingSettled=!d.makesProducts&&context?.salesReady===true&&Number.isFinite(context.pricingGap)&&context.pricingGap<.01;
+      if(!hasTA2(division)&&!pricingSettled){
         const hasTA1=safe('Check TA.I',()=>c.hasResearched(division,'Market-TA.I'))===true;
         const first=hasTA1?0:safe('TA.I cost',()=>c.getResearchCost(division,'Market-TA.I')),second=safe('TA.II cost',()=>c.getResearchCost(division,'Market-TA.II'));
         if(Number.isFinite(first)&&Number.isFinite(second)&&decision('Market-TA.II',first+second)){
@@ -1103,7 +1110,7 @@ export async function main(ns) {
         return product&&Number(product.developmentProgress)<100;
       });
       if(developing)return;
-      const available=[...order,...extraResearch,...(constants.researchNamesBase||[]),...(d.makesProducts?constants.researchNamesProductOnly||[]:[])];
+      const available=[...order,...extraResearch,...(constants.researchNamesBase||[]),...(d.makesProducts?constants.researchNamesProductOnly||[]:[])].filter(name=>!(pricingSettled&&/^Market-TA\.I{1,2}$/.test(name)));
       const optionalAutomation=new Set(['HRBuddy-Recruitment','HRBuddy-Training','uPgrade: Dashboard']);
       const bundleNames=[...new Set(available)].filter(name=>!optionalAutomation.has(name));
       const owned=bundleNames.filter(name=>safe('Read bundle research ownership',()=>c.hasResearched(division,name))===true);
@@ -1251,7 +1258,10 @@ export async function main(ns) {
   };
 
   const productMetricsFile='tasks/corporation-product-metrics.json';let productMetrics={},productHistory={};
-  try{const saved=JSON.parse(ns.read(productMetricsFile));if(corporationArtifactFresh(saved,resetInfo)&&saved.corporation===corp()?.name){productMetrics=saved.divisions||{};productHistory=saved.productsByDivision||{};}}catch{}
+  // Product history belongs to the corporation, which survives augmentation installs: only a new BitNode or corporation
+  // clears it. Dropping it at each install left the stronger-replacement rule with no baseline, so BN9 Tobacco never
+  // replaced a product (three in 61 h).
+  try{const saved=JSON.parse(ns.read(productMetricsFile));if(saved?.nodeReset===resetInfo.lastNodeReset&&saved.corporation===corp()?.name){productMetrics=saved.divisions||{};productHistory=saved.productsByDivision||{};}}catch{}
   const productScienceHold=new Set();
   const manageProductDevelopment=division=>{
     const d=safe('Read product cycle',()=>c.getDivision(division));if(!d?.cities?.length||recovering)return;
@@ -1264,6 +1274,10 @@ export async function main(ns) {
     const previous=productMetrics[division];
     if(previous?.name&&d.products.includes(previous.name)&&!Object.hasOwn(history,previous.name))history[previous.name]=previous;
     productHistory[division]=history;
+    // A finished product with no record (made before tracking, or history lost) gets today's research and staff as its
+    // baseline. It cannot have been made with more, so a replacement must still be 10% stronger than this upper bound.
+    for(const p of products)if(p.developmentProgress>=100&&!Object.hasOwn(history,p.name))
+      history[p.name]={name:p.name,startedAt:Date.now(),research:Number(d.researchPoints)||0,employees:Math.max(0,...offices.map(o=>Number(o.numEmployees)||0)),inferred:true};
     const pending=products.find(p=>p.developmentProgress<100),metric=corporationProductBaseline(history,productMetrics[division],productMetrics[division]?.name);
     if(metric.name)productMetrics[division]=metric;
     if(pending){
@@ -1626,7 +1640,6 @@ export async function main(ns) {
         sellMaterials(division, industry.producedMaterials || []);
       }
       if (!criticalOfficeFunding() && Date.now() - lastUpgrade >= 30_000) {
-        const cash = funds();
         const order = [
           ...(storagePressure ? ["Smart Storage"] : []),
           "Smart Factories", "Smart Storage",
@@ -1638,9 +1651,10 @@ export async function main(ns) {
           const level = safe(`Read ${upgrade} level`, () => c.getUpgradeLevel(upgrade)) || 0;
           return { upgrade, cost, score: upgradeReturn(upgrade, level, cost, storagePressure) };
         }).filter(item => Number.isFinite(item.cost) && item.cost > 0).sort((a, b) => b.score - a.score);
+        // The capital planner ranks these against every other plan and saves for the best; each plan's run() re-checks
+        // funds. A 20%-of-cash pre-filter hid them while the planner kept cash near $1b, so BN9 Smart Factories stayed at
+        // level 2 ($2.25b) on $5.6m/s profit while lower-scoring Tobacco plans were saved for.
         for (const { upgrade, cost } of ranked) {
-          const cap = storagePressure && upgrade === "Smart Storage" ? 0.35 : 0.20;
-          if (cost <= cash * cap && funds() > cost + reserve)
             capitalPurchase(`Level ${upgrade}`, cost, () => {c.levelUpgrade(upgrade);lastUpgrade=Date.now();},upgradeReturn(upgrade,c.getUpgradeLevel(upgrade),cost,storagePressure),0,0,{kind:upgrade==="Smart Storage"?"storage":upgrade==="ABC SalesBots"?"sales":upgrade==="Project Insight"?"research":"production"});
         }
       }

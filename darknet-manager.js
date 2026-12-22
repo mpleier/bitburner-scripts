@@ -6,7 +6,7 @@ import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswo
 import {emptyClues,parseClueText,parseLogClues,mergeClues,clueCandidatePasswords,filterClueCandidates} from './darknet-clues.js';
 import {waitForNetworkChange as waitForNetworkChangeFor} from './darknet-network-wait.js';
 import {statedPasswordFromLogs} from './darknet-feedback.js';
-import {refreshDarknetScouts,prepareDarknetRollout} from './darknet-rollout.js';
+import {refreshDarknetScouts,refreshDarkwebScout,prepareDarknetRollout} from './darknet-rollout.js';
 import {cacheContextFile,rewardSummaryFile,darknetRewardProductivity} from './darknet-reward-policy.js';
 import {coordinateDarknetAnchors} from './darknet-anchor-policy.js';
 import {coordinateDarknetDevelopment,mazeLeaseFile} from './darknet-development-policy.js';
@@ -36,6 +36,7 @@ export async function main(ns) {
   const candidateFile = "darknet-candidates.txt";
   const nodeFile = "darknet-node.js";
   const launchpadFile = 'Tasks/darknet-launchpad.js';
+  let darkwebRevision = null;
   let launchpadSignature = null;
   let launchpadPending = null;
   // Helper scripts are split out of the scout so each stays small enough for
@@ -451,15 +452,10 @@ export async function main(ns) {
       // manager can actually execute there, otherwise leave the working copy alone.
       try {
         if (ns.serverExists('darkweb') && executionState('darkweb').ready) {
-          if (await ns.scp(syncFiles, 'darkweb', 'home')) {
-            for (const process of ns.ps('darkweb')) if (codeFiles.includes(process.filename)) ns.kill(process.pid);
-            const ram = ns.getScriptRam(nodeFile, 'darkweb');
-            const free = ns.getServerMaxRam('darkweb') - ns.getServerUsedRam('darkweb');
-            if (ram > 0 && free >= ram) {
-              if (ns.exec(nodeFile, 'darkweb', 1)) note('darkweb:scout', 'darkweb: scout started with current code.');
-              else note('darkweb:scout', 'darkweb: scout exec rejected after refresh.');
-            } else note('darkweb:scout', `darkweb: scout needs ${fmtRam(ram)} free RAM; ${fmtRam(free)} available.`);
-          }
+          darkwebRevision = await refreshDarkwebScout(ns, { files: syncFiles, codeFiles, revision: codeSignature, deployed: darkwebRevision,
+            heartbeats: snapshot.heartbeats, note: message => note('darkweb:scout', message), fmtRam });
+          // Already on this code: keep the per-host rollout below from restarting it a second time.
+          if (darkwebRevision === codeSignature) deployedCode.set('darkweb', codeSignature);
         }
         else if (ns.serverExists('darkweb') && ns.getHostname() !== 'home') {
           // Off home (cloud-run.js) this manager cannot exec on darkweb: only home connects to it. Hand the launch to a

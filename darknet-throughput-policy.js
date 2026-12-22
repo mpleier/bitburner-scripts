@@ -225,8 +225,9 @@ export function phishingCacheHosts(reports,{now=Date.now(),count=3,maxAgeMs=9000
 export function phishingCacheGateWait({self,gate,lastCacheAt,now=Date.now(),attemptMs=5000,cooldownMs=PHISH_CACHE_COOLDOWN_MS,graceMs=30000,gateMaxAgeMs=120000}={}){
  if(!gate||gate.version!==1||!Array.isArray(gate.hosts)||!gate.hosts.length||!Number.isFinite(gate.at)||gate.at>now||now-gate.at>gateMaxAgeMs)return 0;
  if(gate.hosts.includes(self)||!Number.isFinite(lastCacheAt)||lastCacheAt>now)return 0;
- const due=lastCacheAt+cooldownMs,attempt=Number.isFinite(attemptMs)&&attemptMs>0?attemptMs:5000;
- if(now+attempt<due||now>=due+graceMs)return 0;
+ // Not `attempt`: the game would bill codingcontract.attempt (10 GB) to every phishing thread.
+ const due=lastCacheAt+cooldownMs,phishMs=Number.isFinite(attemptMs)&&attemptMs>0?attemptMs:5000;
+ if(now+phishMs<due||now>=due+graceMs)return 0;
  return Math.max(100,Math.min(5000,due+graceMs-now));
 }
 /** Port operations through ns.port (v3.0.2); the top-level ns.peek/clearPort/writePort are deprecated and warn on

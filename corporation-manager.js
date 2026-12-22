@@ -3,6 +3,7 @@ import {corporationDevelopmentDelay,corporationAdvertisingDelay,planCorporationD
 import {captureCorporationCalibration,observeCorporationCalibration,calibrateCorporationGrowth} from './corporation-calibration-policy.js';
 import {corporationGrowthPhase,corporationFundingGoal,corporationFundingDiagnostics,corporationHashMilestone,corporationHashBudgetReset,pruneCorporationHashBudgetEntries} from './corporation-priority-policy.js';
 import {hashSpendingDecision,spendHashesWithPolicy} from './hash-spending-policy.js';
+import {hacknetTierEligible,hacknetServerMultiplier,hacknetServerPayoff} from './hacknet-policy.js';
 import {readNodeRoutePlan} from './node-route-policy.js';
 import {registerAutomation,automationHeartbeat,maintenanceRequested} from './runtime-policy.js';
 import {achievementActionAllowed} from './achievement-policy.js';
@@ -689,13 +690,22 @@ export async function main(ns) {
       return false;
     };
     if (normalAvailable + growthRemaining <= 0) return;
+    // Personal cash must come back: every purchase meets the payback tiers of hacknet-upgrade-manager.js. A cache
+    // earns nothing, so only a trivially cheap one passes; that manager buys the caches corporation research needs.
+    const multiplier = hacknetServerMultiplier(Array.from({ length: numNodes }, (_, i) =>
+      safe(`Read hacknet node ${i}`, () => ns.hacknet.getNodeStats(i))), Number(ns.getPlayer().mults?.hacknet_node_money) || 1);
+    const hashCost = safe('Read hash price', () => ns.hacknet.hashCost('Sell for Money'));
+    const paysBack = (kind, cost, stats) => {
+      const payoff = hacknetServerPayoff(kind, cost, stats, multiplier, Number.isFinite(hashCost) && hashCost > 0 ? 1e6 / hashCost : 250000);
+      return hacknetTierEligible({ cost, payoff: Math.min(payoff, Number.MAX_SAFE_INTEGER) }, ns.getPlayer().money);
+    };
 
     let bought = 0;
     while (numNodes < HACKNET_MAX_SERVERS && bought < 3) {
       let cost = Infinity;
       try { cost = ns.hacknet.getPurchaseNodeCost(); }
       catch { cost = Infinity; }
-      if (!canSpend(cost)) break;
+      if (!canSpend(cost) || !paysBack('node', cost)) break;
       try { if (!claimHacknet(cost)) break; ns.hacknet.purchaseNode(); }
       catch { break; }
       const after = ns.hacknet.numNodes();
@@ -721,7 +731,7 @@ export async function main(ns) {
       for (const { i, s } of stats) {
         if (s.cache === undefined || s.cache >= HACKNET_CACHE_TARGET) continue;
         const cost = safe(`cache cost ${i}`, () => ns.hacknet.getCacheUpgradeCost(i, 1));
-        if (!canSpend(cost)) continue;
+        if (!canSpend(cost) || !paysBack('cache', cost, s)) continue;
         if (!bestCache || cost < bestCache.cost) bestCache = { i, cost };
       }
       if (bestCache && canSpend(bestCache.cost) && claimHacknet(bestCache.cost)) {
@@ -748,7 +758,7 @@ export async function main(ns) {
       ];
       for (const cand of candidates) {
         if (!Number.isFinite(cand.cost) || cand.cost <= 0) continue;
-        if (!canSpend(cand.cost)) continue;
+        if (!canSpend(cand.cost) || !paysBack(cand.type, cand.cost, s)) continue;
         const ratio = cand.value / cand.cost;
         if (!best || ratio > best.ratio) best = { ...cand, i, ratio };
       }

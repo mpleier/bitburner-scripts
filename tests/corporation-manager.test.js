@@ -664,3 +664,10 @@ test('optional research waits while a division product is in development, but la
  const pricing=await cycle({...base,researchPoints:200000,researchCosts:{'Market-TA.I':20000,'Market-TA.II':50000},researched:['Hi-Tech R&D Laboratory']});
  assert.ok(pricing.calls.research.some(r=>r.division==='Dining'&&r.name==='Market-TA.II'));
 });
+test('hacknet purchases with personal cash must pay back, in the 5% ration and the growth carve-out alike',async()=>{
+ // A new node makes .001 hash/s ($250/s): $500k repays in about half an hour, $50m in over two days.
+ const slow=await cycle({wallet:1e10,nodeCost:5e7});
+ assert.equal(slow.calls.nodes,0);assert.equal(slow.money,1e10);
+ const quick=await cycle({wallet:1e10,nodeCost:5e5});
+ assert.ok(quick.calls.nodes>0);
+});

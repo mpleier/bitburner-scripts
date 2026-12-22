@@ -13,6 +13,7 @@ node bb-api.cjs serve
 
 - Game WebSocket: `127.0.0.1:12525` (override with env `BB_PORT`).
 - HTTP control port: `127.0.0.1:12526` (override with env `BB_CTRL_PORT`); `GET /health` returns `{"connected":...}` and `POST /rpc {method, params}` is used by the CLI.
+- Save backups before resets need a second process: `node scripts/save-backup-service.cjs` from this repository. bb-api does not answer them itself.
 - Only one process can hold the ports. If `ws` is missing, run `npm install` in the bb-api folder.
 
 ## 2. Game settings

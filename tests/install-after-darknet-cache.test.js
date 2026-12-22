@@ -9,14 +9,14 @@ function game() {
   const reset = {lastNodeReset: 1, lastAugReset: 2};
   files.set(receiptFile, JSON.stringify({host: 'maze', at: 5, modelId: '(The Labyrinth)', nodeReset: 1, augReset: 2, totals: {augmentations: 1}}));
   const ns = {args: [], getResetInfo: () => reset, print() {}, ls: () => [receiptFile], read: file => files.get(file) || '',
-    write: (file, text) => { files.set(file, text); }, isRunning: id => alive.has(id),
+    write: (file, text) => { files.set(file, text); }, ps: () => [...alive].map(pid => ({pid, filename: 'ascend.js', args: ['--install-augmentations', true]})),
     run: () => { launches.push(Date.now()); alive.add(launches.length); return launches.length; }, dnet: {}};
-  return {ns, reset, launches, alive};
+  return {ns, reset, launches, alive, files};
 }
 
 test('a refused install is requested again with a growing delay', async t => {
   t.mock.timers.enable({apis: ['Date'], now: 1_000_000});
-  const {ns, launches, alive} = game();
+  const {ns, launches, alive, files} = game();
   await main(ns);
   assert.equal(launches.length, 1);
   t.mock.timers.tick(11 * minute);
@@ -25,6 +25,7 @@ test('a refused install is requested again with a growing delay', async t => {
   alive.clear();
   await main(ns);
   assert.equal(launches.length, 2);
+  files.set(receiptFile, files.get(receiptFile).replace('"at":5', '"at":6')); // another cache does not reset the delay
   alive.clear();
   t.mock.timers.tick(11 * minute);
   await main(ns);

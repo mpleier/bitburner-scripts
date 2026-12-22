@@ -13,7 +13,9 @@ const retryBaseMs = 10 * 60_000, retryMaxMs = 2 * 60 * 60_000;
 export async function main(ns) {
   const requestedHost = typeof ns.args[0] === 'string' && ns.args[0] ? ns.args[0] : '';
   const reset = ns.getResetInfo();
-  if (ns.isRunning('ascend.js')) return;
+  // Match by name: isRunning() would miss an ascend.js that was started with arguments.
+  const installing = () => ns.ps().some(p => p.filename === 'ascend.js');
+  if (installing()) return;
 
   const candidates = [];
   if (requestedHost) {
@@ -48,15 +50,16 @@ export async function main(ns) {
 
   for (const receipt of receipts) {
     const host = receipt.host;
-    const markerFile = 'tasks/dnet-cache-install-' + encodeURIComponent(host) + '.json';
+    // One marker for every receipt: one install covers them all.
+    const markerFile = 'tasks/dnet-cache-install-last.json';
     let marker;
     try { marker = JSON.parse(ns.read(markerFile)); } catch { }
     // The receipt still belongs to this augmentation run, so an earlier request did not install.
     // ascend.js can refuse (Black Op, stocks, Stanek): ask again, but back off because it stops scripts.
-    const repeated = Number(marker?.receiptAt) >= receipt.at && marker.augReset === reset.lastAugReset;
+    const repeated = marker?.augReset === reset.lastAugReset;
     const tries = repeated ? Math.max(1, Number(marker.tries) || 1) : 0;
-    if (repeated && (ns.isRunning(marker.pid) || Date.now() - marker.requestedAt < Math.min(retryMaxMs, retryBaseMs * 2 ** (tries - 1)))) continue;
-    if (ns.isRunning('ascend.js')) return;
+    if (repeated && (Date.now() - marker.requestedAt < Math.min(retryMaxMs, retryBaseMs * 2 ** (tries - 1)))) return;
+    if (installing()) return;
 
     // ascend.js performs the faction purchase pass, then installs and resets.
     const pid = ns.run('ascend.js', 1, '--install-augmentations', true, '--on-reset-script', 'bootstrap-start.js');

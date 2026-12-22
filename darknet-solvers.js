@@ -275,10 +275,14 @@ export async function solveFeedbackPassword(details, authenticate, readLogs, sta
       residue: 0n, modulus: 1n, primeIndex: 0 });
     if (details.modelId === 'BellaCuore') {
       const [low, high] = String(details.data).split(',').map(value => romanNumeralDecoder(value.trim().toUpperCase()));
-      // The password has no leading zeros, and the game never answers a wrong-length guess.
-      state.low = Math.max(low, length > 1 ? 10 ** (length - 1) : 0);
-      state.high = Math.min(high, 10 ** Math.min(15, length) - 1);
+      state.low = low; state.high = high;
     }
+  }
+  if (details.modelId === 'BellaCuore') {
+    // The password has no leading zeros, and the game never answers a wrong-length guess. Applied every
+    // turn so progress saved with wider bounds recovers too.
+    state.low = Math.max(state.low, length > 1 ? 10 ** (length - 1) : 0);
+    state.high = Math.min(state.high, 10 ** Math.min(15, length) - 1);
   }
   const alphabet = details.passwordFormat === 'numeric' ? '0123456789' :
     details.passwordFormat === 'alphabetic' ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz' :
@@ -293,7 +297,9 @@ export async function solveFeedbackPassword(details, authenticate, readLogs, sta
   };
   const probe = async rawPassword => {
     const password = normalizeNumeric(rawPassword);
-    if(state.pendingPassword!==undefined && state.pendingPassword!==password)return {success:false,reason:'waiting for pending authentication feedback'};
+    // The solver moved on (a batch answered it, or old progress held an impossible guess). Waiting for
+    // that answer would block every later guess, while asking again costs at most one attempt.
+    if(state.pendingPassword!==undefined && state.pendingPassword!==password){delete state.pendingPassword;delete state.pendingMisses;}
     if(state.pendingPassword===undefined) {
       const result = await authenticate(password);
       if (result?.success) return { success: true, password: details.modelId === '(The Labyrinth)' && typeof result.data === 'string' ? result.data : password };

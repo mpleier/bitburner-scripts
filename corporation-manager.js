@@ -10,7 +10,7 @@ import {corporationArtifactFresh} from './overview-safety-policy.js';
 import { claimSpending } from './spending-policy.js';
 import {failureEscalation,failureCleared,persistentFailures} from './failure-escalation-policy.js';
 import { divisionBoostGain,expansionGain,corporationSavingWorthwhile,corporationBoostBootstrap,secondaryDivisionReady,secondaryDivisionSavings,officeOnlyResearchJobs,corporationProductBaseline,observeCorporationUpkeep,corporationUpkeepResearchValues,planCorporationResearchBundles,executeCorporationResearchBundle,corporationResearchRate,corporationResearchDecision,corporationGrowthBudget,corporationOfficeUpkeepNeed,allocateCorporationUpkeep,corporationDevelopmentExpansion,observeCorporationGrowth,scoreCorporationGrowth,treasuryPolicy, recoveryJobCounts, priorSaleMultiplier, partySpendPerEmployee, materialSalePrice, outputBacklog, boostPurchaseBudget, productPriceStep, researchAffordable, salesPotential, formulaSalePrice, inferProductMarkup, supportAdvertLimit, clearCorporationBuyRates, optimizedOfficeJobs, corporationDevelopmentCity, executeCorporationGrowth, productReplacementReady, corporationAdvertBenefit, corporationResearchGoal, corporationCoreFunding, corporationScienceFactor, corporationProductScience, corporationProductScienceMinimum, corporationProductScienceHopeless, corporationGrowthStallNotice, coreDivisionName, growthBankForOffice, materialExportWorthwhile } from './corporation-policy.js';
-import { investmentGrowthBank,investmentQuietHold, researchParents, extraResearch, expectedProductRevenue, productInvestment, investmentDecision, rescueShareIssue, growthShareIssue, shareSale, shareBuyback, shareBuybackValue, ipoValuationComparison, ipoShareTranche, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
+import { investmentGrowthBank,investmentQuietHold,resumeInvestmentHistory,productStageFundable, researchParents, extraResearch, expectedProductRevenue, productInvestment, investmentDecision, rescueShareIssue, growthShareIssue, shareSale, shareBuyback, shareBuybackValue, ipoValuationComparison, ipoShareTranche, recipeInputPlan, corporationDividendRate, corporationLiquidityTarget, estimateShareProceeds } from './corporation-lifecycle.js';
 import { getNsDataThroughFile } from './helpers.js';
 import { isScriptPaused } from './automation-control.js';
 /** Standalone corporation controller: recipe-based supply, research, products,
@@ -76,7 +76,7 @@ export async function main(ns) {
   const PAY_DIVIDENDS = true;
   const IPO_VALUATION = 1e10; // Reachable after city expansion; the old 1e12 gate was effectively permanent.
   const ACCEPT_INVESTMENT = true;
-  let lastDividendRate = -1,financeDecision=null,financeHistory=null,lastShareSaleAt=0,liquidityDecision=null;
+  let lastDividendRate = -1,financeDecision=null,financeHistory=null,financeSeenAt=0,lastShareSaleAt=0,liquidityDecision=null;
   const financeFile='tasks/corporation-finance.json';
 
   // ---- Hash spend plan --------------------------------------------------
@@ -184,7 +184,8 @@ export async function main(ns) {
     ns.tprint("Corporation manager stopped: requires BitNode 3 or Source-File 3 access.");
     return;
   }
-  try{const saved=JSON.parse(ns.read(financeFile));if(corporationArtifactFresh(saved,resetInfo)&&saved.corporation===corp()?.name){financeHistory=saved.history;lastShareSaleAt=Number(saved.lastShareSaleAt)||0;}}catch{}
+  // The corporation and its funding round survive augmentation installs; only a new BitNode or corporation restarts the wait.
+  try{const saved=JSON.parse(ns.read(financeFile));if(corporationArtifactFresh(saved,{lastNodeReset:resetInfo.lastNodeReset})&&saved.corporation===corp()?.name){financeHistory=saved.history;financeSeenAt=Number(saved.at)||0;lastShareSaleAt=Number(saved.lastShareSaleAt)||0;}}catch{}
   const hasHacknetServers = () =>
     resetInfo.currentNode === 9 || Number(sf(9)) > 0;
 
@@ -1514,12 +1515,23 @@ export async function main(ns) {
             stageDivision='Tobacco';
           }
         }
-        financeDecision=investmentDecision(info,offer,financeHistory,investmentMinOwnership,{reserve,cycleSeconds,stageReady,stageCapital,stageDivision});
+        // Rounds 3-4 without any product division: the round itself has to pay for Tobacco (see productStageFundable).
+        let productStage=false;
+        if(offer?.round>=3&&!hasDivision(tobacco)&&!divisions().some(name=>safe('Read product division',()=>c.getDivision(name))?.makesProducts)){
+          const need=Number(safe('Read Tobacco startup cost',()=>c.getIndustryData('Tobacco'))?.startingCost)+officeCost+warehouseCost;
+          productStage=productStageFundable({agriCities:agriReach?.cities?.length??0,cities:cities.length,warehoused:agriWarehoused,revenue:info.revenue,expenses:info.expenses,free:Math.max(0,info.funds-reserve),offerFunds:offer.funds,need});
+          if(productStage){stageCapital=need;stageDivision='Tobacco';}
+        }
+        financeHistory=resumeInvestmentHistory(financeHistory,financeSeenAt,{cycleSeconds});financeSeenAt=Date.now();
+        financeDecision=investmentDecision(info,offer,financeHistory,investmentMinOwnership,{reserve,cycleSeconds,stageReady:stageReady||productStage,stageCapital,stageDivision});
         financeDecision.stageDivision=stageDivision;
         const quiet=investmentQuietHold({accept:financeDecision.accept,emergency:financeDecision.reason==='Operating capital needed',lastSpendAt:lastValuationSpendAt,cycleSeconds});
         if(quiet.hold){fundingQuietUntil=quiet.until;financeDecision={...financeDecision,accept:false,quietUntil:quiet.until,reason:'Valuation quiet window: pausing capital spending so the 10-cycle average recovers before accepting'};}
         financeHistory=financeDecision.history;
         if(financeDecision.accept){const before=funds();if(attempt(`Accept round ${offer.round} investment`,()=>c.acceptInvestmentOffer())){financeHistory=null;
+          // The savings goal was read before this cash arrived. A stale "not saving" lets the same pass spend the round
+          // (about $26.8b on 2026-12-22) on upgrades instead of holding it for Tobacco.
+          secondaryCache={at:0,goal:null};
           // The round's cash is growth capital. Recomputing the bank from zero profit left it at 15% of free cash
           // ($8b of BN6.2's $57b round 3), so a $9b city expansion stayed out of reach while office upgrades,
           // which top the bank up from free cash, spent the rest.

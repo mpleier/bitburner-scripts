@@ -99,6 +99,21 @@ export function investmentQuietHold({accept=false,emergency=false,lastSpendAt=0,
  const until=lastSpendAt+(valuationLength+1)*cycleSeconds*1000;
  return now<until?{hold:true,until}:{hold:false,until:null};
 }
+/** The funding waits count time the manager was running. Any longer gap between two passes (game closed, computer
+ * asleep, manager stopped) moves the history forward by that gap: on 2026-12-22 a five-hour closed game used up round
+ * two's two-hour wait, and the round was sold on relaunch about $1.5b short of Tobacco. */
+export function resumeInvestmentHistory(history,seenAt,{now=Date.now(),cycleSeconds=10}={}){
+ if(!history||!Number.isFinite(seenAt)||seenAt<=0)return history;
+ const gap=now-seenAt;if(!(gap>Math.max(60000,cycleSeconds*3000)))return history;
+ const shift=at=>Number.isFinite(at)?Math.min(now,at+gap):at;
+ return {...history,since:shift(history.since),lastGrowthAt:shift(history.lastGrowthAt)};
+}
+/** Rounds 3-4 wait for a finished product, but a corporation without a product division cannot make one. There the round
+ * is ready as soon as it pays for that division under the same conditions secondaryDivisionReady sets for creating it. */
+export function productStageFundable({agriCities=0,cities=6,warehoused=false,revenue=0,expenses=0,free=0,offerFunds=0,need=NaN}={}){
+ if(![agriCities,revenue,expenses,free,offerFunds,need].every(Number.isFinite)||need<=0)return false;
+ return agriCities>=cities&&warehoused===true&&revenue>expenses&&free<need&&free+offerFunds>=need;
+}
 /** Growth budget after accepting an investment round: the previous bank plus everything the round raised. */
 export function investmentGrowthBank({bank=0,raised=0,free=0}={}){
  const b=Number.isFinite(bank)&&bank>0?bank:0,r=Number.isFinite(raised)&&raised>0?raised:0,f=Number.isFinite(free)&&free>0?free:0;

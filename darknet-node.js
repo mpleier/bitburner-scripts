@@ -540,7 +540,7 @@ export async function main(ns) {
       }
       // Persistent neighbour cache sweep: edges appear and disappear while this scout runs, so keep a watcher
       // instead of relying only on the one-shot check above — but never at the price of the last phishing thread.
-      // On a 16 GB host the scout's 7.55 leaves 8.45 free; the 5.2 watcher took that down to 3.25, below the 3.95 a
+      // On a 16 GB host the scout's 8.55 leaves 7.45 free; the 5.2 watcher takes that down to 2.25, below the 3.95 a
       // phishing thread costs, so the only live host ran zero threads and earned nothing (measure: getMoneySources
       // sinceInstall.darknet === 0 while a watcher was resident). The scout's own scan below and the adjacent
       // one-shot above still cover caches, so the watcher is the thing to drop when RAM is short.

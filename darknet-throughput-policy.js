@@ -254,3 +254,7 @@ export function darknetLaunchpadAction({codeSignature,launchpadSignature,pending
  if((!scouting||launchpadSignature!==codeSignature)&&!launchpadRunning)return {action:'launch',signature:launchpadSignature,pending};
  return {action:'none',signature:launchpadSignature,pending};
 }
+/** Keep the cache watcher when loot already has its threads or when a phishing thread still fits beside it. */
+export function cacheWatcherFits({lootRam,freeRam,watcherRam=0,lootRunning=false}){
+ return !(lootRam>0)||!!lootRunning||freeRam-watcherRam>=lootRam;
+}

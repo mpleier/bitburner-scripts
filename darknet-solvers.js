@@ -275,7 +275,9 @@ export async function solveFeedbackPassword(details, authenticate, readLogs, sta
       residue: 0n, modulus: 1n, primeIndex: 0 });
     if (details.modelId === 'BellaCuore') {
       const [low, high] = String(details.data).split(',').map(value => romanNumeralDecoder(value.trim().toUpperCase()));
-      state.low = low; state.high = high;
+      // The password has no leading zeros, and the game never answers a wrong-length guess.
+      state.low = Math.max(low, length > 1 ? 10 ** (length - 1) : 0);
+      state.high = Math.min(high, 10 ** Math.min(15, length) - 1);
     }
   }
   const alphabet = details.passwordFormat === 'numeric' ? '0123456789' :
@@ -329,7 +331,8 @@ export async function solveFeedbackPassword(details, authenticate, readLogs, sta
     const passwords = rawPasswords.map(normalizeNumeric);
     if (!passwords.length) return [];
     const batch = await authenticateMany(passwords);
-    if (batch?.success) return [{ success: true, password: batch.password ?? passwords[0] }];
+    if (!batch) return null; // refused: nothing was sent
+    if (batch.success) return [{ success: true, password: batch.password ?? passwords[0] }];
     const scraped = await readLogs();
     const seen = new Map();
     for (const line of (scraped?.logs || [])) {
@@ -370,7 +373,7 @@ export async function solveFeedbackPassword(details, authenticate, readLogs, sta
       if (probeMany && state.primeIndex === 0) {
         const batch = divisors.slice(0, 8);
         const results = await probeMany(batch.map(String));
-        const residues = results.map(item => Number(item?.feedback?.data));
+        const residues = (results || [NaN]).map(item => Number(item?.feedback?.data));
         if (residues.every((value, index) => Number.isInteger(value) && value >= 0 && value < batch[index])) {
           for (let index = 0; index < batch.length; index++) {
             const p = BigInt(batch[index]);

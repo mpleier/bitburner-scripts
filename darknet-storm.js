@@ -22,7 +22,7 @@ export async function main(ns) {
     // Reread each scout's current home survey; stale idle snapshots cannot hide new work.
     const surveyedHosts=new Set(JSON.parse(decision.signature).map(row=>row[0]));
     let fresh=[],acknowledged=false;
-    for(let attempt=0;attempt<24&&Date.now()-request.at<25000;attempt++){
+    for(let tries=0;tries<24&&Date.now()-request.at<25000;tries++){
       fresh=[];
       for(const report of request.reports.filter(r=>surveyedHosts.has(r.host))){
         const file=surveyFile(report.host);
@@ -104,7 +104,7 @@ export async function main(ns) {
       const receipt = { id: request.id, host: request.host, reset: request.reset, at: Date.now(), ...outcome };
       try {
         await ns.write(stormResultFile, JSON.stringify(receipt), 'w');
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let tries = 0; tries < 3; tries++) {
           if (await ns.scp(stormResultFile, 'home', ns.getHostname())) break;
           await ns.sleep(50);
         }

@@ -3,14 +3,34 @@
  *   - w0r1d_d43m0n is hackable/rooted
  *   - Bladeburner's Operation Daedalus is complete
  *
- * The daemon runs this periodically. It roots the World Daemon when needed,
- * then destroys the BitNode and restarts daemon.js in the next node.
+ * The daemon runs this periodically. It roots the World Daemon when needed. While autopilot.js runs, autopilot
+ * makes the actual departure; otherwise this script backs up the save, destroys the BitNode and restarts the
+ * automation in the next node.
  */
 const target = 'w0r1d_d43m0n';
 /** Last printed completion blocker, so the 29 s check logs a state change instead of repeating itself. */
 let lastBlocker = '';
 
 import { writeSleeveMemoryPriority, clearSleeveMemoryPriority } from './sleeve-memory-priority-policy.js';
+import { prepareResetBackup } from './reset-backup.js';
+
+/**
+ * Why this script must not leave the BitNode, or null. A running autopilot owns the departure: only it records the
+ * run, applies achievement holds, runs the completion hook and saves a backup. Without it, the holds it last
+ * published for this BitNode still count.
+ */
+export function departureHold(ns, reset, now = Date.now()) {
+  const hosts = ['home', ...ns.scan('home').filter(host => host.startsWith('cloud-run'))];
+  const processes = hosts.flatMap(host => ns.ps(host));
+  if (processes.some(p => p.filename.replace(/^\//, '') === 'autopilot.js')) return 'autopilot.js is running and handles the departure';
+  const read = file => { try { return JSON.parse(ns.read(file)); } catch { return null; } };
+  const plan = read('tasks/bitnode-priority.json');
+  if (plan?.nodeReset === reset.lastNodeReset && plan.autoEnter === false) return 'automatic departure is disabled (--disable-auto-destroy-bn)';
+  const goals = read('tasks/achievement-goals.json');
+  if (goals?.nodeReset === reset.lastNodeReset && goals.expiresAt > now && goals.holdDeparture?.length &&
+    processes.some(p => p.pid === goals.ownerPid)) return 'achievement campaign: ' + goals.holdDeparture.join(', ');
+  return null;
+}
 
 function nextBitNode(ns) {
   try {
@@ -129,6 +149,13 @@ export async function main(ns) {
     return;
   }
   await clearSleeveMemoryPriority(ns);
+
+  const hold = departureHold(ns, reset);
+  if (hold) {
+    ns.print(`BitNode ${reset.currentNode} is complete; not leaving from here: ${hold}.`);
+    return;
+  }
+  await prepareResetBackup(ns, 'BitNode departure');
 
   const next = nextBitNode(ns);
   ns.print(`${bladeburner && !daemonHackable ? 'Bladeburner' : 'World Daemon'} completion ready; destroying BitNode and entering BN${next}.`);

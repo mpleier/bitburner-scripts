@@ -13,12 +13,13 @@ export async function prepareResetBackup(ns,reason,timeout=45000) {
  }catch(error){exportError=String(error);}
  const reset=ns.getResetInfo(),deadline=Date.now()+timeout;
  let receipt,id;
- for(let attempt=0;attempt<2&&Date.now()<deadline;attempt++){
-  id=Date.now()+'-'+ns.pid+'-'+attempt;
+ // Not named `attempt`: the game prices bare names, so it would bill codingcontract.attempt (10 GB).
+ for(let tries=0;tries<2&&Date.now()<deadline;tries++){
+  id=Date.now()+'-'+ns.pid+'-'+tries;
   // The listener rejects an expiry beyond a minute, so keep each request inside that window.
   await ns.write('tasks/save-backup-request.json',JSON.stringify({id,reason,node:reset.currentNode,reset:reset.lastAugReset,expiresAt:Math.min(deadline,Date.now()+55000)}),'w');
   // Split the budget: a first window that took the whole deadline left the retry nothing to work with.
-  const until=attempt===0?Math.min(deadline,Date.now()+Math.floor(timeout/2)):deadline;
+  const until=tries===0?Math.min(deadline,Date.now()+Math.floor(timeout/2)):deadline;
   while(Date.now()<until){try{receipt=JSON.parse(ns.read('tasks/save-backup-receipt.json'));}catch{}
    if(matchingBackup(receipt,id))break;if(receipt?.id===id&&receipt.status==='failed')break;await ns.sleep(200);}
   if(matchingBackup(receipt,id))break;if(receipt?.id===id&&receipt.status==='failed')break;

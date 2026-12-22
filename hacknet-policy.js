@@ -13,6 +13,21 @@ export function hacknetTierEligible(candidate,money) {
   candidate.payoff<=28800&&candidate.cost<=money*.01||candidate.cost<=money*.001;
 }
 
+/** Production multiplier of the live fleet, from a node that is producing; the player's own multiplier otherwise. */
+export function hacknetServerMultiplier(stats,fallback=1) {
+ for(const s of stats){if(!s)continue;const m=Number(s.production)/hacknetProduction(s,true,1);if(Number.isFinite(m)&&m>0)return m;}
+ return fallback;
+}
+/** Seconds until a hash-server purchase repays its cost at the Sell for Money price; Infinity without a gain. */
+export function hacknetServerPayoff(kind,cost,stats,multiplier=1,hashValue=250000) {
+ const next=kind==='node'?{level:1,ram:1,cores:1,ramUsed:0}:kind==='level'?{...stats,level:stats.level+1}:
+  // New RAM is refilled by the daemon at once, so keep the utilisation (see hacknet-upgrade-manager.js).
+  kind==='ram'?{...stats,ram:stats.ram*2,ramUsed:(stats.ramUsed||0)*2}:kind==='core'?{...stats,cores:stats.cores+1}:null;
+ if(!next)return Infinity;
+ const gain=hacknetProduction(next,true,multiplier)-(kind==='node'?0:hacknetProduction(stats,true,multiplier));
+ return gain>0&&cost>0&&hashValue>0?cost/(gain*hashValue):Infinity;
+}
+
 /** Free Hacknet spending is only defensible where the BitNode does not penalise Hacknet income.
  * Both official formulas (calculateMoneyGainRate and calculateHashGainRate) multiply by
  * BitNodeMultipliers.HacknetNodeMoney, so a node at 0.2 makes the whole fleet a fifth as productive

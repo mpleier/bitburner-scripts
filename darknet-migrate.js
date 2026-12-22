@@ -3,7 +3,7 @@ export async function main(ns) {
   ns.disableLog('ALL');
   const target = String(ns.args[0] || '');
   if (!target || target === ns.getHostname()) return;
-  for (let attempt = 0; attempt < 20; attempt++) {
+  for (let tries = 0; tries < 20; tries++) {
     try {
       const details = ns.dnet.getServerDetails(target);
       if (details.isOnline === false || !details.isConnectedToCurrentServer || details.isStationary ||

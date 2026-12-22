@@ -6,13 +6,16 @@
  * name such as ub3r_l4byr1nth works without editing the trigger.
  *
  * The daemon runs this periodically. It exits immediately unless a receipt
- * exists for the current augmentation run and has not already triggered an
- * install. The marker persists across reset.
+ * exists for the current augmentation run. A refused install is requested again
+ * after 10 minutes, doubling up to 2 hours.
  */
+const retryBaseMs = 10 * 60_000, retryMaxMs = 2 * 60 * 60_000;
 export async function main(ns) {
   const requestedHost = typeof ns.args[0] === 'string' && ns.args[0] ? ns.args[0] : '';
   const reset = ns.getResetInfo();
-  if (ns.isRunning('ascend.js')) return;
+  // Match by name: isRunning() would miss an ascend.js that was started with arguments.
+  const installing = () => ns.ps().some(p => p.filename === 'ascend.js');
+  if (installing()) return;
 
   const candidates = [];
   if (requestedHost) {
@@ -47,11 +50,16 @@ export async function main(ns) {
 
   for (const receipt of receipts) {
     const host = receipt.host;
-    const markerFile = 'tasks/dnet-cache-install-' + encodeURIComponent(host) + '.json';
+    // One marker for every receipt: one install covers them all.
+    const markerFile = 'tasks/dnet-cache-install-last.json';
     let marker;
     try { marker = JSON.parse(ns.read(markerFile)); } catch { }
-    if (Number.isFinite(marker?.receiptAt) && marker.receiptAt >= receipt.at) continue;
-    if (ns.isRunning('ascend.js')) return;
+    // The receipt still belongs to this augmentation run, so an earlier request did not install.
+    // ascend.js can refuse (Black Op, stocks, Stanek): ask again, but back off because it stops scripts.
+    const repeated = marker?.augReset === reset.lastAugReset;
+    const tries = repeated ? Math.max(1, Number(marker.tries) || 1) : 0;
+    if (repeated && (Date.now() - marker.requestedAt < Math.min(retryMaxMs, retryBaseMs * 2 ** (tries - 1)))) return;
+    if (installing()) return;
 
     // ascend.js performs the faction purchase pass, then installs and resets.
     const pid = ns.run('ascend.js', 1, '--install-augmentations', true, '--on-reset-script', 'bootstrap-start.js');
@@ -63,6 +71,7 @@ export async function main(ns) {
       nodeReset: reset.lastNodeReset,
       augReset: reset.lastAugReset,
       requestedAt: Date.now(),
+      tries: tries + 1,
       pid,
     }), 'w');
     ns.print(`${host}: labyrinth cache recovered; requested augmentation installation via ascend.js (pid ${pid}).`);

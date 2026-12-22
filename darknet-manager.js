@@ -1,6 +1,6 @@
 import {coordinateCharismaGoal,charismaGoalFile,charismaTrainingFile} from './darknet-charisma-policy.js';
 import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery,orderRamRecoveryTargets,chooseRamRecoverySource} from './darknet-ram-policy.js';
-import {readDarknetReports,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT,portOps,launchpadResultFile,darknetLaunchpadAction,staleSolverCheckpoint} from './darknet-throughput-policy.js';
+import {readDarknetReports,cacheWatcherFits,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,createAttemptBudget,darknetDirectlyReachable,stasisLinkedDetails,phishingCacheHosts,PHISH_GATE_PORT,portOps,launchpadResultFile,darknetLaunchpadAction,staleSolverCheckpoint} from './darknet-throughput-policy.js';
 import {createDarknetCredentials} from './darknet-credentials.js';
 import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords,timeoutBackoffMs} from './darknet-crack-policy.js';
 import {emptyClues,parseClueText,parseLogClues,mergeClues,clueCandidatePasswords,filterClueCandidates} from './darknet-clues.js';
@@ -634,7 +634,11 @@ export async function main(ns) {
               const watcherSession = executionState(host);
               if (!watcherSession.ready) {
                 note(`${host}:cache-watch`, `${host}: cache watcher deferred (${watcherSession.reason}).`);
-              } else if (watcherRam > 0 && watcherFree >= watcherRam && !ns.exec(watcherFile, host, 1)) {
+              } else if (watcherRam > 0 && watcherFree >= watcherRam &&
+                  // Same rule as the scout, which otherwise stops the watcher again to make room for phishing.
+                  cacheWatcherFits({ lootRam: ns.fileExists(lootFile, host) ? ns.getScriptRam(lootFile, host) : 0, freeRam: watcherFree, watcherRam,
+                    lootRunning: ns.ps(host).some(p => p.filename === lootFile) }) &&
+                  !ns.exec(watcherFile, host, 1)) {
                 note(`${host}:cache-watch`, `${host}: cache watcher exec rejected (${executionState(host).reason}).`);
               }
             }

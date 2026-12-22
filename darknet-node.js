@@ -1,7 +1,7 @@
 import {navigatorFile,scheduleNavigator,chooseMazeThreads} from './darknet-navigator-policy.js';
 import {charismaGate} from './darknet-charisma-policy.js';
 import {ramRecoveryFile,ramRecoveryModel,scheduleRamRecovery} from './darknet-ram-policy.js';
-import {prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,packSolverProgress,restoreSolverProgress,createAttemptBudget,yieldDarknetLoot,readLootYield,clearLootYield,solverProgressFingerprint,darknetDirectlyReachable,stasisLinkedDetails} from './darknet-throughput-policy.js';
+import {cacheWatcherFits,prioritizeDarknetTargets,darknetDeploymentFile,readDarknetDeployment,packSolverProgress,restoreSolverProgress,createAttemptBudget,yieldDarknetLoot,readLootYield,clearLootYield,solverProgressFingerprint,darknetDirectlyReachable,stasisLinkedDetails} from './darknet-throughput-policy.js';
 import {createDarknetCredentials} from './darknet-credentials.js';
 import {AUTH_FAILURE,TIMED_OUT,RETRY_AFTER_MS,DARKNET_CODE_FILES,candidatePasswords,timeoutBackoffMs} from './darknet-crack-policy.js';
 import {emptyClues,parseClueText,parseLogClues,mergeClues,clueCandidatePasswords,filterClueCandidates} from './darknet-clues.js';
@@ -20,10 +20,7 @@ export function createDarknetProgressReporter(publish, now=()=>Date.now()) {
     try { await publish(true);last=now();return true; } catch { return false; }
   };
 }
-/** Keep the cache watcher when loot already has its threads or when a phishing thread still fits beside it. */
-export function cacheWatcherFits({lootRam,freeRam,watcherRam=0,lootRunning=false}){
- return !(lootRam>0)||!!lootRunning||freeRam-watcherRam>=lootRam;
-}
+export { cacheWatcherFits };
 export async function main(ns) {
   const credentials = createDarknetCredentials(ns);
   const candidateFile = "darknet-candidates.txt";

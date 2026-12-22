@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import {staticRam} from '../scripts/static-ram-core.js';
 import {main as manager} from '../darknet-manager.js';
 
@@ -25,14 +25,23 @@ test('the scout fits darkweb together with the cache watcher or a phishing threa
   }
 });
 
+test('no script pays for the coding contract API without using it', () => {
+  for (const file of readdirSync(root).filter(name => /^(?:darknet|install)-.*\.js$/.test(name)))
+    assert.deepEqual(ramOf(file).entries.filter(e => e.name === 'codingcontract.attempt').map(e => file + ' via ' + e.via), []);
+});
+
+test('a migration helper fits beside the darkweb scout', () => {
+  assert.ok(ramOf(NODE).cost + ramOf('darknet-migrate.js').cost <= DARKWEB_RAM);
+});
+
 test('saving a backup does not bill unrelated APIs to the scripts that import it', () => {
   for (const file of ['auto-destroy-world-daemon.js', 'ascend.js', 'autopilot.js'])
     assert.deepEqual(ramOf(file).entries.filter(e => e.via.some(ref => ref.startsWith('reset-backup.js')) && e.name.startsWith('codingcontract.')), []);
 });
 
 /** Home manager with a RAM-accounted darkweb. `onPass` runs after each pass; the manager pauses after `passes`. */
-async function runManager({passes, scoutRam = 8.55, processes = [], heartbeat = null, onPass = () => {}}) {
-  const ram = {[NODE]: scoutRam, [WATCHER]: 5.2, [LOOT]: 3.95}, names = [NODE, WATCHER];
+async function runManager({passes, scoutRam = 8.55, phishing = false, processes = [], heartbeat = null, onPass = () => {}}) {
+  const ram = {[NODE]: scoutRam, [WATCHER]: 5.2, [LOOT]: 3.95}, names = phishing ? [NODE, WATCHER, LOOT] : [NODE, WATCHER];
   const files = new Map(names.map(name => [name, 'code v1 ' + name]));
   let list = processes.map((filename, i) => ({pid: 10 + i, filename, threads: 1, args: []})), nextPid = 100, pass = 0;
   const used = () => list.reduce((sum, p) => sum + ram[p.filename] * p.threads, 0), log = [];
@@ -79,4 +88,11 @@ test('a missing scout takes the watcher RAM only when that lets it start', async
   const hopeless = await runManager({passes: 3, scoutRam: 18.55, processes: [WATCHER]});
   assert.deepEqual(hopeless.log, []);
   assert.deepEqual(hopeless.pids(), {[WATCHER]: 10});
+});
+
+test('the manager leaves the phishing thread its room instead of restarting the watcher', async () => {
+  const state = await runManager({passes: 3, phishing: true});
+  assert.deepEqual(state.log, ['exec ' + NODE], 'the watcher would leave too little RAM for a phishing thread');
+  const roomy = await runManager({passes: 3, phishing: true, scoutRam: 6});
+  assert.deepEqual(roomy.log, ['exec ' + NODE, 'exec ' + WATCHER]);
 });

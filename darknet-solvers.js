@@ -278,6 +278,12 @@ export async function solveFeedbackPassword(details, authenticate, readLogs, sta
       state.low = low; state.high = high;
     }
   }
+  if (details.modelId === 'BellaCuore') {
+    // The password has no leading zeros, and the game never answers a wrong-length guess. Applied every
+    // turn so progress saved with wider bounds recovers too.
+    state.low = Math.max(state.low, length > 1 ? 10 ** (length - 1) : 0);
+    state.high = Math.min(state.high, 10 ** Math.min(15, length) - 1);
+  }
   const alphabet = details.passwordFormat === 'numeric' ? '0123456789' :
     details.passwordFormat === 'alphabetic' ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz' :
     details.passwordFormat === 'alphanumeric' ? '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz' :
@@ -291,7 +297,9 @@ export async function solveFeedbackPassword(details, authenticate, readLogs, sta
   };
   const probe = async rawPassword => {
     const password = normalizeNumeric(rawPassword);
-    if(state.pendingPassword!==undefined && state.pendingPassword!==password)return {success:false,reason:'waiting for pending authentication feedback'};
+    // The solver moved on (a batch answered it, or old progress held an impossible guess). Waiting for
+    // that answer would block every later guess, while asking again costs at most one attempt.
+    if(state.pendingPassword!==undefined && state.pendingPassword!==password){delete state.pendingPassword;delete state.pendingMisses;}
     if(state.pendingPassword===undefined) {
       const result = await authenticate(password);
       if (result?.success) return { success: true, password: details.modelId === '(The Labyrinth)' && typeof result.data === 'string' ? result.data : password };
@@ -329,7 +337,8 @@ export async function solveFeedbackPassword(details, authenticate, readLogs, sta
     const passwords = rawPasswords.map(normalizeNumeric);
     if (!passwords.length) return [];
     const batch = await authenticateMany(passwords);
-    if (batch?.success) return [{ success: true, password: batch.password ?? passwords[0] }];
+    if (!batch) return null; // refused: nothing was sent
+    if (batch.success) return [{ success: true, password: batch.password ?? passwords[0] }];
     const scraped = await readLogs();
     const seen = new Map();
     for (const line of (scraped?.logs || [])) {
@@ -370,7 +379,7 @@ export async function solveFeedbackPassword(details, authenticate, readLogs, sta
       if (probeMany && state.primeIndex === 0) {
         const batch = divisors.slice(0, 8);
         const results = await probeMany(batch.map(String));
-        const residues = results.map(item => Number(item?.feedback?.data));
+        const residues = (results || [NaN]).map(item => Number(item?.feedback?.data));
         if (residues.every((value, index) => Number.isInteger(value) && value >= 0 && value < batch[index])) {
           for (let index = 0; index < batch.length; index++) {
             const p = BigInt(batch[index]);

@@ -112,9 +112,10 @@ export function prioritizeDarknetTargets(hosts, turn, details) {
  return ready.concat(locked).map(r=>r.host);
 }
 export const darknetDeploymentFile='tasks/dnet-deployment.json';
+/** Any top-level script may be deployed: the scout also imports shared modules without the darknet- prefix. */
 export function readDarknetDeployment(raw,now=Date.now()){
  try{if(raw.length>20000)return null;const r=JSON.parse(raw);
-  if(r.version!==1||!Number.isFinite(r.at)||r.at>now||now-r.at>120000||!Array.isArray(r.files)||r.files.length>64||!r.files.includes('darknet-node.js')||!r.files.every(f=>typeof f==='string'&&(/^darknet-[a-z0-9-]+\.(js|txt)$/.test(f)||f==='tasks/dnet-cache-context.json')))return null;
+  if(r.version!==1||!Number.isFinite(r.at)||r.at>now||now-r.at>120000||!Array.isArray(r.files)||r.files.length>64||!r.files.includes('darknet-node.js')||!r.files.every(f=>typeof f==='string'&&(/^(?:[a-z0-9-]+\.js|darknet-[a-z0-9-]+\.txt)$/.test(f)||f==='tasks/dnet-cache-context.json')))return null;
   return [...new Set(r.files)];
  }catch{return null;}
 }
@@ -253,4 +254,8 @@ export function darknetLaunchpadAction({codeSignature,launchpadSignature,pending
  }
  if((!scouting||launchpadSignature!==codeSignature)&&!launchpadRunning)return {action:'launch',signature:launchpadSignature,pending};
  return {action:'none',signature:launchpadSignature,pending};
+}
+/** Keep the cache watcher when loot already has its threads or when a phishing thread still fits beside it. */
+export function cacheWatcherFits({lootRam,freeRam,watcherRam=0,lootRunning=false}){
+ return !(lootRam>0)||!!lootRunning||freeRam-watcherRam>=lootRam;
 }

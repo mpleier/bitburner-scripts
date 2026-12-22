@@ -31,6 +31,13 @@ const factorLargeCount = entries => entries.reduce((count, entry) => count + (Nu
 
 export async function solveAdvancedPassword(details, probe, readLogs, state, readLabReport,readLabRadar, probeMany = null) {
   const length = details.passwordLength;
+  // A batch can be refused (no spare threads, turn budget spent) or cut short. Report only what was
+  // really answered, and fall back to one direct probe so a refused batch still makes progress.
+  const askMany = async guesses => {
+    const results = probeMany ? await probeMany(guesses) : null;
+    if (results?.some(result => result?.success || result?.feedback)) return results;
+    return [await probe(guesses[0])];
+  };
   if (details.modelId === '(The Labyrinth)') return solveLabyrinth(probe, state, readLabReport,readLabRadar,feedbackTurnBudget(details),labyrinthMoveOptions(details.hostname));
   for (let tries = 0; tries < feedbackTurnBudget(details); tries++) {
     if (details.modelId === 'PHP 5.4') {
@@ -74,29 +81,32 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
         if (state.factorPhase === 'bulk') {
           const largeLimit = factorLargePrimeLimit(details);
           const largeFound = factorLargeCount(state.factorDivisors);
-          if (largeFound >= largeLimit) state.factorQueue = state.factorQueue.filter(prime => Number(prime) < 100);
+          state.factorQueue = state.factorQueue.filter(prime => String(prime).length <= length && (prime < 100 || largeFound < largeLimit));
           if (!state.factorQueue.length) { state.factorPhase = 'powers'; continue; }
           const batch = state.factorQueue.slice(0, 8);
-          const results = await probeMany(batch.map(String));
+          const results = await askMany(batch.map(String));
           const solved = results.find(result => result?.success);
           if (solved) return solved;
-          const answers = results.map(result => result?.feedback?.data);
-          if (answers.every(answer => answer === 'true' || answer === 'false')) {
-            for (let index = 0; index < batch.length; index++) {
-              if (answers[index] !== 'true') continue;
-              state.factorProduct *= BigInt(batch[index]);
-              state.factorDivisors.push({ prime: batch[index], power: BigInt(batch[index]) });
-            }
-            state.factorQueue = state.factorQueue.slice(batch.length);
-            continue;
+          const settled = new Set();
+          for (let index = 0; index < batch.length; index++) {
+            const answer = results[index]?.feedback?.data;
+            if (answer !== 'true' && answer !== 'false') continue;
+            settled.add(batch[index]);
+            if (answer === 'false') continue;
+            state.factorProduct *= BigInt(batch[index]);
+            state.factorDivisors.push({ prime: batch[index], power: BigInt(batch[index]) });
           }
-          state.factorPhase = 'powers';
+          if (!settled.size) return results[0]?.feedback ? { success: false, reason: 'invalid divisibility feedback' } : results[0];
+          // Unanswered primes stay queued: skipping one would lose a factor.
+          state.factorQueue = state.factorQueue.filter(prime => !settled.has(prime));
           continue;
         }
         if (state.factorPhase === 'powers') {
           const entry = state.factorDivisors[0];
           if (!entry) { state.factorPhase = 'confirm'; continue; }
           const divisor = entry.power * BigInt(entry.prime);
+          // A longer number cannot divide the password, and the game never answers a wrong-length guess.
+          if (String(divisor).length > length) { state.factorDivisors.shift(); continue; }
           const result = await probe(String(divisor));
           if (!result.feedback) return result;
           if (result.feedback.data === 'true') { entry.power = divisor; state.factorProduct *= BigInt(entry.prime); }
@@ -126,6 +136,7 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
         return result;
       }
       const divisor = state.factorPower * BigInt(prime);
+      if (String(divisor).length > length) { state.factorIndex++; state.factorPower = 1n; continue; }
       const result = await probe(String(divisor));
       if (!result.feedback) return result;
       if (result.feedback.data === 'true') {
@@ -178,10 +189,11 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
         if (candidates.length) hill.invert = [...candidates, ...(hill.invert || [])];
       };
       if (hill.invert?.length) {
-        const guess = String(hill.invert.shift());
-        hill.tried.add(Number(guess));
+        const guess = String(hill.invert[0]);
         const result = await probe(guess);
+        // An interrupted probe was never answered: keep the candidate for the next turn.
         if (!result.feedback) return result;
+        hill.invert.shift(); hill.tried.add(Number(guess));
         const altitude = Number(result.feedback.data), x = Number(guess);
         if (!Number.isFinite(altitude)) return { success: false, reason: 'invalid altitude feedback' };
         considerHillSample(x, altitude);
@@ -189,42 +201,43 @@ export async function solveAdvancedPassword(details, probe, readLogs, state, rea
       }
       // The opening sweep only records the highest sample, so its positions are independent and can
       // be probed in batches. Refinement depends on each answer and stays sequential.
-      if (hill.phase === 'scan' && probeMany) {
-        const batch = [], step = Math.max(1, width / 2);
-        let reached = false;
-        for (let index = 0; index < 8; index++) {
-          if (hill.cursor > max) { reached = true; break; }
-          const x = Math.round(Math.min(max, hill.cursor));
-          batch.push(String(x));
-          if (x === max) { reached = true; hill.cursor = max + 1; break; }
-          hill.cursor += step;
+      if (hill.phase === 'scan') {
+        const step = Math.max(1, width / 2);
+        hill.queue ??= [];
+        while (hill.queue.length < 8 && hill.cursor <= max) {
+          const x = Math.round(hill.cursor);
+          hill.queue.push(x);
+          hill.cursor = x === max ? max + 1 : Math.min(max, hill.cursor + step);
         }
-        if (batch.length) {
-          const results = await probeMany(batch);
-          const solved = results.find(result => result?.success);
-          if (solved) return solved;
-          for (let index = 0; index < batch.length; index++) {
-            hill.tried.add(Number(batch[index]));
-            considerHillSample(Number(batch[index]), Number(results[index]?.feedback?.data));
-          }
-          if (reached || hill.cursor > max) { hill.phase = 'refine'; hill.left = Math.max(min, hill.bestX - width); hill.right = Math.min(max, hill.bestX + width); hill.sample = 0; }
+        if (!hill.queue.length) {
+          hill.phase = 'refine'; hill.left = Math.max(min, hill.bestX - width); hill.right = Math.min(max, hill.bestX + width); hill.sample = 0;
           continue;
         }
+        const batch = hill.queue.slice(0, 8), results = await askMany(batch.map(String));
+        const solved = results.find(result => result?.success);
+        if (solved) return solved;
+        const settled = new Set();
+        for (let index = 0; index < batch.length; index++) {
+          const data = results[index]?.feedback?.data, altitude = data === undefined || data === '' ? NaN : Number(data);
+          if (!Number.isFinite(altitude)) continue;
+          settled.add(batch[index]); hill.tried.add(batch[index]);
+          considerHillSample(batch[index], altitude);
+        }
+        if (!settled.size) return results[0]?.feedback ? { success: false, reason: 'invalid altitude feedback' } : results[0];
+        // Unanswered positions stay queued: skipping one can miss the peak.
+        hill.queue = hill.queue.filter(x => !settled.has(x));
+        continue;
       }
       let guess;
-      if (hill.phase === 'scan') guess = String(Math.round(Math.min(max, hill.cursor)));
-      else if (hill.phase === 'refine') guess = String(Math.round(hill.left + (hill.right - hill.left) * (hill.sample === 0 ? 0.382 : 0.618)));
+      if (hill.phase === 'refine') guess = String(Math.round(hill.left + (hill.right - hill.left) * (hill.sample === 0 ? 0.382 : 0.618)));
       else guess = String(Math.round(hill.bestX));
-      hill.tried.add(Number(guess));
       const result = await probe(guess);
       if (!result.feedback) return result;
+      hill.tried.add(Number(guess));
       const altitude = Number(result.feedback.data), x = Number(guess);
       if (!Number.isFinite(altitude)) return { success: false, reason: 'invalid altitude feedback' };
       considerHillSample(x, altitude);
-      if (hill.phase === 'scan') {
-        hill.cursor += Math.max(1, width / 2);
-        if (x === max) { hill.phase = 'refine'; hill.left = Math.max(min, hill.bestX - width); hill.right = Math.min(max, hill.bestX + width); hill.sample = 0; }
-      } else if (hill.phase === 'refine') {
+      if (hill.phase === 'refine') {
         if (hill.sample === 0) { hill.first = { x, altitude }; hill.sample = 1; }
         else {
           if (hill.first.altitude < altitude) hill.left = hill.first.x;

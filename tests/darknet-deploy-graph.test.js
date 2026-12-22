@@ -14,6 +14,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import {dirname, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {DARKNET_CODE_FILES} from '../darknet-crack-policy.js';
+import {readDarknetDeployment} from '../darknet-throughput-policy.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const relativePath = file => relative(root, file).split('\\').join('/');
@@ -59,4 +60,9 @@ test('the coordinator imports resolve, since it runs from home', () => {
 test('every deployed script exists', () => {
   const scripts = DARKNET_CODE_FILES.filter(file => file.endsWith('.js'));
   assert.deepEqual(scripts.filter(file => !existsSync(resolve(root, file))), []);
+});
+
+test('scouts accept the deployment list the manager really publishes', () => {
+  const files = [...DARKNET_CODE_FILES, 'darknet-candidates.txt'];
+  assert.deepEqual(readDarknetDeployment(JSON.stringify({version: 1, at: 1000, files}), 2000), files);
 });

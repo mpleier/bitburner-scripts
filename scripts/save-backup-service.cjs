@@ -73,8 +73,8 @@ function validRequest(request, now) {
 function createBackupService({ client, directory, now = () => Date.now() }) {
   let busy = false, lastId = null, unsent = null;
 
-  async function store(request) {
-    const result = await client.rpc('getSaveFile'), bytes = saveBytes(result);
+  function store(request, result) {
+    const bytes = saveBytes(result);
     fs.mkdirSync(directory, { recursive: true });
     const filename = 'bitburner-' + request.id + (result.binary ? '.json.gz' : '.json'), target = path.join(directory, filename);
     fs.writeFileSync(target, bytes, { flag: 'wx' }); // Never overwrite another backup.
@@ -87,7 +87,8 @@ function createBackupService({ client, directory, now = () => Date.now() }) {
     return { id: request.id, status: 'saved', bytes: bytes.length, filename, at: now(), rotation };
   }
 
-  /** Answers a new request once. A receipt lost to a dropped connection is sent again on the next tick. */
+  /** Answers a new request once. After a dropped connection the next tick repeats the download, while the request is
+   *  still valid, or resends the receipt. */
   async function tick() {
     if (busy) return null;
     busy = true;
@@ -96,8 +97,10 @@ function createBackupService({ client, directory, now = () => Date.now() }) {
         let request;
         try { request = JSON.parse(await client.getFile(REQUEST)); } catch { return null; }
         if (!validRequest(request, now()) || request.id === lastId) return null;
+        let save;
+        try { save = await client.rpc('getSaveFile'); } catch { return null; }
         lastId = request.id;
-        try { unsent = await store(request); }
+        try { unsent = store(request, save); }
         catch (error) { unsent = { id: request.id, status: 'failed', error: String(error?.message || error), at: now() }; }
       }
       try { await client.rpc('pushFile', { server: 'home', filename: RECEIPT, content: JSON.stringify(unsent) }); }
@@ -107,13 +110,14 @@ function createBackupService({ client, directory, now = () => Date.now() }) {
       return sent;
     } finally { busy = false; }
   }
-  return { tick, store };
+  const backupNow = async request => store(request, await client.rpc('getSaveFile'));
+  return { tick, backupNow };
 }
 
 async function main(argv = process.argv.slice(2)) {
   const directory = backupDirectory(), service = createBackupService({ client: createClient(), directory });
   if (argv.includes('--once')) {
-    console.log(JSON.stringify(await service.store({ id: Date.now() + '-manual', reason: 'Manual backup' })));
+    console.log(JSON.stringify(await service.backupNow({ id: Date.now() + '-manual', reason: 'Manual backup' })));
     return;
   }
   console.log(new Date().toISOString(), 'answering save-backup requests; storing in', directory);

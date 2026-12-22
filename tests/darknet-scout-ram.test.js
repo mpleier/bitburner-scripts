@@ -25,6 +25,11 @@ test('the scout fits darkweb together with the cache watcher or a phishing threa
   }
 });
 
+test('saving a backup does not bill unrelated APIs to the scripts that import it', () => {
+  for (const file of ['auto-destroy-world-daemon.js', 'ascend.js', 'autopilot.js'])
+    assert.deepEqual(ramOf(file).entries.filter(e => e.via.some(ref => ref.startsWith('reset-backup.js')) && e.name.startsWith('codingcontract.')), []);
+});
+
 /** Home manager with a RAM-accounted darkweb. `onPass` runs after each pass; the manager pauses after `passes`. */
 async function runManager({passes, scoutRam = 8.55, processes = [], heartbeat = null, onPass = () => {}}) {
   const ram = {[NODE]: scoutRam, [WATCHER]: 5.2, [LOOT]: 3.95}, names = [NODE, WATCHER];

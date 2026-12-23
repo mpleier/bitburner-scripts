@@ -81,14 +81,15 @@ test('a host without a password gets a blank one, so its worker can open a sessi
  assert.deepEqual(started.map(args => args.slice(4)), [[''], []]);
 });
 
-test('a password saved after the pass began is looked up again, once, before the worker starts', async () => {
+test('a password saved or replaced after the pass began is looked up again before the worker starts', async () => {
  const started = [], ns = {...scheduler(), exec: (f, h, t, ...args) => (started.push(args), 42)};let lookups = 0;
  const details = {blockedRam: 1, modelId: 'FreshInstall_1.0', passwordLength: 5}, options = {findPassword: async host => (lookups++, host === 't' ? 'admin' : undefined)};
  await scheduleRamRecovery(ns, 't', details, [], 'tok', () => {}, undefined, options);
  assert.deepEqual([started[0][4], lookups], ['admin', 1]);
- await scheduleRamRecovery(ns, 't', details, [], 'tok', () => {}, 'known', options);
+ await scheduleRamRecovery(ns, 't', details, [], 'tok', () => {}, 'rejected', options); // Replaced in the same pass.
+ await scheduleRamRecovery(ns, 'other', details, [], 'tok', () => {}, 'known', options); // Nothing newer: keep it.
  await scheduleRamRecovery(ns, 't', {...details, modelId: 'ZeroLogon', passwordLength: 0}, [], 'tok', () => {}, undefined, options);
- assert.deepEqual([started[1][4], started[2][4], lookups], ['known', '', 1]);
+ assert.deepEqual([started[1][4], started[2][4], started[3][4], lookups], ['admin', 'known', '', 3]);
 });
 
 test('both callers can look a new password up again', () => {

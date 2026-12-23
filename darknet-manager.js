@@ -650,14 +650,14 @@ export async function main(ns) {
       if(blockedRecovery.length){
         const leases=[];try{const saved=JSON.parse(ns.read('tasks/dnet-maze-leases.json'));if(Array.isArray(saved?.leases))leases.push(...saved.leases);}catch{}
         let homeProbe=[];try{homeProbe=ns.dnet.probe();}catch{}
-        const selfHost=ns.getHostname();
+        const selfHost=ns.getHostname(),findPassword=async host=>(await credentials.refresh()).get(host);
         for(const row of orderRamRecoveryTargets(blockedRecovery)){
           try{
             if(homeProbe.includes(row.host)){
-              await scheduleRamRecovery(ns,row.host,{...row.details,hasSession:true},row.scope,'root',()=>{},passwords.get(row.host));
+              await scheduleRamRecovery(ns,row.host,{...row.details,hasSession:true},row.scope,'root',()=>{},passwords.get(row.host),{findPassword});
             }else{
               const source=chooseRamRecoverySource({target:row.host,surveys:snapshot.surveys,leases,scope:row.scope,self:selfHost});
-              if(source)await scheduleRamRecovery(ns,row.host,{...row.details,hasSession:true},row.scope,mazeLeaseIdentity(source.lease),()=>{},passwords.get(row.host),{sourceHost:source.host,parentPid:source.pid});
+              if(source)await scheduleRamRecovery(ns,row.host,{...row.details,hasSession:true},row.scope,mazeLeaseIdentity(source.lease),()=>{},passwords.get(row.host),{sourceHost:source.host,parentPid:source.pid,findPassword});
             }
           }catch(error){ns.print(`${row.host}: RAM worker deferred: ${String(error)}`);}
         }

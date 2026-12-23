@@ -72,3 +72,29 @@ test('recovery asks loot to yield enough RAM for the full thread count', async (
  assert.equal(notes[0][0], 'waiting-for-loot-to-yield');assert.equal(notes[0][1].desired, 7);
  assert.equal(writes[0][1].reason, 'recovery');
 });
+
+// The credential store refuses blank passwords, so a ZeroLogon host never has a stored one (BN13, 2026-12-23).
+test('a host without a password gets a blank one, so its worker can open a session', async () => {
+ const started = [], ns = {...scheduler(), exec: (f, h, t, ...args) => (started.push(args), 42)};
+ for (const details of [{modelId: 'ZeroLogon', passwordLength: 0}, {modelId: 'FreshInstall_1.0', passwordLength: 4}])
+  await scheduleRamRecovery(ns, 't', {blockedRam: 1, ...details}, [], 'tok', () => {}, undefined);
+ assert.deepEqual(started.map(args => args.slice(4)), [[''], []]);
+});
+
+test('a password saved or replaced after the pass began is looked up again before the worker starts', async () => {
+ const started = [], ns = {...scheduler(), exec: (f, h, t, ...args) => (started.push(args), 42)};let lookups = 0;
+ const details = {blockedRam: 1, modelId: 'FreshInstall_1.0', passwordLength: 5}, options = {findPassword: async host => (lookups++, host === 't' ? 'admin' : undefined)};
+ await scheduleRamRecovery(ns, 't', details, [], 'tok', () => {}, undefined, options);
+ assert.deepEqual([started[0][4], lookups], ['admin', 1]);
+ await scheduleRamRecovery(ns, 't', details, [], 'tok', () => {}, 'rejected', options); // Replaced in the same pass.
+ await scheduleRamRecovery(ns, 'other', details, [], 'tok', () => {}, 'known', options); // Nothing newer: keep it.
+ await scheduleRamRecovery(ns, 't', {...details, modelId: 'ZeroLogon', passwordLength: 0}, [], 'tok', () => {}, undefined, options);
+ assert.deepEqual([started[1][4], started[2][4], started[3][4], lookups], ['admin', 'known', '', 3]);
+});
+
+test('both callers can look a new password up again', () => {
+ for (const [file, calls] of [['darknet-node.js', 1], ['darknet-manager.js', 2]]) {
+  const lines = readFileSync(new URL('../' + file, import.meta.url), 'utf8').split('\n').filter(l => l.includes('await scheduleRamRecovery('));
+  assert.equal(lines.length, calls);for (const line of lines) assert.match(line, /findPassword/);
+ }
+});

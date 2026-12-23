@@ -564,7 +564,7 @@ export async function main(ns) {
         if (threads >= 1) ns.exec(lootFile, self, threads);
         else note(`${self}:loot`, `${self}: not enough free RAM for the loot helper (${fmtRam(ram)} per thread, ${fmtRam(freeRam())} free).`);
       }
-      const known = await credentials.refresh();
+      const known = await credentials.refresh(), findPassword = async host => (await credentials.refresh()).get(host);
       const candidates = [...new Set([...readCandidates(), ...dictionaryWords(ns)])];
       // Only home supplies executable files, including newly added dependencies.
       let homeFiles=null;
@@ -608,7 +608,7 @@ export async function main(ns) {
               mazeRequests.delete(host);mazeRequests.set(host,{maze:host,scope,at:Date.now(),progressAt:0,owned:!!lease});
               if(Date.now()-lastMazeSurvey>=15000){await survey(!!lease);lastMazeSurvey=Date.now();}
               const note=(reason,extra={})=>{ramSchedule.delete(host);ramSchedule.set(host,{at:Date.now(),target:host,blockedRam:info.blockedRam,reason,...extra});};
-              if(lease)await scheduleRamRecovery(ns,host,{...info,hasSession:true},scope,mazeLeaseIdentity(lease),note,known.get(host));else note('no-lease');
+              if(lease)await scheduleRamRecovery(ns,host,{...info,hasSession:true},scope,mazeLeaseIdentity(lease),note,known.get(host),{findPassword});else note('no-lease');
             }
           }catch(error){ns.print(host+': RAM worker deferred: '+String(error));}
         }

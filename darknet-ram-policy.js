@@ -1,4 +1,5 @@
 import {yieldDarknetLoot,clearLootYield} from './darknet-throughput-policy.js';
+import {isBlankPassword} from './darknet-feedback.js';
 export const ramRecoveryFile='darknet-ram.js',ramRecoveryModel='(RAM Recovery)';
 export function chooseRamRecoveryThreads(blocked,available,expected,maximum=16){
  const cap=Math.max(0,Math.min(maximum,Math.floor(available)));
@@ -32,6 +33,9 @@ export async function scheduleRamRecovery(ns,host,details,scope,token,note=()=>{
  if(details.hasSession===false)return note('no-session'),0;
  if(!ns.fileExists(ramRecoveryFile,self))return note('worker-missing'),0;
  if(ns.ps(self).some(p=>p.filename===ramRecoveryFile))return note('already-running'),0;
+ // The credential store drops blank passwords, and the caller's map predates anything cracked in this same pass,
+ // including a replacement for a saved password the host just rejected.
+ password=isBlankPassword(details)?'':await options.findPassword?.(host)??password;
  const ram=ns.getScriptRam(ramRecoveryFile,self),expected=n=>ns.formulas.dnet.getExpectedRamBlockRemoved(details,n,ns.getPlayer());
  const parentPid=local?ns.pid:(Number.isSafeInteger(options.parentPid)&&options.parentPid>0?options.parentPid:ns.pid);
  const freeRam=()=>ns.getServerMaxRam(self)-ns.getServerUsedRam(self);

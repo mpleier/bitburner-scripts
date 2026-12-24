@@ -245,7 +245,9 @@ export async function main(ns) {
         const first=ensureStanekFirst(ns);
         if(first.accepted)
             log(ns, "SUCCESS: Accepted Stanek's Gift before purchasing any other augmentation.",printToTerminal);
-        else if(first.eligible&&first.canAccept) {
+        else if(first.reserved)
+            log(ns, `INFO: Purchasing without Stanek's Gift: ${first.reason}.`,printToTerminal);
+        else if(first.pending||first.eligible&&first.canAccept) {
             log(ns, `WARNING: Stanek's Gift could not be accepted (${first.reason}); deferring augmentation purchases.`,printToTerminal);
             return;
         } else

@@ -13,11 +13,12 @@ export function stanekAccess(reset) {
   return {eligible: true, reason: null};
 }
 
-/** Autopilot writes the challenge profile once per BitNode. Until it does, the file still describes the previous node. */
+/** Autopilot writes the challenge profile once per BitNode; until then the file is missing or describes the previous node.
+ * challengeProfile only starts a challenge in a node's first 45 seconds, so after a minute there is nothing to wait for. */
 function challengeUndecided(ns, reset) {
-  if (reset.currentNode !== 13) return false;
+  if (reset.currentNode !== 13 || !(Date.now() - reset.lastNodeReset < 60000)) return false;
   try { return JSON.parse(ns.read('tasks/achievement-profile.json')).nodeReset !== reset.lastNodeReset; }
-  catch { return false; } // No profile: autopilot is not managing achievements.
+  catch { return true; }
 }
 
 export function stanekFirstState(ns) {

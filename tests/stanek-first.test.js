@@ -45,15 +45,16 @@ test('Stanek access follows BitNode 13 as well as SF13 and faction-manager uses 
   assert.doesNotMatch(factionManager, /options\.purchase && 13 in ownedSourceFiles/);
 });
 
-// A challenge profile as autopilot writes it; `nodeReset` 5 is the current BitNode in these tests.
-function challengeFixture(profile, {owned = [], installed = [], node = 13} = {}) {
+// A challenge profile as autopilot writes it. The current BitNode started five seconds ago unless `age` says otherwise.
+const nodeStart = Date.now() - 5000;
+function challengeFixture(profile, {owned = [], installed = [], node = 13, age = 0} = {}) {
   const base = fixture(owned, installed, node);
-  base.ns.getResetInfo = () => ({currentNode: node, ownedSF: {13: 3}, lastNodeReset: 5});
+  base.ns.getResetInfo = () => ({currentNode: node, ownedSF: {13: 3}, lastNodeReset: nodeStart - age});
   base.ns.read = file => file === 'tasks/achievement-profile.json' && profile ? JSON.stringify(profile) : '';
   base.ns.isRunning = () => false;
   return base;
 }
-const bn13Challenge = {nodeReset: 5, node: 13, id: 'CHALLENGE_BN13', active: true, deniedActions: ['stanek']};
+const bn13Challenge = {nodeReset: nodeStart, node: 13, id: 'CHALLENGE_BN13', active: true, deniedActions: ['stanek']};
 
 test('Stanek is refused for the whole BN13 challenge run', () => {
   const run = challengeFixture(bn13Challenge), state = ensureStanekFirst(run.ns);
@@ -65,13 +66,16 @@ test('Stanek is refused for the whole BN13 challenge run', () => {
 });
 
 test('BN13 waits for this node\'s challenge decision, then accepts Stanek on a normal run', () => {
-  const stale = challengeFixture({...bn13Challenge, nodeReset: 4, node: 14, deniedActions: ['go']});
-  const waiting = ensureStanekFirst(stale.ns);
-  assert.equal(stale.accepted(), 0);
-  assert.equal(waiting.pending, true);
-  const normal = challengeFixture({nodeReset: 5, active: false, deniedActions: []});
+  const stale = {...bn13Challenge, nodeReset: 4, node: 14, deniedActions: ['go']};
+  for (const profile of [stale, null]) {
+    const fresh = challengeFixture(profile), waiting = ensureStanekFirst(fresh.ns);
+    assert.equal(fresh.accepted(), 0, 'autopilot may still be starting');
+    assert.equal(waiting.pending, true);
+    // A challenge can only start in a node's first 45 seconds, so nothing is left to wait for.
+    assert.equal(ensureStanekFirst(challengeFixture(profile, {age: 60000}).ns).accepted, true);
+  }
+  const normal = challengeFixture({nodeReset: nodeStart, active: false, deniedActions: []});
   assert.equal(ensureStanekFirst(normal.ns).accepted, true);
-  assert.equal(ensureStanekFirst(challengeFixture(null).ns).accepted, true, 'no autopilot profile at all');
   const other = challengeFixture({...bn13Challenge, nodeReset: 4}, {node: 14});
   assert.equal(ensureStanekFirst(other.ns).accepted, true, 'other nodes never wait');
 });

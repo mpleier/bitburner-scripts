@@ -106,6 +106,8 @@ export async function main(ns) {
         const stanek = ensureStanekFirst(ns);
         if (stanek.installed || stanek.accepted)
             log(ns, "INFO: Confirmed Stanek's Gift is installed before any other augmentation.", false, 'info');
+        else if (stanek.reserved)
+            log(ns, `INFO: Installing without Stanek's Gift: ${stanek.reason}.`, false, 'info');
         else if (!stanek.eligible) {
             if (!/BN8/.test(String(stanek.reason)))
                 return log(ns, `Installation aborted: Stanek's Gift is still eligible but unavailable (${stanek.reason}).`, true, 'warning');
